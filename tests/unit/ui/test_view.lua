@@ -92,7 +92,7 @@ T["opens two floats, loads every state once, renders the table"] = function()
   local title = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, fc.title))
-  eq(title, " [/] Filter ")
+  eq(title, " [/] Filter Issues ")
   eq(vim.wo[v.table_float.win].cursorline, false)
 end
 
@@ -487,7 +487,7 @@ T["gg.ui.open with host + project"] = function()
   eq(current.model.counts.all, 12)
 end
 
-T["the filter placeholder reads Filter"] = function()
+T["the filter placeholder names the view"] = function()
   local v = ready(open())
   local texts = {}
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(v.filter_float.buf, -1, 0, -1, { details = true })) do
@@ -495,7 +495,7 @@ T["the filter placeholder reads Filter"] = function()
       table.insert(texts, m[4].virt_text[1][1])
     end
   end
-  eq(texts, { "Filter" })
+  eq(texts, { "Filter Issues" })
 end
 
 return T

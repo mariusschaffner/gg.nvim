@@ -69,7 +69,7 @@ function M.attach(shell, opts)
   local self = setmetatable({
     name = "issues",
     filetype = "gg_ui_issues",
-    placeholder = "Filter",
+    placeholder = "Filter Issues",
     shell = shell,
     cfg = shell.cfg,
     keys = shell.keys,

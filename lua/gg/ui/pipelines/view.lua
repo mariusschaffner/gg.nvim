@@ -104,7 +104,7 @@ end
 function M.attach(shell)
   local self = new({
     filetype = "gg_ui_pipelines",
-    placeholder = "Filter",
+    placeholder = "Filter Pipelines",
     shell = shell,
     cfg = shell.cfg,
     keys = shell.keys,

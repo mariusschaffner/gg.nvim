@@ -29,6 +29,12 @@ local screens = require("gg.ui.components.stack")
 
 local M = {}
 
+-- the filter box's border title: `[/] <label>` (no key: just the label)
+local function filter_title(keys, label)
+  local fkey = M.first_key(keys.focus_filter)
+  return fkey and hint.chunks({ { key = fkey, desc = label } }, { desc_hl = "GitlabPickerTitle" }) or (" %s "):format(label)
+end
+
 --- The views `<Tab>` cycles through, in order, and their modules.
 M.VIEWS = { "issues", "merge_requests", "pipelines", "artifacts" }
 M.MODULES = {
@@ -128,9 +134,7 @@ function M.new(opts)
   }, Picker)
 
   self.group = float_group.new({ layout = stack })
-  local fkey = M.first_key(self.keys.focus_filter)
-  local filter_title = fkey and hint.chunks({ { key = fkey, desc = "Filter" } }, { desc_hl = "GitlabPickerTitle" }) or " Filter "
-  self.filter_float = self.group:add({ name = "filter", title = filter_title, filetype = "gg_ui_filter", win_opts = { wrap = false } })
+  self.filter_float = self.group:add({ name = "filter", title = filter_title(self.keys, "Filter"), filetype = "gg_ui_filter", win_opts = { wrap = false } })
   self.table_float = self.group:add({
     name = "table",
     enter = true,
@@ -272,8 +276,8 @@ function Picker:is_active(view)
   return not self.closed and self.active == view
 end
 
---- Make `view` the active one: its keymaps, filter text and placeholder,
---- then `view:activate()`.
+--- Make `view` the active one: its keymaps, filter text and placeholder
+--- (also the filter box's title, "[/] Filter Issues"), then `view:activate()`.
 ---@param view table
 function Picker:activate(view)
   if self.closed then
@@ -296,6 +300,7 @@ function Picker:activate(view)
     vim.bo[buf].filetype = view.filetype
   end
   self.prompt:set_placeholder(view.placeholder or "filter")
+  float.set_text(self.filter_float.win, { title = filter_title(self.keys, view.placeholder or "Filter") })
   -- the view's own filter text; on_change goes to the view just activated
   self.prompt:set_text(view.query or "")
   view:activate()

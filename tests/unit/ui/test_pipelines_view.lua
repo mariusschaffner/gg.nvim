@@ -294,6 +294,15 @@ T["gg.ui.open can start on the pipelines view; it is in the <Tab> cycle"] = func
   eq(current.name, "pipelines")
   ready(current)
   eq(vim.bo[current.shell.table_float.buf].filetype, "gg_ui_pipelines")
+  local function filter_title()
+    return table.concat(vim.tbl_map(function(c)
+      return c[1]
+    end, vim.api.nvim_win_get_config(current.shell.filter_float.win).title))
+  end
+  eq(filter_title(), " [/] Filter Pipelines ")
+  keys("<Tab>")
+  eq(filter_title(), " [/] Filter Artifacts ")
+  keys("<S-Tab>")
   keys("<S-Tab>")
   eq(current.shell.active.name, "merge_requests")
   keys("<Tab>")

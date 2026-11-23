@@ -109,7 +109,7 @@ T["opens, loads three states, rows first, cells fill in later"] = function()
   local title = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(v.filter_float.win).title))
-  eq(title, " [/] Filter ")
+  eq(title, " [/] Filter Merge Requests ")
   eq(vim.bo[v.table_float.buf].filetype, "gg_ui_merge_requests")
   -- one batch for the six open rows, asked for in page order
   filled(v)
@@ -341,6 +341,12 @@ T["<Tab> cycles issues <-> merge requests in the same windows, keeping each view
   eq(mrs.table_float.win, win) -- same windows
   ready(mrs)
   eq(issues.prompt:text(), "") -- the MR view's own (empty) filter
+  local function filter_title()
+    return table.concat(vim.tbl_map(function(c)
+      return c[1]
+    end, vim.api.nvim_win_get_config(issues.filter_float.win).title))
+  end
+  eq(filter_title(), " [/] Filter Merge Requests ")
   eq(lines(mrs)[2], "    Open 6     Merged 2     Closed 1     All 9  ")
   eq(vim.bo[mrs.table_float.buf].filetype, "gg_ui_merge_requests")
   keys("jj")
@@ -354,6 +360,7 @@ T["<Tab> cycles issues <-> merge requests in the same windows, keeping each view
   eq(issues.tab, "closed")
   eq(issues.query, "rotate")
   eq(issues.prompt:text(), "rotate")
+  eq(filter_title(), " [/] Filter Issues ")
   eq(vim.bo[issues.table_float.buf].filetype, "gg_ui_issues")
   eq(lines(issues)[2], "    Open 9     Closed 3     All 12  ")
   eq(vim.fn.maparg("]m", "n", false, true).buffer, 1)

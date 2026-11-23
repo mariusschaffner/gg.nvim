@@ -84,7 +84,7 @@ function M.attach(shell)
   local self = setmetatable({
     name = "merge_requests",
     filetype = "gg_ui_merge_requests",
-    placeholder = "Filter",
+    placeholder = "Filter Merge Requests",
     shell = shell,
     cfg = shell.cfg,
     keys = shell.keys,

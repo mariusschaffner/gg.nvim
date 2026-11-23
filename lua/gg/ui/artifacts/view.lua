@@ -71,7 +71,7 @@ local function new(fields)
   return setmetatable(vim.tbl_extend("force", {
     name = "artifacts",
     filetype = "gg_ui_artifacts",
-    placeholder = "Filter",
+    placeholder = "Filter Artifacts",
     status = "idle",
     query = "",
     jobs = {},

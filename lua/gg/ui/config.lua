@@ -81,6 +81,7 @@ local M = {}
 ---@field prev_placeholder gg.ui.Keymap Creation popup: jump to the previous `‹placeholder›` (default "<C-p>")
 ---@field add_variable gg.ui.Keymap Run pipeline: add a variable below the cursor (default "a")
 ---@field toggle_variable_type gg.ui.Keymap Run pipeline: variable ⇄ file for the line under the cursor (default "t")
+---@field fill_variables gg.ui.Keymap Run pipeline: fill in the variables .gitlab-ci.yml declares, with their defaults (default "gd")
 ---@field review gg.ui.Keymap Merge request detail: open the review (the diff) (default "gd")
 ---@field next_file gg.ui.Keymap Review: next file (default "gf")
 ---@field prev_file gg.ui.Keymap Review: previous file (default "[f")
@@ -209,6 +210,7 @@ local function defaults()
       prev_placeholder = "<C-p>",
       add_variable = "a",
       toggle_variable_type = "t",
+      fill_variables = "gd",
       review = "gd",
       next_file = "gf",
       prev_file = "[f",

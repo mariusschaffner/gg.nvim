@@ -206,7 +206,11 @@ M.PILLS = {
   { "GitlabChipRevert", "DiagnosticError" },
   { "GitlabChipOther", "Comment" },
   { "GitlabCommentAvatar", "Function" },
-  -- the artifacts tree
+}
+
+--- { name, source } groups that take only the source's text colour: no
+--- background, no bold or italic (the artifacts tree).
+M.FOREGROUND = {
   { "GitlabTreeGuide", "NonText" },
   { "GitlabTreeChevron", "Function" },
   { "GitlabArtifactJob", "Comment" },
@@ -258,7 +262,12 @@ function M.define()
   for _, p in ipairs(M.PILLS) do
     vim.api.nvim_set_hl(0, p[1], { fg = resolved(p[2]).fg, reverse = true, bold = true, default = true })
   end
-  -- the artifacts tree: bold folders and pipeline ids, struck-through expired artifacts
+  -- the artifacts tree: text colours only (a colourscheme may give the
+  -- source groups a background); bold folders and pipeline ids,
+  -- struck-through expired artifacts
+  for _, p in ipairs(M.FOREGROUND) do
+    vim.api.nvim_set_hl(0, p[1], { fg = resolved(p[2]).fg, default = true })
+  end
   vim.api.nvim_set_hl(0, "GitlabTreeDir", { fg = resolved("Directory").fg, bold = true, default = true })
   vim.api.nvim_set_hl(0, "GitlabTreeRoot", { fg = normal_fg, bold = true, default = true })
   vim.api.nvim_set_hl(0, "GitlabArtifactExpired", { fg = resolved("NonText").fg, strikethrough = true, default = true })

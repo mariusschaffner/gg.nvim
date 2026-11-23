@@ -7,7 +7,8 @@
 ---   kept in an extmark on the line, so it stays with its line through
 ---   edits; `t` toggles it.
 --- * `a` adds `‹KEY› = ‹value›` below the cursor and selects the key.
---- * Lines that still hold a default of the CI configuration say so.
+--- * `gd` (`fill_variables`) adds the variables the CI configuration
+---   declares, with their defaults; lines that still hold one say so.
 local placeholders = require("gg.ui.create.placeholders")
 local variables = require("gg.ui.create.variables")
 
@@ -156,25 +157,43 @@ function View:add()
   self.p:select(self.win, span)
 end
 
---- Fill the editor with the variables the CI configuration declares (their
---- defaults), unless something was written already.
+--- Add the variables the CI configuration of `ref` declares, with their
+--- defaults, below what is written; keys already there are kept as they are.
+--- The user asked for it, so it is an ordinary (undoable) change.
 ---@param list gg.CiConfigVariable[]
----@return boolean filled
-function View:set_defaults(list)
+---@param ref string
+---@return integer added
+function View:fill(list, ref)
+  if self.p.closed or not vim.bo[self.buf].modifiable then
+    return 0
+  end
   local lines = lines_of(self.buf)
-  if self.p.closed or #list == 0 or self.p:dirty() or variables.count(lines) > 0 then
-    return false
+  local have = {}
+  for _, e in ipairs((variables.parse(lines))) do
+    have[e.key] = true
   end
-  local out = {}
-  self.defaults = {}
+  local add = {}
   for _, v in ipairs(list) do
-    local line = variables.line(v.key, v.value)
-    table.insert(out, line)
-    self.defaults[line] = true
+    if not have[v.key] then
+      local line = variables.line(v.key, v.value)
+      table.insert(add, line)
+      self.defaults[line] = true
+    end
   end
-  self.p:set_body(out)
+  if #add == 0 then
+    local why = #list == 0 and ("the CI configuration of %s declares no variables"):format(ref) or "the declared variables are already there"
+    vim.notify("gg.ui: " .. why, vim.log.levels.INFO)
+    return 0
+  end
+  -- after the last line that holds something (in place of trailing blanks)
+  local last = #lines
+  while last > 0 and vim.trim(lines[last]) == "" do
+    last = last - 1
+  end
+  vim.api.nvim_buf_set_lines(self.buf, last, -1, false, add)
+  vim.api.nvim_win_set_cursor(self.win, { last + 1, 0 })
   self:sync()
-  return true
+  return #add
 end
 
 return M

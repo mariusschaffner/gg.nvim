@@ -758,7 +758,7 @@ gg.ui.setup({opts})                                             *gg.ui.setup()*
         create_source = "gB", create_target = "gd",
         create_start_date = "gs", create_due_date = "gd",
         next_placeholder = "<C-n>", prev_placeholder = "<C-p>",
-        add_variable = "a", toggle_variable_type = "t",
+        add_variable = "a", toggle_variable_type = "t", fill_variables = "gd",
         -- the merge request review (|gg-ui-review|)
         review = "gd", next_file = "gf", prev_file = "[f",
         next_hunk = "]h", prev_hunk = "[h",
@@ -1159,9 +1159,10 @@ Creating                                                      *gg-ui-create*
     when GitLab has it, else the default branch) lists branches and tags
     and shows the ref's commit. The body holds the variables, one
     `KEY = value` per line, with the type (`var` or `file`) at the right:
-    `a` adds a line, `dd` removes one, `t` toggles the type. The variables
-    the CI configuration declares (|gg.pipelines.config_variables()|) are
-    filled in with their defaults. Keys must be names (letters, digits and
+    `a` adds a line, `dd` removes one, `t` toggles the type. The editor
+    starts empty; `gd` fills in the variables the CI configuration of the
+    ref declares (|gg.pipelines.config_variables()|) with their defaults,
+    below what is written (keys already there are kept). Keys must be names (letters, digits and
     `_`, not starting with a digit) and appear once; other lines get a
     diagnostic and block the run. `<C-s>` runs the pipeline and opens it.
 
@@ -1194,7 +1195,8 @@ Highlights                                                  *gg-ui-highlights*
     Pipelines: `GitlabRefDefault` (Special) `GitlabRefTag` (Constant)
     `GitlabSha` (DiagnosticWarn) `GitlabPipelineSource` (Comment)
     `GitlabPipelineSourceSchedule` (DiagnosticWarn).
-    Artifacts: `GitlabTreeGuide` (NonText) `GitlabTreeChevron` (Function)
+    Artifacts (text colour only: they take the foreground of the group
+    named, never a background): `GitlabTreeGuide` (NonText) `GitlabTreeChevron` (Function)
     `GitlabTreeDir` (Directory's colour, bold) `GitlabTreeRoot` (bold
     `#id`) `GitlabArtifactJob` (Comment) `GitlabArtifactKept` (DiagnosticOk)
     `GitlabArtifactExpiring` (DiagnosticWarn) `GitlabArtifactExpired`

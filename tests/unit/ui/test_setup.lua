@@ -25,7 +25,7 @@ T["config: defaults and merge"] = function()
   eq({ c.merge_squash, c.merge_delete_source_branch }, { nil, nil })
   -- creation popups
   eq({ c.keymaps.create, c.keymaps.create_milestone, c.keymaps.create_cancel, c.keymaps.create_source, c.keymaps.create_target }, { "c", "C", "<Esc><Esc>", "gB", "gd" })
-  eq({ c.keymaps.next_placeholder, c.keymaps.add_variable, c.keymaps.toggle_variable_type }, { "<C-n>", "a", "t" })
+  eq({ c.keymaps.next_placeholder, c.keymaps.add_variable, c.keymaps.toggle_variable_type, c.keymaps.fill_variables }, { "<C-n>", "a", "t", "gd" })
   -- the artifacts view
   eq(c.artifacts, { show_expired = false, confirm_size = 50 * 1024 * 1024, download_dir = "~/Downloads", open = "tab", icons = false })
   eq({ c.keymaps.toggle_node, c.keymaps.close_parent, c.keymaps.download, c.keymaps.open_file, c.keymaps.yank_path, c.keymaps.yank_url }, { { "<CR>", "l" }, "h", "d", "o", "y", "Y" })

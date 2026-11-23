@@ -58,12 +58,29 @@ local function types(p)
   end, P.virt(p.body_float.buf))
 end
 
-T["opens with the ref, its commit, and the declared variables"] = function()
+local function defaults(buf)
+  return #vim.tbl_filter(function(t)
+    return t == "  default from .gitlab-ci.yml"
+  end, P.virt(buf))
+end
+
+-- `gd` in the body, then wait for `n` lines
+local function fill(p, n)
+  P.keys("gd")
+  H.wait_for(function()
+    return #P.lines(p.body_float.buf) == n
+  end)
+end
+
+T["opens with the ref and its commit; the declared variables wait for gd"] = function()
   local p = open({ get_branch("main"), config(TWO) })
   local m = p.group.members
   H.wait_for(function()
-    return #P.lines(m.body.buf) == 2
+    return p.data.declared ~= nil
   end)
+  -- read, but not written in
+  eq(P.lines(m.body.buf), { "" })
+  eq(P.title(m.body.win):find(" Variables · 0 ─", 1, true) ~= nil, true)
   eq(P.title(m.title.win), " ▶ Run pipeline ")
   eq(vim.api.nvim_win_get_config(m.title.win).title[1][2], "GitlabCreatePipeline")
   eq(P.lines(m.title.buf), { "Run pipeline for ⎇ main" })
@@ -72,16 +89,21 @@ T["opens with the ref, its commit, and the declared variables"] = function()
   eq(P.lines(m.field_ref.buf), { "⎇ main  1a2b3c4d  tidy up main" })
   -- one field: as wide as the popup
   eq(vim.api.nvim_win_get_config(m.field_ref.win).width, vim.api.nvim_win_get_config(m.body.win).width)
-  eq(P.lines(m.body.buf), { "DEPLOY_ENVIRONMENT = staging", "DRY_RUN = true" })
-  eq(P.title(m.body.win):find(" Variables · 2 ─", 1, true) ~= nil, true)
-  eq(P.footer(m.body.win):find(" [a] Add • [dd] Remove • [t] Var ⇄ file • [<Esc><Esc>] Cancel ", 1, true), 1)
+  eq(P.footer(m.body.win):find(" [a] Add • [dd] Remove • [t] Var ⇄ file • [gd] Defaults • [<Esc><Esc>] Cancel ", 1, true), 1)
   eq(P.footer(m.body.win):find(" [<C-s>] Run ─", 1, true) ~= nil, true)
   eq(vim.wo[m.body.win].winbar, "%#GitlabColumnHeader# Key = Value%=Type ")
-  eq(types(p), { "var", "var" })
-  eq(#vim.tbl_filter(function(t)
-    return t == "  default from .gitlab-ci.yml"
-  end, P.virt(m.body.buf)), 2)
+  eq(types(p), {})
   eq(p:dirty(), false)
+  fill(p, 2)
+  eq(P.lines(m.body.buf), { "DEPLOY_ENVIRONMENT = staging", "DRY_RUN = true" })
+  eq(P.title(m.body.win):find(" Variables · 2 ─", 1, true) ~= nil, true)
+  eq(types(p), { "var", "var" })
+  eq(defaults(m.body.buf), 2)
+  eq(p:dirty(), true)
+  -- the fill is one undo step
+  P.keys("u")
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = m.body.buf })
+  eq(P.lines(m.body.buf), { "" })
   eq(vim.api.nvim_get_current_win(), m.body.win)
   -- Tab skips the read-only title
   P.keys("<Tab>")
@@ -92,6 +114,8 @@ end
 
 T["the CI variables are asked for again while GitLab is still reading them"] = function()
   local p, _, fake = open({ get_branch("main"), config(vim.NIL), config(vim.NIL), config(TWO) })
+  -- pressed while they are being read: filled in once they are there
+  P.keys("gd")
   H.wait_for(function()
     return #P.lines(p.body_float.buf) == 2
   end)
@@ -100,12 +124,35 @@ T["the CI variables are asked for again while GitLab is still reading them"] = f
   end, fake:requests()), 3)
 end
 
-T["without declared variables the editor starts empty"] = function()
+T["without declared variables gd says so and adds nothing"] = function()
   local p = open({ get_branch("main"), config({}) })
-  H.flush(30)
+  H.wait_for(function()
+    return p.data.declared ~= nil
+  end)
+  local notes = {}
+  local notify = vim.notify
+  vim.notify = function(msg)
+    table.insert(notes, msg)
+  end
+  P.keys("gd")
+  vim.notify = notify
+  eq(notes, { "gg.ui: the CI configuration of main declares no variables" })
   eq(P.lines(p.body_float.buf), { "" })
   eq(P.title(p.body_float.win):find(" Variables · 0 ─", 1, true) ~= nil, true)
   eq(types(p), {})
+end
+
+T["gd adds the declared variables below what is written, keeping set keys"] = function()
+  local p = open({ get_branch("main"), config(TWO) })
+  local buf = p.body_float.buf
+  H.wait_for(function()
+    return p.data.declared ~= nil
+  end)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "DRY_RUN = false", "OWN = 1", "" })
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+  fill(p, 3)
+  eq(P.lines(buf), { "DRY_RUN = false", "OWN = 1", "DEPLOY_ENVIRONMENT = staging" })
+  eq(defaults(buf), 1)
 end
 
 T["a branch that is not on GitLab falls back to the default branch"] = function()
@@ -205,15 +252,11 @@ T["<C-s> runs the pipeline with its variables and opens it"] = function()
     X.pipeline_graph({}, { ["repeat"] = true }),
   })
   local buf, win = p.body_float.buf, p.body_float.win
-  H.wait_for(function()
-    return #P.lines(buf) == 2
-  end)
+  fill(p, 2)
   vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "DRY_RUN = false", "", "KUBECONFIG = apiVersion: v1" })
   vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
   -- an edited default no longer says it is one
-  eq(#vim.tbl_filter(function(t)
-    return t == "  default from .gitlab-ci.yml"
-  end, P.virt(buf)), 1)
+  eq(defaults(buf), 1)
   vim.api.nvim_win_set_cursor(win, { 4, 0 })
   P.keys("t")
   P.keys("<C-s>")

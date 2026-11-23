@@ -134,6 +134,36 @@ T["opens on gg.ui.open; newest and default-branch pipelines open; footer"] = fun
   eq(current.shell.active, current)
 end
 
+T["the tree's highlight groups set a text colour only, never a background"] = function()
+  vim.cmd("highlight clear") -- as a colourscheme change does
+  vim.api.nvim_set_hl(0, "Function", { fg = "#7aa2f7", bg = "#1f2335", reverse = true })
+  vim.api.nvim_set_hl(0, "Statement", { fg = "#bb9af7", bg = "#1f2335" })
+  require("gg.ui.highlights").define()
+  for _, name in ipairs({
+    "GitlabTreeGuide",
+    "GitlabTreeChevron",
+    "GitlabTreeDir",
+    "GitlabTreeRoot",
+    "GitlabArtifactJob",
+    "GitlabArtifactKept",
+    "GitlabArtifactExpiring",
+    "GitlabArtifactExpired",
+    "GitlabFileMarkdown",
+    "GitlabFileData",
+    "GitlabFileSecurity",
+    "GitlabFileArchive",
+    "GitlabFileCode",
+    "GitlabFileEnv",
+  }) do
+    local hl = vim.api.nvim_get_hl(0, { name = name, link = false })
+    eq({ name, hl.bg, hl.reverse, hl.link }, { name, nil, nil, nil })
+  end
+  eq(vim.api.nvim_get_hl(0, { name = "GitlabTreeChevron" }).fg, tonumber("7aa2f7", 16))
+  eq(vim.api.nvim_get_hl(0, { name = "GitlabFileArchive" }).fg, tonumber("bb9af7", 16))
+  vim.cmd("colorscheme default")
+  require("gg.ui.highlights").define()
+end
+
 T["<CR> on an archive lists it from GitLab's tree; the cursor stays"] = function()
   local v, fake = open()
   ready(v)

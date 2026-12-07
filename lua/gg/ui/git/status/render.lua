@@ -4,6 +4,7 @@ local format = require("gg.ui.git.format")
 local header = require("gg.ui.detail.header")
 local line = require("gg.ui.lib.line")
 local model = require("gg.ui.git.status.model")
+local pipeline_status = require("gg.ui.lib.pipeline_status")
 local text = require("gg.ui.lib.text")
 
 local M = {}
@@ -13,6 +14,13 @@ local M = {}
 ---@field hunks? gg.DiffHunk[]
 ---@field section? gg.DiffSection
 ---@field err? string
+
+---@class gg.ui.git.GitlabState the current branch on GitLab
+---@field status "loading"|"ready"|"error"
+---@field branch string
+---@field mr gg.MergeRequest|nil its open merge request
+---@field pipeline gg.Pipeline|nil the merge request's head pipeline, else the branch's latest
+---@field err string|nil
 
 ---@class gg.ui.git.StatusData
 ---@field root string
@@ -24,6 +32,7 @@ local M = {}
 ---@field expanded table<string, gg.ui.git.Expanded> item key -> its inline diff
 ---@field err string|nil
 ---@field now integer
+---@field gitlab gg.ui.git.GitlabState|nil nil: no GitLab project for the repository
 
 --- The header body and its border title.
 ---@param data gg.ui.git.StatusData
@@ -50,8 +59,55 @@ function M.header(data, width)
   elseif data.operation then
     d:text(" " .. data.operation, "GitlabDetailError")
   end
+  if data.gitlab then
+    d:line(M.gitlab_line(data.gitlab, data.status and data.status.branch.oid or nil, width))
+  end
   local title = header.border_title(width, "git › ", name, { { format.home(data.root) } })
   return d, title
+end
+
+--- The header's GitLab line: the branch's merge request and pipeline.
+---
+---   !12 Rotate the credentials · ✓ passed
+---   No merge request · ◐ running (1a2b3c4d)
+---
+--- The pipeline's short sha shows when it ran for another commit than HEAD.
+---@param gl gg.ui.git.GitlabState
+---@param head string|nil the sha of HEAD
+---@param width integer
+---@return gg.ui.Line
+function M.gitlab_line(gl, head, width)
+  local l = line.new():add(" ")
+  if gl.status == "loading" and not gl.mr and not gl.pipeline then
+    return l:add("GitLab: loading…", "GitlabDetailMuted")
+  end
+  if gl.status == "error" and not gl.mr and not gl.pipeline then
+    return l:add(text.truncate("GitLab: " .. (gl.err or "error"), math.max(1, width - 2)), "GitlabDetailMuted")
+  end
+  local tail = {}
+  local p = gl.pipeline
+  if p then
+    local icon, hl = pipeline_status.icon(p.status)
+    table.insert(tail, { " · ", "GitlabDetailMuted" })
+    table.insert(tail, { icon .. " " .. pipeline_status.word(p.status), hl })
+    if p.sha and head and p.sha ~= head then
+      table.insert(tail, { " (" .. (p.short_sha or p.sha:sub(1, 8)) .. ")", "GitlabDetailMuted" })
+    end
+  end
+  local mr = gl.mr
+  if mr then
+    l:add("!" .. mr.iid, "GitlabDetailRef"):add(" ")
+    if mr.draft then
+      l:add("Draft: ", "GitlabDraft")
+    end
+    l:add(text.truncate(mr.title or "", math.max(1, width - l.cells - format.width(tail) - 1)))
+  else
+    l:add("No merge request", "GitlabDetailMuted")
+  end
+  for _, c in ipairs(tail) do
+    l:add(c[1], c[2])
+  end
+  return l
 end
 
 local DIFF_HL = { add = "GitlabDiffAdd", delete = "GitlabDiffDelete", context = nil }

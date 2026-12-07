@@ -7,6 +7,7 @@
 ---     `GET /merge_requests` (GraphQL has no equivalent).
 ---   * summaries (head pipeline stages + diff stats, by IID): GraphQL.
 ---   * related_to_issue: REST `/issues/:iid/related_merge_requests`.
+---   * for_commit: REST `/repository/commits/:sha/merge_requests`.
 ---   * create, update, merge: REST. Draft status is not a REST parameter, so
 ---     it is set with the GraphQL `mergeRequestSetDraft` mutation.
 local common = require("gg.gitlab.resources.common")
@@ -431,6 +432,70 @@ end
 ---@return gg.Task resolves with { items: gg.MergeRequest[], truncated: boolean }
 function M.related_to_issue_all(args, opts)
   return related_all(args, opts)
+end
+
+M.COMMIT_PER_PAGE = 20
+
+---@class gg.MergeRequestsForCommitArgs
+---@field host string
+---@field project string|integer
+---@field sha string the commit (full or abbreviated hex SHA)
+---@field state? "opened"|"closed"|"locked"|"merged" default: every state
+
+local COMMIT_SPEC = {
+  host = "host",
+  project = "project",
+  sha = "string",
+  state = common.enum(true, "opened", "closed", "locked", "merged"),
+}
+
+local function commit_fetch(args, o)
+  local err = common.check(args, COMMIT_SPEC)
+  if not err and not args.sha:match("^%x+$") then
+    err = common.invalid("sha", "must be a hexadecimal commit SHA")
+  end
+  if err then
+    return task.failed(err)
+  end
+  return task.run(function()
+    local path = ("/projects/%s/repository/commits/%s/merge_requests"):format(rest.project(args.project), args.sha)
+    local page, rerr = rest.page(args.host, path, {
+      query = { state = args.state },
+      per_page = o.per_page,
+      default_per_page = M.COMMIT_PER_PAGE,
+      cursor = o.cursor,
+    }):await()
+    if not page then
+      return nil, rerr
+    end
+    local ctx = { origin = common.origin(args.host) }
+    return {
+      items = vim.tbl_map(function(raw)
+        return mr_model.from_rest(raw, ctx)
+      end, page.items),
+      next_cursor = page.next_cursor,
+    }
+  end)
+end
+
+local for_commit, for_commit_all = common.lists(commit_fetch)
+
+--- One page of the merge requests a commit belongs to (it is in their
+--- latest diff, or is their merge or squash commit). Resolves with
+--- `gg.Page<gg.MergeRequest>`. REST `/repository/commits/:sha/merge_requests`.
+---@param args gg.MergeRequestsForCommitArgs
+---@param opts? { per_page?: integer, cursor?: string } per_page default 20
+---@return gg.Task
+function M.for_commit(args, opts)
+  return for_commit(args, opts)
+end
+
+--- All merge requests of a commit, up to `opts.limit`.
+---@param args gg.MergeRequestsForCommitArgs
+---@param opts { limit: integer, per_page?: integer, on_page?: fun(items: gg.MergeRequest[]) }
+---@return gg.Task resolves with { items: gg.MergeRequest[], truncated: boolean }
+function M.for_commit_all(args, opts)
+  return for_commit_all(args, opts)
 end
 
 -- Set draft status with the GraphQL mutation; resolves with the updated MR.

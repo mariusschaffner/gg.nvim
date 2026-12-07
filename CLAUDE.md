@@ -81,6 +81,8 @@ lua/gg/
     git/              the local repository screens (:GG): init (entry points,
                       :GG subcommands), act (run a change, notices), remote
                       (fetch/pull/push), source (git as a gg.ui.diff source),
+                      gitlab (the repository's GitLab project: branch MR and
+                      pipeline, MR of a commit, MR after a push, MR checkout),
                       status/, log/, branches/, blame/ (pure model/render +
                       view each), format (pure)
 plugin/gg.lua         registers :GG and :Gitlab (lazy; loads gg.ui only when run)
@@ -182,6 +184,10 @@ nothing outside gg.ui requires gg.ui
   the task, a notice only when there is something to say, git's message on
   failure) and then `stack:changed("git")`; the status reloads whenever it
   is on top again, after a write and on focus.
+- Git and GitLab meet only in `gg.ui` (`ui/git/gitlab.lua`): the project is
+  the remote that points to a configured host; without one the git screens
+  stay silent about GitLab. The review reads files from the local
+  repository when it has the commit (`git show`), else from GitLab.
 - Screens stack: the picker is the bottom of a `ui/components/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its

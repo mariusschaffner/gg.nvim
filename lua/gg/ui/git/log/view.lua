@@ -1,8 +1,11 @@
 --- The git log screen (`l` in the status view, `:GG log [rev]`): 100
 --- commits at a time, `P` loads more; `<CR>` opens a commit in the diff
---- viewer, `y` copies its sha (see `docs/git_log_design_spec.md`).
+--- viewer, `y` copies its sha, `gm` opens the merge request that contains
+--- it (`gx` in the browser). With `git.log_pipelines` each commit shows its
+--- latest GitLab pipeline (see `docs/git_log_design_spec.md`).
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
+local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
 local picker = require("gg.ui.components.picker")
@@ -121,7 +124,38 @@ function View:load()
     d.more = page.next ~= nil
     self:render()
   end)
+  self:_pipelines()
   self:render()
+end
+
+-- each commit's latest pipeline (`git.log_pipelines`): those of the
+-- current branch for a log of HEAD, else the project's latest
+---@private
+function View:_pipelines()
+  local opts = self.ctx.cfg.git or {}
+  if not opts.log_pipelines then
+    return
+  end
+  local d, root = self.data, self.root
+  self:_run(
+    "pipelines",
+    git.task.run(function()
+      local target = gitlab.target(root):await()
+      if not target then
+        return false
+      end
+      local ref
+      if not d.rev then
+        local head = git.repo.head(root):await()
+        ref = head and head.branch or nil
+      end
+      return gitlab.pipelines_by_sha(target, ref):await()
+    end),
+    function(map)
+      d.pipelines = map or nil
+      self:render()
+    end
+  )
 end
 
 --- `P`: the next page, below the rows already shown.
@@ -166,6 +200,7 @@ function View:render()
     { key = fk(k.git_yank), desc = "Copy the sha" },
     { key = fk(k.next_page), desc = "More" },
     { key = fk(k.git_branches), desc = "Branches" },
+    { key = fk(k.git_mr), desc = "Merge request" },
   })
 end
 
@@ -198,6 +233,16 @@ function View:_maps()
   h:map_all(k.next_page, function()
     self:more()
   end, "More commits")
+  for key, browse in pairs({ git_mr = false, git_browse = true }) do
+    h:map_all(k[key], function()
+      local c = self:commit()
+      if c then
+        gitlab.commit_mr({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, c.sha, browse, function()
+          return not h.closed
+        end)
+      end
+    end, browse and "The commit's merge request in the browser" or "The commit's merge request")
+  end
   h:map_all(k.git_branches, function()
     require("gg.ui.git").branches({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now })
   end, "Branches")

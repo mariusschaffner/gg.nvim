@@ -272,7 +272,7 @@ T["merge request: A offers what applies; merge asks first"] = function()
   })
   -- user-1 (you) has approved in the fixture: revoke instead of approve
   local offered = choose("A", "Merge (squash), delete the source branch", "n")
-  eq(offered, { "Revoke approval", "Merge (squash), delete the source branch", "Mark as draft", "Close" })
+  eq(offered, { "Revoke approval", "Merge (squash), delete the source branch", "Mark as draft", "Close", "Check out locally (mr-88)" })
   H.flush(30)
   eq(written(fake), nil) -- answered "n": nothing sent
   choose("A", "Merge (squash), delete the source branch", "y")

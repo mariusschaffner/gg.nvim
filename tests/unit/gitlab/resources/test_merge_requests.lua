@@ -129,6 +129,41 @@ T["related_to_issue: REST, default per_page 20"] = function()
   eq(fake:last().query, { page = "1", per_page = "20" })
 end
 
+T["for_commit: REST, every MR of a commit, pages"] = function()
+  local fake = H.fake({ "rest/merge_requests/for_commit.json" })
+  local sha = "9a0e856f5d94e82172b9a09336ecdf3e9072d74f"
+  local page = H.await(mrs.for_commit({ host = HOST, project = P, sha = sha }, { per_page = 2 }))
+  eq(iids(page.items), { 4537, 4525 })
+  eq(page.next_cursor, "o:2")
+  eq(page.items[1].state, "closed")
+  eq(page.items[1].source_branch, "fix/8789-refactor-update-test-seams")
+  eq(page.items[1].web_url, "https://gitlab.com/gitlab-org/cli/-/merge_requests/4537")
+  eq(fake:last().path, "/api/v4/projects/gitlab-org%2Fcli/repository/commits/" .. sha .. "/merge_requests")
+  H.fake({ "rest/merge_requests/for_commit.json" })
+  local all = H.await(mrs.for_commit_all({ host = HOST, project = P, sha = sha }, { limit = 10, per_page = 2 }))
+  eq(iids(all.items), { 4537, 4525, 4524 })
+  eq(all.truncated, false)
+end
+
+T["for_commit: state filter, default per_page 20"] = function()
+  local fake = H.fake({ "rest/merge_requests/for_commit.json" })
+  local page = H.await(mrs.for_commit({ host = HOST, project = P, sha = "a553dab01fef6b6c6474d5dbd12438fb59e89657", state = "merged" }))
+  eq(iids(page.items), { 1657 })
+  eq(page.items[1].state, "merged")
+  eq(page.next_cursor, nil)
+  eq(fake:last().query, { page = "1", per_page = "20", state = "merged" })
+end
+
+T["for_commit: errors"] = function()
+  H.fake({ "rest/merge_requests/for_commit.json" })
+  local _, err = H.await(mrs.for_commit({ host = HOST, project = P, sha = string.rep("0", 40) }))
+  eq(err.kind, "not_found")
+  _, err = H.await(mrs.for_commit({ host = HOST, project = P, sha = "HEAD~1" }))
+  eq({ err.kind, err.details.key }, { "validation", "sha" })
+  _, err = H.await(mrs.for_commit({ host = HOST, project = P, sha = "abc", state = "open" }))
+  eq({ err.kind, err.details.key }, { "validation", "state" })
+end
+
 T["create: REST, then the draft mutation when asked"] = function()
   local fake = H.fake({ "rest/merge_requests/write.json", "graphql/merge_requests/set_draft.json" })
   local m = H.await(mrs.create({

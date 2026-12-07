@@ -19,13 +19,35 @@ local function run(root, args, opts)
   return common.git(root, args, { remote = true, on_stderr = opts.on_progress })
 end
 
+-- refspecs: a non-empty list of `[+]src[:dst]`, none that looks like an option
+local function check_refspecs(refspecs)
+  if refspecs == nil then
+    return nil
+  end
+  if type(refspecs) ~= "table" or #refspecs == 0 then
+    return common.invalid("opts.refspecs", "must be a non-empty list of refspecs")
+  end
+  for _, r in ipairs(refspecs) do
+    if type(r) ~= "string" or r == "" or r:sub(1, 1) == "-" or r:find("%s") then
+      return common.invalid("opts.refspecs", ("not a valid refspec: %s"):format(vim.inspect(r)))
+    end
+  end
+  return nil
+end
+
 --- Fetch from a remote, or from every remote with `opts.all`.
+--- `opts.refspecs` fetches only those (`[+]src[:dst]`, e.g.
+--- `merge-requests/7/head:mr-7`) from `opts.remote` (default "origin");
+--- it cannot be combined with `opts.all`.
 ---@param root string
----@param opts? gg.git.RemoteOpts|{ all?: boolean, prune?: boolean }
+---@param opts? gg.git.RemoteOpts|{ all?: boolean, prune?: boolean, refspecs?: string[] }
 ---@return gg.Task resolves with true
 function M.fetch(root, opts)
   opts = opts or {}
-  local err = common.first(common.check_root(root), common.check_name("opts.remote", opts.remote, true))
+  local err = common.first(common.check_root(root), common.check_name("opts.remote", opts.remote, true), check_refspecs(opts.refspecs))
+  if not err and opts.refspecs and opts.all then
+    err = common.invalid("opts.refspecs", "cannot be combined with opts.all")
+  end
   if err then
     return task.failed(err)
   end
@@ -35,6 +57,9 @@ function M.fetch(root, opts)
   end
   if opts.all then
     table.insert(args, "--all")
+  elseif opts.refspecs then
+    table.insert(args, opts.remote or "origin")
+    vim.list_extend(args, opts.refspecs)
   elseif opts.remote then
     table.insert(args, opts.remote)
   end

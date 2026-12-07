@@ -129,6 +129,17 @@ upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged
 directly; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
+When a remote of the repository is a project on a configured GitLab host, the screens use it
+(`:help gg-ui-git-gitlab`):
+
+- the status header shows the current branch's merge request and pipeline; `gm` opens the merge request (or the new
+  merge request popup), `gp` the pipeline, `gx` the merge request in the browser;
+- the first push of a branch offers to create its merge request;
+- `gm` / `gx` in the log and the blame open the merge request that contains the commit under the cursor;
+- `require("gg.ui").setup({ git = { log_pipelines = true } })` shows each commit's pipeline in the log;
+- `A` in a merge request checks it out locally (its branch, or `mr-<iid>` for a fork), and its review reads the files
+  from the local repository when it has the commit.
+
 ## Issues picker (`:Gitlab`)
 
 `:Gitlab` opens a full-editor picker with a live filter and the project's issues, grouped by milestone (top-level

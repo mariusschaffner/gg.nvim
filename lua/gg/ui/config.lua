@@ -128,6 +128,9 @@ local M = {}
 ---@field git_rename_branch gg.ui.Keymap Git branches: rename the branch (default "r")
 ---@field git_delete_branch gg.ui.Keymap Git branches: delete the branch (asks first) (default "x")
 ---@field git_upstream gg.ui.Keymap Git branches: set the branch's upstream (default "u")
+---@field git_mr gg.ui.Keymap Git status: the branch's merge request (creates one when there is none); log and blame: the merge request of the commit (default "gm")
+---@field git_browse gg.ui.Keymap Git status: the branch's merge request in the browser; log and blame: the commit's (default "gx")
+---@field git_pipeline gg.ui.Keymap Git status: the branch's latest pipeline (default "gp")
 
 ---@class gg.ui.ArtifactsConfig
 ---@field show_expired boolean show expired artifacts (dimmed, not browsable)
@@ -135,6 +138,10 @@ local M = {}
 ---@field download_dir string where `d` saves; files go below `<dir>/gitlab/<project>/<pipeline>/`
 ---@field open "tab"|"split"|"vsplit" where `o` opens a file
 ---@field icons boolean file icons from mini.icons or nvim-web-devicons, when installed
+
+---@class gg.ui.GitConfig
+---@field offer_merge_request boolean after the first push of a branch without a merge request, offer to create one
+---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
 
 ---@class gg.ui.Order
 ---@field top? fun(a: gg.Issue, b: gg.Issue): boolean issues without a milestone
@@ -154,6 +161,7 @@ local M = {}
 ---@field merge_squash boolean|nil squash when merging; nil: the merge request's own setting
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
+---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
 
 local function defaults()
   return {
@@ -280,6 +288,9 @@ local function defaults()
       git_rename_branch = "r",
       git_delete_branch = "x",
       git_upstream = "u",
+      git_mr = "gm",
+      git_browse = "gx",
+      git_pipeline = "gp",
     },
     order = {},
     pipeline_refresh_ms = 10000,
@@ -292,6 +303,10 @@ local function defaults()
       download_dir = "~/Downloads",
       open = "tab",
       icons = false,
+    },
+    git = {
+      offer_merge_request = true,
+      log_pipelines = false,
     },
   }
 end
@@ -333,6 +348,7 @@ local TOP = {
   merge_squash = true,
   merge_delete_source_branch = true,
   artifacts = true,
+  git = true,
 }
 
 local function is_key(v)
@@ -384,6 +400,25 @@ local function check_artifacts(a)
   return check_int(a.confirm_size, "artifacts.confirm_size", 0)
 end
 
+local function check_git(g)
+  if g == nil then
+    return nil
+  end
+  if type(g) ~= "table" then
+    return fail("git", "must be a table")
+  end
+  local known = { offer_merge_request = true, log_pipelines = true }
+  for k, v in pairs(g) do
+    if not known[k] then
+      return fail("git." .. tostring(k), "unknown option")
+    end
+    if type(v) ~= "boolean" then
+      return fail("git." .. k, "must be true or false")
+    end
+  end
+  return nil
+end
+
 --- Validate UI options without applying them.
 ---@param opts any
 ---@return gg.Error|nil
@@ -408,6 +443,7 @@ function M.validate(opts)
     or check_bool(opts.merge_squash, "merge_squash")
     or check_bool(opts.merge_delete_source_branch, "merge_delete_source_branch")
     or check_artifacts(opts.artifacts)
+    or check_git(opts.git)
   if err then
     return err
   end

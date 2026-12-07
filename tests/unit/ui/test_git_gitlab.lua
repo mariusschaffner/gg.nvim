@@ -1,0 +1,417 @@
+-- The git screens with GitLab: the branch's merge request and pipeline in
+-- the status header (gm, gp), a merge request offered after the first push,
+-- the merge request of a commit (gm in the log), the log's pipelines, and
+-- checking a merge request out (the merge request view's actions).
+local H = require("tests.helpers")
+local MR = require("tests.support.mr_data")
+local X = require("tests.support.detail_data")
+local config = require("gg.ui.config")
+local gitlab = require("gg.ui.git.gitlab")
+local stack = require("gg.ui.components.stack")
+local eq = MiniTest.expect.equality
+
+local URL = ("https://%s/%s.git"):format(X.HOST, X.PROJECT)
+local BRANCH = "feat/rotate-tf-creds"
+
+local root, s
+local extra = {}
+local saved = {}
+local notices
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      H.reset()
+      saved = { columns = vim.o.columns, lines = vim.o.lines, notify = vim.notify, input = vim.ui.input, open = vim.ui.open, progress = require("gg.ui.git.remote").PROGRESS_MS }
+      -- no progress echoes in the test output
+      require("gg.ui.git.remote").PROGRESS_MS = math.huge
+      vim.o.columns, vim.o.lines = 140, 40
+      notices = {}
+      vim.notify = function(msg, level)
+        table.insert(notices, { msg = msg, level = level })
+      end
+      root = H.git_repo()
+      H.write(root, "a.txt", { "one" })
+      H.commit_all(root, "first commit")
+      H.git(root, { "remote", "add", "origin", URL })
+      H.git(root, { "switch", "-q", "-c", BRANCH })
+    end,
+    post_case = function()
+      if s and not s:is_closed() then
+        s:close()
+      end
+      s = nil
+      vim.o.columns, vim.o.lines = saved.columns, saved.lines
+      vim.notify, vim.ui.input, vim.ui.open = saved.notify, saved.input, saved.open
+      require("gg.ui.git.remote").PROGRESS_MS = saved.progress
+      H.rmrf(root)
+      for _, p in ipairs(extra) do
+        H.rmrf(p)
+      end
+      extra = {}
+      config.setup()
+    end,
+  },
+})
+
+local function keys(k)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(k, true, false, true), "x", false)
+end
+
+local function lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+end
+
+local function header(view)
+  return table.concat(lines(view.h.header_float.buf), "\n")
+end
+
+local function open(module, ...)
+  local args = { ... }
+  s = stack.new()
+  local view
+  s:push(function(st)
+    view = require(module).open({ stack = st, cfg = config.get(), root = root }, unpack(args))
+    return view.screen
+  end)
+  return view
+end
+
+local function has_notice(pat)
+  for _, n in ipairs(notices) do
+    if n.msg:find(pat, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- the branch's open merge request (!88), or none
+local function mr_list(nodes)
+  return {
+    ["repeat"] = true,
+    request = { operation = "MergeRequestsListProject", variables = { sourceBranches = { BRANCH }, state = "opened" } },
+    response = { body = MR.body(nodes) },
+  }
+end
+
+-- the project's pipelines: the recorded first page, the first one for `sha`
+local function pipelines(sha, status, vars)
+  local e = X.replay("graphql/pipelines/list_project.json", { operation = "PipelinesListProject", variables = vars }, { ["repeat"] = true })
+  local nodes = e.response.body.data.project.pipelines.nodes
+  if sha then
+    nodes[1].sha = sha
+    nodes[1].shortSha = sha:sub(1, 8)
+  end
+  if status then
+    nodes[1].status = status
+  end
+  return e
+end
+
+local function head_sha()
+  return vim.trim((H.git(root, { "rev-parse", "HEAD" })))
+end
+
+T["target: the remote on a configured host, origin first; none without one"] = function()
+  H.fake()
+  eq(H.await(gitlab.target(root)), { host = X.HOST, project = X.PROJECT, remote = "origin" })
+  eq(H.await(gitlab.remote_for(root, X.HOST, "INFRA/ops")), "origin")
+  eq(H.await(gitlab.remote_for(root, X.HOST, "other/project")), false)
+  H.git(root, { "remote", "set-url", "origin", "https://github.example.net/a/b.git" })
+  eq(H.await(gitlab.target(root)), false)
+  H.git(root, { "remote", "add", "upstream", URL })
+  eq(H.await(gitlab.target(root)), { host = X.HOST, project = X.PROJECT, remote = "upstream" })
+end
+
+T["status: the branch's merge request and its pipeline; gm opens it, gx in the browser"] = function()
+  local fake = H.fake()
+  fake:add({ mr_list({ MR.nodes()[1] }), MR.summaries_response({ MR.nodes()[1] }) })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return header(v):find("!88", 1, true) ~= nil
+  end, 4000)
+  local hl = lines(v.h.header_float.buf)
+  eq(hl[#hl], " !88 Rotate Terraform state backend credentials · ✓ passed")
+  -- the merge request in the browser
+  local opened
+  vim.ui.open = function(url)
+    opened = url
+  end
+  keys("gx")
+  eq(opened, ("https://%s/%s/-/merge_requests/88"):format(X.HOST, X.PROJECT))
+  -- and in its detail view, on the git stack
+  fake:add(X.mr_responses())
+  keys("gm")
+  eq(#s.screens, 2)
+  eq(s:top().group.members.header ~= nil, true)
+end
+
+T["status: no merge request, the branch's pipeline; gp opens it, gm creates a merge request"] = function()
+  local fake = H.fake()
+  fake:add({ mr_list({}), pipelines(nil, nil, { ref = BRANCH }) })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return header(v):find("No merge request", 1, true) ~= nil
+  end, 4000)
+  local hl = lines(v.h.header_float.buf)
+  -- the pipeline ran for another commit than HEAD: its sha shows
+  eq(hl[#hl], " No merge request · ✓ passed (c298159b)")
+  keys("gx")
+  eq(has_notice("No merge request for " .. BRANCH), true)
+  keys("gp")
+  eq(#s.screens, 2)
+  s:pop()
+  H.wait_for(function()
+    return #s.screens == 1
+  end)
+  keys("gm")
+  eq(#s.screens, 2)
+end
+
+T["status: silent without a GitLab project; gm says why"] = function()
+  H.fake()
+  H.git(root, { "remote", "set-url", "origin", "https://github.example.net/a/b.git" })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return v.target == false
+  end, 4000)
+  eq(header(v):find("GitLab", 1, true), nil)
+  eq(header(v):find("merge request", 1, true), nil)
+  keys("gm")
+  eq(has_notice("No GitLab project for this repository"), true)
+end
+
+T["status: a GitLab error shows in the header, dimmed"] = function()
+  local fake = H.fake()
+  fake:add({ ["repeat"] = true, request = { operation = "MergeRequestsListProject" }, response = { status = 401, body = { message = "401 Unauthorized" } } })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return header(v):find("GitLab: ", 1, true) ~= nil and not header(v):find("loading", 1, true)
+  end, 4000)
+  local hl = lines(v.h.header_float.buf)
+  eq(hl[#hl]:find("^ GitLab: ") ~= nil, true)
+end
+
+T["push: the first push of a branch offers a merge request; the popup opens on yes"] = function()
+  local up = H.git_repo({ bare = true })
+  table.insert(extra, up)
+  -- fetch from GitLab (the fake), push to the bare repository
+  H.git(root, { "config", "url." .. up .. ".pushInsteadOf", URL })
+  local fake = H.fake()
+  local project = X.replay("graphql/projects/get.json", { operation = "ProjectGet" }, { ["repeat"] = true })
+  fake:add({ mr_list({}), pipelines(nil, nil, { ref = BRANCH }), project })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return header(v):find("No merge request", 1, true) ~= nil
+  end, 4000)
+  local asked
+  vim.ui.input = function(opts, cb)
+    asked = opts.prompt
+    cb("y")
+  end
+  keys("P")
+  H.wait_for(function()
+    return asked ~= nil
+  end, 5000)
+  eq(asked, "Create a merge request for " .. BRANCH .. "? [y/N]: ")
+  H.wait_for(function()
+    return #s.screens == 2
+  end)
+  eq(vim.trim((H.git(up, { "rev-parse", BRANCH }))), head_sha())
+  -- a second push (the branch has an upstream now) does not ask again
+  s:pop()
+  H.wait_for(function()
+    return #s.screens == 1 and not v.tasks.load
+  end, 4000)
+  asked = nil
+  H.write(root, "a.txt", { "two" })
+  H.commit_all(root, "second")
+  v:load()
+  H.wait_for(function()
+    return not v.tasks.load and v.data.status.branch.upstream ~= nil
+  end, 4000)
+  keys("P")
+  H.wait_for(function()
+    return has_notice("Pushed " .. BRANCH)
+  end, 5000)
+  H.flush(100)
+  eq(asked, nil)
+end
+
+T["push: no offer on the default branch"] = function()
+  local up = H.git_repo({ bare = true })
+  table.insert(extra, up)
+  H.git(root, { "config", "url." .. up .. ".pushInsteadOf", URL })
+  H.git(root, { "switch", "-q", "main" })
+  local fake = H.fake()
+  local project = X.replay("graphql/projects/get.json", { operation = "ProjectGet" }, { ["repeat"] = true })
+  fake:add({
+    { ["repeat"] = true, request = { operation = "MergeRequestsListProject" }, response = { body = MR.body({}) } },
+    pipelines(nil, nil, { ref = "main" }),
+    project,
+  })
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return header(v):find("No merge request", 1, true) ~= nil
+  end, 4000)
+  local asked
+  vim.ui.input = function(opts, cb)
+    asked = opts.prompt
+    cb("y")
+  end
+  keys("P")
+  H.wait_for(function()
+    return has_notice("Pushed main")
+  end, 5000)
+  H.wait_for(function()
+    for _, r in ipairs(fake:requests()) do
+      if r.operation == "ProjectGet" then
+        return true
+      end
+    end
+    return false
+  end, 4000)
+  H.flush(100)
+  eq(asked, nil)
+end
+
+T["log: each commit's pipeline (opt-in); gm opens the merge request of the commit"] = function()
+  config.setup({ git = { log_pipelines = true } })
+  local sha = head_sha()
+  local fake = H.fake()
+  fake:add({
+    pipelines(sha, "FAILED", { ref = BRANCH }),
+    {
+      request = { method = "GET", path = ("/api/v4/projects/%s/repository/commits/%s/merge_requests"):format(X.ENC, sha) },
+      response = { headers = { ["x-next-page"] = "" }, body = { X.rest_mr(88, "Rotate Terraform state backend credentials") } },
+    },
+  })
+  local v = open("gg.ui.git.log.view")
+  H.wait_for(function()
+    return v.data.pipelines ~= nil and #v.data.commits == 1
+  end, 4000)
+  local row = lines(v.h:buf("main"))[2]
+  eq(row:find(" " .. sha:sub(1, 7) .. "  ✗ HEAD → ", 1, true), 1)
+  fake:add(X.mr_responses())
+  v.h:set_cursor(2)
+  keys("gm")
+  H.wait_for(function()
+    return #s.screens == 2
+  end, 4000)
+end
+
+T["log: gm on a commit without a merge request says so; no column without the option"] = function()
+  local sha = head_sha()
+  local fake = H.fake()
+  fake:add({
+    {
+      request = { method = "GET", path = ("/api/v4/projects/%s/repository/commits/%s/merge_requests"):format(X.ENC, sha) },
+      response = { headers = { ["x-next-page"] = "" }, body = {} },
+    },
+  })
+  local v = open("gg.ui.git.log.view")
+  H.wait_for(function()
+    return #v.data.commits == 1
+  end, 4000)
+  eq(v.data.pipelines, nil)
+  v.h:set_cursor(2)
+  keys("gm")
+  H.wait_for(function()
+    return has_notice("No merge request contains " .. sha:sub(1, 8))
+  end, 4000)
+end
+
+T["checkout_plan: the source branch of the same project, mr-<iid> from a fork"] = function()
+  eq(gitlab.checkout_plan({ iid = 7, source_branch = "feat/x", source_project_id = 1, target_project_id = 1 }, "origin"), {
+    remote = "origin",
+    refspec = "+refs/heads/feat/x:refs/remotes/origin/feat/x",
+    branch = "feat/x",
+    track = "origin/feat/x",
+  })
+  eq(gitlab.checkout_plan({ iid = 7, source_branch = "main", source_project_id = 2, target_project_id = 1 }, "up"), {
+    remote = "up",
+    refspec = "refs/merge-requests/7/head:refs/heads/mr-7",
+    branch = "mr-7",
+  })
+end
+
+T["checkout: the same project's branch (new: tracking), and a fork's merge request"] = function()
+  H.fake()
+  local up = H.git_repo({ bare = true })
+  table.insert(extra, up)
+  H.git(root, { "remote", "add", "local", up })
+  H.git(root, { "push", "-q", "local", BRANCH .. ":feat/other" })
+  H.git(root, { "switch", "-q", "main" })
+  -- the merge request's head, as GitLab keeps it
+  local other = H.git_repo()
+  table.insert(extra, other)
+  H.git(other, { "remote", "add", "local", up })
+  H.git(other, { "fetch", "-q", "local", "feat/other" })
+  H.git(other, { "switch", "-q", "-c", "work", "FETCH_HEAD" })
+  H.write(other, "fork.txt", "f")
+  H.commit_all(other, "from a fork")
+  H.git(other, { "push", "-q", "local", "work:refs/merge-requests/9/head" })
+  local ok
+  gitlab.checkout_in(root, "local", { iid = 8, source_branch = "feat/other", source_project_id = 1, target_project_id = 1 }, { done = function(v)
+    ok = v
+  end })
+  H.wait_for(function()
+    return ok ~= nil
+  end, 5000)
+  eq(ok, true)
+  eq(H.await(require("gg.git").refs.current(root)), "feat/other")
+  eq(vim.trim((H.git(root, { "rev-parse", "--abbrev-ref", "feat/other@{upstream}" }))), "local/feat/other")
+  ok = nil
+  gitlab.checkout_in(root, "local", { iid = 9, source_branch = "work", source_project_id = 2, target_project_id = 1 }, { done = function(v)
+    ok = v
+  end })
+  H.wait_for(function()
+    return ok ~= nil
+  end, 5000)
+  eq(ok, true)
+  eq(H.await(require("gg.git").refs.current(root)), "mr-9")
+  eq(H.read(root .. "/fork.txt"), "f")
+  eq(has_notice("Checked out !9 on mr-9"), true)
+  -- already on it: refused, nothing fetched
+  ok = nil
+  gitlab.checkout_in(root, "local", { iid = 9, source_branch = "work", source_project_id = 2, target_project_id = 1 }, { done = function(v)
+    ok = v
+  end })
+  H.wait_for(function()
+    return ok ~= nil
+  end, 5000)
+  eq(ok, false)
+  eq(has_notice("Already on mr-9"), true)
+end
+
+T["review: files at a commit come from the local repository when it has the commit"] = function()
+  local src = require("gg.ui.detail.review.source")
+  eq(src.lines("a\r\nb\n"), { "a", "b" })
+  eq(src.lines("a\n\n"), { "a", "" })
+  eq(src.lines("no newline"), { "no newline" })
+  local cwd = vim.fn.getcwd()
+  vim.cmd.cd(root)
+  local ok, err = pcall(function()
+    eq(H.await(src.local_file("a.txt", head_sha())), "one\n")
+    eq(H.await(src.local_file("a.txt", string.rep("1", 40))), false)
+    eq(H.await(src.local_file("missing.txt", head_sha())), false)
+  end)
+  vim.cmd.cd(cwd)
+  assert(ok, err)
+end
+
+T["checkout: refused outside a clone of the project"] = function()
+  H.fake()
+  local ok
+  gitlab.checkout({ iid = 8, source_branch = "x" }, X.HOST, "other/project", { cwd = root, done = function(v)
+    ok = v
+  end })
+  H.wait_for(function()
+    return ok ~= nil
+  end, 4000)
+  eq(ok, false)
+  eq(has_notice("is not a clone of other/project"), true)
+end
+
+return T

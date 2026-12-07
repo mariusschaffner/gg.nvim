@@ -1,8 +1,10 @@
 --- The git blame screen (`B` on a file in the status view, `:GG blame`):
 --- who changed each line last. The header shows the commit of the line
---- under the cursor; `<CR>` opens it in the diff viewer, `y` copies its sha.
+--- under the cursor; `<CR>` opens it in the diff viewer, `y` copies its sha,
+--- `gm` opens the merge request that contains it (`gx` in the browser).
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
+local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
 local picker = require("gg.ui.components.picker")
@@ -133,6 +135,7 @@ function View:render()
   h:set_hints(M.TAB, {
     { key = fk(k.open_item), desc = "Diff of the commit" },
     { key = fk(k.git_yank), desc = "Copy the sha" },
+    { key = fk(k.git_mr), desc = "Merge request" },
   })
 end
 
@@ -166,6 +169,16 @@ function View:_maps()
       act.yank(c.sha)
     end
   end, "Copy the sha")
+  for key, browse in pairs({ git_mr = false, git_browse = true }) do
+    h:map_all(k[key], function()
+      local c = self:_commit()
+      if c then
+        gitlab.commit_mr({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, c.sha, browse, function()
+          return not h.closed
+        end)
+      end
+    end, browse and "The commit's merge request in the browser" or "The commit's merge request")
+  end
 end
 
 return M

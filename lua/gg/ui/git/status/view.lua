@@ -8,11 +8,18 @@
 --- each change, when a buffer is written and when Neovim gets the focus
 --- back (while covered by another screen it waits), and whenever it is on
 --- top again.
+---
+--- With a GitLab project for the repository (a remote on a configured
+--- host), the header shows the current branch's merge request and
+--- pipeline: `gm` opens the merge request (or creates one), `gp` the
+--- pipeline, `gx` the merge request in the browser. The first push of a
+--- branch offers to create its merge request.
 local act = require("gg.ui.git.act")
 local composer = require("gg.ui.components.composer")
 local confirm = require("gg.ui.components.confirm")
 local gdiff = require("gg.diff")
 local git = require("gg.git")
+local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
 local model = require("gg.ui.git.status.model")
@@ -80,6 +87,13 @@ function M.open(ctx)
   self.screen.resume = function()
     self.covered = false
     self:load()
+  end
+  -- a merge request or pipeline changed above: ask GitLab again
+  self.screen.refresh = function(_, kinds)
+    if kinds.merge_request or kinds.pipeline then
+      self.gitlab_at = nil
+      self:_gitlab()
+    end
   end
   self.screen.teardown = function()
     self:_cancel()
@@ -182,6 +196,7 @@ function View:load()
       d.head = res.commits[1]
       d.operation = res.operation
       d.sections = model.sections(res.status, res.stashes, res.commits)
+      self:_gitlab()
       -- inline diffs follow their files, or go
       local keep = {}
       for _, s in ipairs(d.sections) do
@@ -211,6 +226,57 @@ function View:load()
       end
     end
   )
+end
+
+-- the current branch's merge request and pipeline: when the branch or HEAD
+-- changes, and otherwise at most every `gitlab.TTL` seconds
+---@private
+function View:_gitlab()
+  local d = self.data
+  if self.target == false or not d.status then
+    return
+  end
+  if self.target == nil then
+    if not self.tasks.gitlab_target then
+      self:_run("gitlab_target", gitlab.target(self.root), function(t)
+        self.target = t or false
+        if t then
+          self:_gitlab()
+          self:render()
+        end
+      end)
+    end
+    return
+  end
+  local b = d.status.branch
+  local branch = not b.detached and b.oid and b.head or nil
+  if not branch then
+    d.gitlab = nil
+    return
+  end
+  local gl = d.gitlab
+  local fresh = gl and gl.branch == branch and self.gitlab_head == b.oid and self.gitlab_at and (self:_now() - self.gitlab_at) < gitlab.TTL
+  if fresh then
+    return
+  end
+  if not gl or gl.branch ~= branch then
+    d.gitlab = { status = "loading", branch = branch }
+  else
+    gl.status = "loading"
+  end
+  self.gitlab_at, self.gitlab_head = self:_now(), b.oid
+  self:_run("gitlab", gitlab.branch(self.target, branch), function(info, err)
+    local cur = self.data.gitlab
+    if not cur or cur.branch ~= branch then
+      return
+    end
+    if err then
+      cur.status, cur.err = "error", err.message or tostring(err)
+    else
+      self.data.gitlab = { status = "ready", branch = branch, mr = info.mr, pipeline = info.pipeline }
+    end
+    self:render()
+  end)
 end
 
 -- the inline diff of a file row
@@ -265,6 +331,7 @@ function View:_hints()
     { key = fk(k.git_branches), desc = "Branches" },
     { key = fk(k.git_log), desc = "Log" },
     { key = fk(k.git_push), desc = "Push" },
+    self.target and { key = fk(k.git_mr), desc = "Merge request" } or nil,
   })
 end
 
@@ -838,6 +905,57 @@ function View:blame()
   require("gg.ui.git").blame(self:_ctx(), item.path)
 end
 
+-- the branch's merge request (`gm`; `browse`: `gx`), or a new one
+---@private
+function View:_mr(browse)
+  local gl = self.data.gitlab
+  if not self.target or not gl then
+    return act.refuse(self.target == false and "No GitLab project for this repository (no remote points to a configured GitLab host)" or "Not on a branch")
+  end
+  if gl.mr then
+    return gitlab.open_mr(self:_ctx(), self.target, gl.mr, browse)
+  end
+  if gl.status == "loading" then
+    return act.refuse("Still asking GitLab")
+  end
+  if browse then
+    return act.refuse(("No merge request for %s"):format(gl.branch))
+  end
+  require("gg.ui.create").merge_request(
+    { stack = self.ctx.stack, cfg = self.ctx.cfg, host = self.target.host, project = self.target.project, now = self.ctx.now },
+    { source_branch = gl.branch, cwd = self.root }
+  )
+end
+
+-- the branch's pipeline (`gp`)
+---@private
+function View:_pipeline()
+  local gl = self.data.gitlab
+  if not self.target or not gl then
+    return act.refuse(self.target == false and "No GitLab project for this repository (no remote points to a configured GitLab host)" or "Not on a branch")
+  end
+  if gl.pipeline then
+    return gitlab.open_pipeline(self:_ctx(), self.target, gl.pipeline)
+  end
+  act.refuse(gl.status == "loading" and "Still asking GitLab" or ("No pipeline for %s"):format(gl.branch))
+end
+
+--- `P`: push the current branch; after its first push, offer a merge request.
+function View:push()
+  local b = self.data.status and self.data.status.branch or nil
+  local first = b and not b.detached and b.head and not b.upstream
+  remote.push(self:_remote(), b, function(ok)
+    self.gitlab_at = nil
+    self:load()
+    local opts = self.ctx.cfg.git or {}
+    if ok and first and opts.offer_merge_request ~= false then
+      gitlab.offer_mr(self:_ctx(), b.head, function()
+        return self:_alive()
+      end)
+    end
+  end)
+end
+
 ---@private
 function View:_remote()
   return {
@@ -925,10 +1043,17 @@ function View:_maps()
     end)
   end, "Pull")
   m(k.git_push, function()
-    remote.push(self:_remote(), self.data.status and self.data.status.branch or nil, function()
-      self:load()
-    end)
+    self:push()
   end, "Push")
+  m(k.git_mr, function()
+    self:_mr(false)
+  end, "The branch's merge request")
+  m(k.git_browse, function()
+    self:_mr(true)
+  end, "The merge request in the browser")
+  m(k.git_pipeline, function()
+    self:_pipeline()
+  end, "The branch's pipeline")
 end
 
 return M

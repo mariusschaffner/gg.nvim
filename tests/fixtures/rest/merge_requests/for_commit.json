@@ -1,0 +1,591 @@
+[
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "gitlab.com public (gitlab-org/cli), 2026-12-07"
+    },
+    "request": {
+      "method": "GET",
+      "path": "/api/v4/projects/gitlab-org%2Fcli/repository/commits/9a0e856f5d94e82172b9a09336ecdf3e9072d74f/merge_requests",
+      "query": {
+        "page": "1",
+        "per_page": "2"
+      }
+    },
+    "response": {
+      "body": [
+        {
+          "allow_collaboration": true,
+          "allow_maintainer_to_push": true,
+          "approvals_before_merge": null,
+          "assignee": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "assignees": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 44423319,
+              "locked": false,
+              "name": "Test User 1",
+              "public_email": "user1@example.com",
+              "state": "active",
+              "username": "user-1",
+              "web_url": "https://gitlab.example.com/user-1"
+            }
+          ],
+          "author": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "bot": false,
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "blocking_discussions_resolved": false,
+          "closed_at": "2026-11-24T03:26:15.855Z",
+          "closed_by": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 11809982,
+            "locked": false,
+            "name": "Test User 2",
+            "public_email": "user2@example.com",
+            "state": "active",
+            "username": "user-2",
+            "web_url": "https://gitlab.example.com/user-2"
+          },
+          "created_at": "2026-11-23T22:11:01.841Z",
+          "description": "## What does this MR do and why?\n\nCloses #8789\n\nIn `internal/commands/update`, `check_update.go` and `skill_updates.go` used mutable package globals (`installMethodDetector` and `discoverInstalled`) as test seams.\nThis MR refactors them so dependencies can be injected into the commands and enables running unit tests concurrently with `t.Parallel()`.\n\n- Refactors `installMethodDetector` and `discoverInstalled` dependencies to be cleanly injectable\n- Updates `check_update_test.go` and `skill_updates_test.go` to run tests concurrently with `t.Parallel()`\n- Preserves backwards compatibility of exported command constructors\n\n## How to set up and validate locally\n\n```bash\ngo test -v ./internal/commands/update/...\n```",
+          "detailed_merge_status": "not_open",
+          "discussion_locked": null,
+          "downvotes": 0,
+          "draft": false,
+          "force_remove_source_branch": true,
+          "has_conflicts": false,
+          "id": 573780489,
+          "iid": 4537,
+          "imported": false,
+          "imported_from": "none",
+          "labels": [
+            "Community contribution",
+            "automation:ml",
+            "backend",
+            "linked-issue",
+            "maintenance::refactor",
+            "type::maintenance",
+            "workflow::ready for review"
+          ],
+          "merge_after": null,
+          "merge_commit_sha": null,
+          "merge_status": "can_be_merged",
+          "merge_user": null,
+          "merge_when_pipeline_succeeds": false,
+          "merged_at": null,
+          "merged_by": null,
+          "milestone": null,
+          "prepared_at": "2026-11-23T22:11:03.930Z",
+          "project_id": 34675721,
+          "reference": "!4537",
+          "references": {
+            "full": "gitlab-org/cli!4537",
+            "relative": "!4537",
+            "short": "!4537"
+          },
+          "reviewers": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 21826781,
+              "locked": false,
+              "name": "Test User 3",
+              "public_email": "user3@example.com",
+              "state": "active",
+              "username": "user-3",
+              "web_url": "https://gitlab.example.com/user-3"
+            }
+          ],
+          "sha": "9a0e856f5d94e82172b9a09336ecdf3e9072d74f",
+          "should_remove_source_branch": null,
+          "source_branch": "fix/8789-refactor-update-test-seams",
+          "source_project_id": 88914105,
+          "squash": true,
+          "squash_commit_sha": null,
+          "squash_on_merge": true,
+          "state": "closed",
+          "target_branch": "main",
+          "target_project_id": 34675721,
+          "task_completion_status": {
+            "completed_count": 0,
+            "count": 0
+          },
+          "time_stats": {
+            "human_time_estimate": null,
+            "human_total_time_spent": null,
+            "time_estimate": 0,
+            "total_time_spent": 0
+          },
+          "title": "refactor(update): inject installMethod and skillDiscoverer to enable t.Parallel()",
+          "updated_at": "2026-11-24T03:26:15.781Z",
+          "upvotes": 0,
+          "user_notes_count": 11,
+          "web_url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/4537",
+          "work_in_progress": false
+        },
+        {
+          "allow_collaboration": true,
+          "allow_maintainer_to_push": true,
+          "approvals_before_merge": null,
+          "assignee": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "assignees": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 44423319,
+              "locked": false,
+              "name": "Test User 1",
+              "public_email": "user1@example.com",
+              "state": "active",
+              "username": "user-1",
+              "web_url": "https://gitlab.example.com/user-1"
+            }
+          ],
+          "author": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "bot": false,
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "blocking_discussions_resolved": false,
+          "closed_at": "2026-11-23T04:45:28.553Z",
+          "closed_by": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 11809982,
+            "locked": false,
+            "name": "Test User 2",
+            "public_email": "user2@example.com",
+            "state": "active",
+            "username": "user-2",
+            "web_url": "https://gitlab.example.com/user-2"
+          },
+          "created_at": "2026-11-21T21:40:02.191Z",
+          "description": "## What does this MR do and why?\n\nCloses #8789.\n\nRefactors test seams in internal/commands/update to eliminate package-level mutable globals:\n- Injects installMethodDetector and discoverInstalled via functional options (WithInstallMethodDetector, WithSkillDiscoverer) for NewCheckUpdateCmdWithOptions, CheckUpdate, and CheckUpdateExplicit.\n- Preserves full backward compatibility for NewCheckUpdateCmd(f) as standard cmdtest.CmdFunc.\n- Allows passing an optional discoverer to \bundledSkillUpdates and \nemoteSkillUpdates, defaulting cleanly.\n- Enables \t.Parallel() across skill_updates_test.go and isolated tests without mutable global races.\n\n### Related issues\nResolves #8789. Follow-up to !4429. (Supersedes !4524 from personal fork).",
+          "detailed_merge_status": "not_open",
+          "discussion_locked": null,
+          "downvotes": 0,
+          "draft": false,
+          "force_remove_source_branch": true,
+          "has_conflicts": false,
+          "id": 572685225,
+          "iid": 4525,
+          "imported": false,
+          "imported_from": "none",
+          "labels": [
+            "Community contribution",
+            "automation:ml",
+            "backend",
+            "linked-issue",
+            "maintenance::refactor",
+            "type::maintenance",
+            "workflow::in dev"
+          ],
+          "merge_after": null,
+          "merge_commit_sha": null,
+          "merge_status": "can_be_merged",
+          "merge_user": null,
+          "merge_when_pipeline_succeeds": false,
+          "merged_at": null,
+          "merged_by": null,
+          "milestone": null,
+          "prepared_at": "2026-11-21T21:40:04.098Z",
+          "project_id": 34675721,
+          "reference": "!4525",
+          "references": {
+            "full": "gitlab-org/cli!4525",
+            "relative": "!4525",
+            "short": "!4525"
+          },
+          "reviewers": [],
+          "sha": "9a0e856f5d94e82172b9a09336ecdf3e9072d74f",
+          "should_remove_source_branch": null,
+          "source_branch": "fix/8789-refactor-update-test-seams",
+          "source_project_id": 45049979,
+          "squash": true,
+          "squash_commit_sha": null,
+          "squash_on_merge": true,
+          "state": "closed",
+          "target_branch": "main",
+          "target_project_id": 34675721,
+          "task_completion_status": {
+            "completed_count": 0,
+            "count": 0
+          },
+          "time_stats": {
+            "human_time_estimate": null,
+            "human_total_time_spent": null,
+            "time_estimate": 0,
+            "total_time_spent": 0
+          },
+          "title": "refactor(update): inject installMethod and skillDiscoverer to enable t.Parallel()",
+          "updated_at": "2026-11-23T04:45:28.533Z",
+          "upvotes": 0,
+          "user_notes_count": 8,
+          "web_url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/4525",
+          "work_in_progress": false
+        }
+      ],
+      "headers": {
+        "x-next-page": "2",
+        "x-page": "1"
+      },
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "gitlab.com public (gitlab-org/cli), 2026-12-07"
+    },
+    "request": {
+      "method": "GET",
+      "path": "/api/v4/projects/gitlab-org%2Fcli/repository/commits/9a0e856f5d94e82172b9a09336ecdf3e9072d74f/merge_requests",
+      "query": {
+        "page": "2",
+        "per_page": "2"
+      }
+    },
+    "response": {
+      "body": [
+        {
+          "allow_collaboration": true,
+          "allow_maintainer_to_push": true,
+          "approvals_before_merge": null,
+          "assignee": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "assignees": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 44423319,
+              "locked": false,
+              "name": "Test User 1",
+              "public_email": "user1@example.com",
+              "state": "active",
+              "username": "user-1",
+              "web_url": "https://gitlab.example.com/user-1"
+            }
+          ],
+          "author": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "bot": false,
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "blocking_discussions_resolved": false,
+          "closed_at": "2026-11-21T21:40:25.815Z",
+          "closed_by": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 44423319,
+            "locked": false,
+            "name": "Test User 1",
+            "public_email": "user1@example.com",
+            "state": "active",
+            "username": "user-1",
+            "web_url": "https://gitlab.example.com/user-1"
+          },
+          "created_at": "2026-11-21T20:35:17.910Z",
+          "description": "## What does this MR do and why?\n\nCloses #8789.\n\nRefactors test seams in `internal/commands/update` to eliminate package-level mutable globals:\n- Removes package globals `installMethodDetector` in `check_update.go` and `discoverInstalled` in `skill_updates.go`.\n- Introduces functional `CheckUpdateOption`s (`WithInstallMethodDetector`, `WithSkillDiscoverer`) for `NewCheckUpdateCmd`, `CheckUpdate`, and `CheckUpdateExplicit`.\n- Allows passing an optional discoverer to `bundledSkillUpdates` and `remoteSkillUpdates`, defaulting cleanly to `installed.Discover`.\n- Refactors `check_update_test.go` and `skill_updates_test.go` to use direct dependency injection and enables `t.Parallel()`.\n\n### Related issues\nResolves #8789. Follow-up to !4429.",
+          "detailed_merge_status": "not_open",
+          "discussion_locked": null,
+          "downvotes": 0,
+          "draft": false,
+          "force_remove_source_branch": true,
+          "has_conflicts": false,
+          "id": 572673083,
+          "iid": 4524,
+          "imported": false,
+          "imported_from": "none",
+          "labels": [
+            "Community contribution",
+            "linked-issue",
+            "type::maintenance",
+            "workflow::in dev"
+          ],
+          "merge_after": null,
+          "merge_commit_sha": null,
+          "merge_status": "can_be_merged",
+          "merge_user": null,
+          "merge_when_pipeline_succeeds": false,
+          "merged_at": null,
+          "merged_by": null,
+          "milestone": null,
+          "prepared_at": "2026-11-21T20:35:20.049Z",
+          "project_id": 34675721,
+          "reference": "!4524",
+          "references": {
+            "full": "gitlab-org/cli!4524",
+            "relative": "!4524",
+            "short": "!4524"
+          },
+          "reviewers": [],
+          "sha": "9a0e856f5d94e82172b9a09336ecdf3e9072d74f",
+          "should_remove_source_branch": null,
+          "source_branch": "fix/8789-refactor-update-test-seams",
+          "source_project_id": 88914105,
+          "squash": true,
+          "squash_commit_sha": null,
+          "squash_on_merge": true,
+          "state": "closed",
+          "target_branch": "main",
+          "target_project_id": 34675721,
+          "task_completion_status": {
+            "completed_count": 0,
+            "count": 0
+          },
+          "time_stats": {
+            "human_time_estimate": null,
+            "human_total_time_spent": null,
+            "time_estimate": 0,
+            "total_time_spent": 0
+          },
+          "title": "refactor(update): inject installMethod and skillDiscoverer to enable t.Parallel()",
+          "updated_at": "2026-11-21T21:40:26.050Z",
+          "upvotes": 0,
+          "user_notes_count": 6,
+          "web_url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/4524",
+          "work_in_progress": false
+        }
+      ],
+      "headers": {
+        "x-next-page": "",
+        "x-page": "2"
+      },
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "gitlab.com public (gitlab-org/cli), 2026-12-07"
+    },
+    "request": {
+      "method": "GET",
+      "path": "/api/v4/projects/gitlab-org%2Fcli/repository/commits/a553dab01fef6b6c6474d5dbd12438fb59e89657/merge_requests",
+      "query": {
+        "page": "1",
+        "per_page": "20",
+        "state": "merged"
+      }
+    },
+    "response": {
+      "body": [
+        {
+          "allow_collaboration": true,
+          "allow_maintainer_to_push": true,
+          "approvals_before_merge": null,
+          "assignee": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 19297115,
+            "locked": false,
+            "name": "Test User 4",
+            "public_email": "user4@example.com",
+            "state": "active",
+            "username": "user-4",
+            "web_url": "https://gitlab.example.com/user-4"
+          },
+          "assignees": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 19297115,
+              "locked": false,
+              "name": "Test User 4",
+              "public_email": "user4@example.com",
+              "state": "active",
+              "username": "user-4",
+              "web_url": "https://gitlab.example.com/user-4"
+            }
+          ],
+          "author": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "bot": false,
+            "id": 19297115,
+            "locked": false,
+            "name": "Test User 4",
+            "public_email": "user4@example.com",
+            "state": "active",
+            "username": "user-4",
+            "web_url": "https://gitlab.example.com/user-4"
+          },
+          "blocking_discussions_resolved": true,
+          "closed_at": null,
+          "closed_by": null,
+          "created_at": "2024-09-04T16:31:22.673Z",
+          "description": "- [ ] Please check this box if this contribution uses AI-generated content (including content generated by GitLab Duo features) as outlined in the [GitLab DCO & CLA](https://example.com/community/contribute/dco-cla/)\n\n## Description\n\nThe given URL for token generation gives page 404. I think it was either a typo or the API has changed and changing `profile` to `user_settings` fixes it.\n\n## Related issues and merge requests",
+          "detailed_merge_status": "not_open",
+          "discussion_locked": null,
+          "downvotes": 0,
+          "draft": false,
+          "force_remove_source_branch": null,
+          "has_conflicts": false,
+          "id": 325109190,
+          "iid": 1657,
+          "imported": false,
+          "imported_from": "none",
+          "labels": [
+            "1st contribution",
+            "Community contribution",
+            "category:gitlab cli",
+            "cli",
+            "devops::create",
+            "group::code review",
+            "section::dev",
+            "type::bug",
+            "workflow::in dev"
+          ],
+          "merge_after": null,
+          "merge_commit_sha": "a553dab01fef6b6c6474d5dbd12438fb59e89657",
+          "merge_status": "can_be_merged",
+          "merge_user": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 2935693,
+            "locked": false,
+            "name": "Test User 5",
+            "public_email": "user5@example.com",
+            "state": "active",
+            "username": "user-5",
+            "web_url": "https://gitlab.example.com/user-5"
+          },
+          "merge_when_pipeline_succeeds": true,
+          "merged_at": "2024-09-09T14:24:38.834Z",
+          "merged_by": {
+            "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+            "id": 2935693,
+            "locked": false,
+            "name": "Test User 5",
+            "public_email": "user5@example.com",
+            "state": "active",
+            "username": "user-5",
+            "web_url": "https://gitlab.example.com/user-5"
+          },
+          "milestone": {
+            "created_at": "2024-03-05T01:38:46.860Z",
+            "description": "",
+            "due_date": "2024-09-13",
+            "expired": true,
+            "group_id": 9970,
+            "id": 4477117,
+            "iid": 103,
+            "start_date": "2024-08-10",
+            "state": "closed",
+            "title": "17.4",
+            "updated_at": "2025-10-22T16:26:56.406Z",
+            "web_url": "https://gitlab.com/groups/gitlab-org/-/milestones/103"
+          },
+          "prepared_at": "2024-09-04T16:31:34.642Z",
+          "project_id": 34675721,
+          "reference": "!1657",
+          "references": {
+            "full": "gitlab-org/cli!1657",
+            "relative": "!1657",
+            "short": "!1657"
+          },
+          "reviewers": [
+            {
+              "avatar_url": "https://gitlab.example.com/uploads/avatar.png",
+              "id": 2935693,
+              "locked": false,
+              "name": "Test User 5",
+              "public_email": "user5@example.com",
+              "state": "active",
+              "username": "user-5",
+              "web_url": "https://gitlab.example.com/user-5"
+            }
+          ],
+          "sha": "e3df0db7f382cd587a1529942edff9f725838f3e",
+          "should_remove_source_branch": false,
+          "source_branch": "fix-token-url",
+          "source_project_id": 61411820,
+          "squash": false,
+          "squash_commit_sha": null,
+          "squash_on_merge": false,
+          "state": "merged",
+          "target_branch": "main",
+          "target_project_id": 34675721,
+          "task_completion_status": {
+            "completed_count": 0,
+            "count": 1
+          },
+          "time_stats": {
+            "human_time_estimate": null,
+            "human_total_time_spent": null,
+            "time_estimate": 0,
+            "total_time_spent": 0
+          },
+          "title": "fix(typo): update token generation URL",
+          "updated_at": "2024-09-09T15:35:22.733Z",
+          "upvotes": 0,
+          "user_notes_count": 10,
+          "web_url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/1657",
+          "work_in_progress": false
+        }
+      ],
+      "headers": {
+        "x-next-page": "",
+        "x-page": "1"
+      },
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "gitlab.com public (gitlab-org/cli), 2026-12-07"
+    },
+    "request": {
+      "method": "GET",
+      "path": "/api/v4/projects/gitlab-org%2Fcli/repository/commits/0000000000000000000000000000000000000000/merge_requests",
+      "query": {
+        "page": "1",
+        "per_page": "20"
+      }
+    },
+    "response": {
+      "body": {
+        "message": "404 Commit Not Found"
+      },
+      "status": 404
+    }
+  }
+]

@@ -342,4 +342,33 @@ T["remote: push -u, fetch, pull --ff-only, rejected push, diverged pull"] = func
   eq(err.kind, "validation")
 end
 
+T["remote: fetch refspecs into a local branch"] = function()
+  local up = H.git_repo({ bare = true })
+  table.insert(extra, up)
+  H.git(root, { "remote", "add", "origin", up })
+  H.write(root, "a.txt", "a")
+  H.commit_all(root, "one")
+  H.git(root, { "push", "-q", "origin", "main", "main:feature" })
+  local other = H.git_repo()
+  table.insert(extra, other)
+  H.git(other, { "remote", "add", "origin", up })
+  H.git(other, { "fetch", "-q", "origin", "feature" })
+  H.git(other, { "switch", "-q", "-c", "feature", "FETCH_HEAD" })
+  H.write(other, "b.txt", "b")
+  H.commit_all(other, "two")
+  H.git(other, { "push", "-q", "origin", "feature" })
+  eq(H.await(git.remote.fetch(root, { refspecs = { "+refs/heads/feature:refs/heads/mr-1" } }), 5000), true)
+  local names = vim.tbl_map(function(r)
+    return r.name
+  end, H.await(git.refs.list(root, { kinds = { "branch" } })))
+  eq(vim.tbl_contains(names, "mr-1"), true)
+  eq(H.await(git.show.file(root, "b.txt", "mr-1")), "b")
+  local _, err = H.await(git.remote.fetch(root, { refspecs = { "--upload-pack=x" } }))
+  eq({ err.kind, err.details.key }, { "validation", "opts.refspecs" })
+  _, err = H.await(git.remote.fetch(root, { all = true, refspecs = { "main" } }))
+  eq(err.kind, "validation")
+  _, err = H.await(git.remote.fetch(root, { refspecs = {} }))
+  eq(err.kind, "validation")
+end
+
 return T

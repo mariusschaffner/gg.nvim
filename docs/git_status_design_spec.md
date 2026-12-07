@@ -25,6 +25,12 @@ screen (diff, log, branches, blame) is pushed on top of it, `q` goes back,
   is a commit.
 - During a merge, rebase, cherry-pick or revert the head line ends with
   `· merging` (etc.).
+- **GitLab line** (only when a remote is a project on a configured host,
+  and on a branch): `!12 Title · ✓ passed` (the open MR and its head
+  pipeline), `No merge request · ◐ running (1a2b3c4d)` (the branch's
+  latest pipeline; its sha when it is not HEAD), `GitLab: loading…` the
+  first time, `GitLab: <error>` dimmed. A reload keeps the old values
+  until the new ones come.
 
 ## Content
 
@@ -79,14 +85,17 @@ Sections in this order, each only when it has items, each with its count:
 | `b` | anywhere | branches |
 | `B` | tracked file | blame |
 | `l` | anywhere | log |
-| `f` / `p` / `P` | anywhere | fetch / pull (fast-forward) / push |
+| `f` / `p` / `P` | anywhere | fetch / pull (fast-forward) / push; the first push of a branch offers a merge request |
+| `gm` / `gx` | anywhere | the branch's merge request in gg (none: the creation popup) / in the browser |
+| `gp` | anywhere | the branch's pipeline |
 | `R` | anywhere | refresh |
 
 A key on a row it does not apply to says why (e.g. `Unstage it first ([u])`
 for `x` on a staged file).
 
 Footer hints: `[s] Stage • [u] Unstage • [x] Discard • [=] Diff • [c] Commit
-• [b] Branches • [l] Log • [P] Push`.
+• [b] Branches • [l] Log • [P] Push`, `• [gm] Merge request` with a GitLab
+project.
 
 ## Refresh
 

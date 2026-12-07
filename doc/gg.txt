@@ -391,6 +391,16 @@ gg.gitlab.merge_requests.related_to_issue_all({args}, {opts})
     MRs related to an issue: `{ host, project, iid }`, where `iid` is the
     issue's. The default `per_page` is 20.
 
+gg.gitlab.merge_requests.for_commit({args}, {opts})
+                                       *gg.gitlab.merge_requests.for_commit()*
+gg.gitlab.merge_requests.for_commit_all({args}, {opts})
+                                   *gg.gitlab.merge_requests.for_commit_all()*
+    The MRs a commit belongs to: `{ host, project, sha, state? }` (`state`:
+    "opened", "closed", "locked" or "merged"; default every state). A commit
+    belongs to an MR when it is in the MR's latest diff or is its merge or
+    squash commit; several MRs can match. The default `per_page` is 20; an
+    unknown commit is `not_found`.
+
 gg.gitlab.merge_requests.create({args})    *gg.gitlab.merge_requests.create()*
     `{ host, project, source_branch, target_branch, title, description?,
     labels?, assignee_ids?, reviewer_ids?, milestone_id?,
@@ -1011,6 +1021,8 @@ lines while it runs).
 
 gg.git.remote.fetch({root}, {opts})                    *gg.git.remote.fetch()*
     `opts.all` fetches every remote; `opts.prune` removes deleted branches.
+    `opts.refspecs` fetches only those refspecs (`[+]src[:dst]`, e.g.
+    `merge-requests/7/head:mr-7`) from `opts.remote` (default "origin").
 gg.git.remote.pull({root}, {opts})                      *gg.git.remote.pull()*
     Fast-forward only, unless `opts.rebase` or `opts.merge`. `opts.branch`
     (with `opts.remote`) pulls another branch. A pull that cannot
@@ -1160,6 +1172,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u",
+        git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
       },
       order = {},            -- { top?, milestones?, issues? } comparators
       pipeline_refresh_ms = 10000,    -- live refresh of active pipelines in
@@ -1176,6 +1189,11 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         download_dir = "~/Downloads",   -- `d` saves below <dir>/gitlab/
         open = "tab",                   -- `o`: "tab", "split" or "vsplit"
         icons = false,       -- file icons (mini.icons or nvim-web-devicons)
+      },
+      git = {                -- the git screens with GitLab (|gg-ui-git-gitlab|)
+        offer_merge_request = true, -- after a branch's first push without
+                                    -- a merge request: offer to create one
+        log_pipelines = false,      -- the log shows each commit's pipeline
       },
     })
 <
@@ -1406,8 +1424,11 @@ Detail views                                                    *gg-ui-detail*
     Where a removed line was replaced by an added one, the characters that
     differ are marked on both lines.
     Unchanged lines are collapsed into `⋯ N unchanged lines` rows: `za` (or
-    `<CR>`) expands one, `zA` the whole file; the file's content is fetched
-    once (|gg.gitlab.files.raw()|) and cached under `stdpath("cache")`. A diff
+    `<CR>`) expands one, `zA` the whole file; the file's content comes from
+    the repository of the working directory when it has the merge request's
+    commit (`git show`; a commit names its content, so any clone that has
+    it will do), else it is fetched once (|gg.gitlab.files.raw()|) and
+    cached under `stdpath("cache")`. A diff
     GitLab did not send (too large, collapsed) is loaded with `za` and
     computed from both sides. Code is coloured with treesitter when a
     parser for the file type is installed.
@@ -1490,8 +1511,9 @@ Editing                                                           *gg-ui-edit*
     merge request approve / revoke the approval, merge (asks first; squash
     and deleting the source branch follow `merge_squash` /
     `merge_delete_source_branch`, else the merge request), mark as draft /
-    ready, close (asks first) / reopen. `gb` on a merge request toggles
-    deleting the source branch on merge.
+    ready, close (asks first) / reopen, check out locally
+    (|gg-ui-git-gitlab|). `gb` on a merge request toggles deleting the
+    source branch on merge.
 
     From an issue (DEVELOPMENT in the sidebar shows `+ link branch [gb]` and
     `+ link merge request [gP]` while there is none): `gb` creates a branch
@@ -1590,6 +1612,8 @@ Git screens                                                      *gg-ui-git*
       `f` `p` `P`   fetch, pull (fast-forward only), push; a branch
                     without an upstream is pushed with `-u` to `origin`
       `za`          fold a section (on an inline diff: hide it)
+      `gm` `gp` `gx` the branch's merge request, pipeline, merge request in
+                    the browser (|gg-ui-git-gitlab|)
     The screen reloads after each change, when a buffer is written, when
     Neovim gets the focus back and whenever it is on top again. The cursor
     stays on its file.
@@ -1614,7 +1638,8 @@ Git screens                                                      *gg-ui-git*
     One row per commit: short sha, decorations (`HEAD → main`, remote
     branches, tags), subject (merges dimmed), author, age. 100 at a time;
     `P` (or `<CR>` on the last row) loads more. `<CR>` / `i` opens the
-    commit in the diff viewer, `y` copies its sha, `b` the branches.
+    commit in the diff viewer, `y` copies its sha, `b` the branches, `gm`
+    / `gx` the commit's merge request (|gg-ui-git-gitlab|).
 
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
@@ -1632,7 +1657,42 @@ Git screens                                                      *gg-ui-git*
     One row per line: the commit (on the first line of each run of the same
     commit, coloured per commit), author, age, then the line. The header
     shows the commit of the line under the cursor. `<CR>` / `i` opens that
-    commit in the diff viewer (at the file), `y` copies its sha.
+    commit in the diff viewer (at the file), `y` copies its sha, `gm` /
+    `gx` the commit's merge request (|gg-ui-git-gitlab|).
+
+    GitLab                                                 *gg-ui-git-gitlab*
+    The git screens know the repository's GitLab project when one of its
+    remotes (`origin` first) is a project on a configured host
+    (|gg-setup|). Without one they work the same, without the
+    parts below.
+    - The status header shows the current branch's open merge request and
+      its pipeline (the merge request's head pipeline, else the branch's
+      latest): `!12 Title · ✓ passed`, or `No merge request · ◐ running`.
+      A pipeline that ran for another commit than HEAD shows its sha. It is
+      asked again when the branch or HEAD changes, after a push, when a
+      merge request or pipeline changed on a screen above, and at most
+      every minute otherwise. A GitLab error shows dimmed in its place.
+      `gm` opens the merge request (|gg-ui-detail|) on the git screens'
+      stack, or the new merge request popup (|gg-ui-create|) when there is
+      none; `gx` opens it in the browser; `gp` opens the pipeline.
+    - The first push of a branch (`P`, no upstream yet) that is not the
+      project's default branch and has no open merge request asks "Create
+      a merge request for <branch>?"; yes opens the popup. Off with
+      `git.offer_merge_request = false`.
+    - In the log and the blame, `gm` opens the merge request that contains
+      the commit under the cursor (|gg.gitlab.merge_requests.for_commit()|;
+      the user picks when there are several), `gx` opens it in the browser.
+    - With `git.log_pipelines = true` the log shows each commit's latest
+      pipeline (an icon after the sha): the last 100 pipelines of the
+      current branch for a log of HEAD, of the project for another
+      revision, in one request.
+    - In a merge request's actions (`A`), "Check out locally" fetches it
+      from the remote of the working directory's repository that points
+      to the project and switches to it: a branch of the same project
+      under its own name (created to track the remote branch when new), a
+      fork's merge request as `mr-<iid>` (GitLab's
+      `refs/merge-requests/<iid>/head`; a branch that would not
+      fast-forward is left alone).
 
 Highlights                                                  *gg-ui-highlights*
     All groups are defined with `default = true` and link to standard

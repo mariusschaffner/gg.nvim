@@ -5,6 +5,7 @@ local doc = require("gg.ui.lib.doc")
 local format = require("gg.ui.git.format")
 local header = require("gg.ui.detail.header")
 local line = require("gg.ui.lib.line")
+local pipeline_status = require("gg.ui.lib.pipeline_status")
 local text = require("gg.ui.lib.text")
 
 local M = {}
@@ -24,14 +25,28 @@ M.AGE_WIDTH = 4
 ---@field err string|nil
 ---@field now integer
 ---@field more_key? string the key that loads more, for the last row
+---@field pipelines? table<string, gg.Pipeline> each commit's latest pipeline, by sha (nil: no pipeline column)
 
 --- One commit's row, exactly `width` cells (author and age on the right).
+--- With `pipelines`, the commit's pipeline icon follows the sha (a blank
+--- when it has none).
 ---@param c gg.git.Commit
 ---@param width integer
 ---@param now integer
+---@param pipelines? table<string, gg.Pipeline>
 ---@return gg.ui.Line
-function M.row(c, width, now)
+function M.row(c, width, now, pipelines)
   local l = line.new():add(" "):add(c.short_sha, "GitlabSha"):add("  ")
+  if pipelines then
+    local p = pipelines[c.sha]
+    if p then
+      local icon, hl = pipeline_status.icon(p.status)
+      l:add(icon, hl)
+    else
+      l:add(" ")
+    end
+    l:add(" ")
+  end
   local room = math.max(1, width - l.cells - (2 + M.AUTHOR_WIDTH + 1 + M.AGE_WIDTH))
   format.subject(l, c, room)
   l:add("  ")
@@ -83,7 +98,7 @@ function M.content(data, width)
     return d
   end
   for _, c in ipairs(data.commits) do
-    d:line(M.row(c, width, data.now), { kind = "commit", commit = c })
+    d:line(M.row(c, width, data.now, data.pipelines), { kind = "commit", commit = c })
   end
   if data.loading_more then
     d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })

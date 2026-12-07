@@ -325,4 +325,34 @@ T["source: file specs and the diff of an untracked file"] = function()
   H.rmrf(dir)
 end
 
+T["status header: the GitLab line (merge request, pipeline, loading, error)"] = function()
+  local function str(l)
+    return (l:result())
+  end
+  local mr = { iid = 12, title = "Rotate the credentials", draft = false }
+  local p = { status = "SUCCESS", sha = "abc", short_sha = "abc" }
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = mr, pipeline = p }, "abc", 80)), " !12 Rotate the credentials · ✓ passed")
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", pipeline = vim.tbl_extend("force", p, { status = "RUNNING" }) }, "def", 80)), " No merge request · ◐ running (abc)")
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = vim.tbl_extend("force", mr, { draft = true }) }, "abc", 80)), " !12 Draft: Rotate the credentials")
+  -- a long title is cut, the pipeline stays
+  local l = str(render.gitlab_line({ status = "ready", branch = "b", mr = vim.tbl_extend("force", mr, { title = string.rep("x", 100) }), pipeline = p }, "abc", 40))
+  eq(text.width(l) <= 40, true)
+  eq(l:sub(-#"· ✓ passed"), "· ✓ passed")
+  eq(str(render.gitlab_line({ status = "loading", branch = "b" }, nil, 80)), " GitLab: loading…")
+  eq(str(render.gitlab_line({ status = "error", branch = "b", err = "401 Unauthorized" }, nil, 80)), " GitLab: 401 Unauthorized")
+  -- reloading keeps what it had
+  eq(str(render.gitlab_line({ status = "loading", branch = "b", mr = mr }, nil, 80)), " !12 Rotate the credentials")
+end
+
+T["log: a pipeline column when pipelines are known"] = function()
+  local c = commit("1a2b3c4", "subject")
+  local with = (log_render.row(c, 80, NOW, { [c.sha] = { status = "FAILED" } }):result())
+  eq(with:find("^ 1a2b3c4  ✗ subject") ~= nil, true)
+  local blank = (log_render.row(c, 80, NOW, {}):result())
+  eq(blank:find("^ 1a2b3c4    subject") ~= nil, true)
+  local without = (log_render.row(c, 80, NOW):result())
+  eq(without:find("^ 1a2b3c4  subject") ~= nil, true)
+  eq(text.width(with), text.width(without))
+end
+
 return T

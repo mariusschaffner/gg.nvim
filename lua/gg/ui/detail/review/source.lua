@@ -1,6 +1,8 @@
 --- A merge request as a diff source: its diff files as the viewer's file
 --- specs, the key its viewed marks are kept under, and its files at a
---- commit (cached on disk, fetched once).
+--- commit: from the local repository when it has the commit, else from
+--- GitLab (cached on disk, fetched once).
+local git = require("gg.git")
 local gg = require("gg.gitlab")
 
 local M = {}
@@ -58,8 +60,41 @@ local function cache_file(sha, path)
   return dir .. "/" .. vim.fn.sha256(path)
 end
 
---- The raw content of `path` at `sha`, as lines: from the cache, or fetched
---- (a task of viewer `dv`).
+--- Text as lines, the way `readfile()` reads a file: no empty last line
+--- for the final newline, no carriage return before a newline.
+---@param text string
+---@return string[]
+function M.lines(text)
+  local out = vim.split(text, "\n", { plain = true })
+  if out[#out] == "" then
+    table.remove(out)
+  end
+  for i, l in ipairs(out) do
+    out[i] = l:gsub("\r$", "")
+  end
+  return out
+end
+
+--- `path` at commit `sha` from the repository of the working directory,
+--- when it has that commit (a commit's sha names its content, so any clone
+--- that has it has the same file). Resolves with the text, or false.
+--- Never fails.
+---@param path string
+---@param sha string
+---@return gg.Task resolves with string|false
+function M.local_file(path, sha)
+  return gg.task.run(function()
+    local root = git.repo.root(vim.fn.getcwd()):await()
+    if not root then
+      return false
+    end
+    return git.show.file(root, path, sha):await() or false
+  end)
+end
+
+--- The raw content of `path` at `sha`, as lines: from the cache, from the
+--- local repository when it has the commit, or fetched from GitLab (a task
+--- of viewer `dv`).
 ---@param dv gg.ui.DiffView
 ---@param host string
 ---@param project string|integer
@@ -76,9 +111,23 @@ function M.raw(dv, host, project, path, sha, cb)
     return read()
   end
   local name = ("raw:%s:%s"):format(sha, path)
-  dv:run(name, gg.files.raw({ host = host, project = project, path = path, ref = sha, output = out }), function(_, err)
+  local t = gg.task.run(function()
+    local text = M.local_file(path, sha):await()
+    if text then
+      return { text = text }
+    end
+    local _, err = gg.files.raw({ host = host, project = project, path = path, ref = sha, output = out }):await()
+    if err then
+      return nil, err
+    end
+    return { cached = true }
+  end)
+  dv:run(name, t, function(r, err)
     if err then
       return cb(nil, err)
+    end
+    if r.text then
+      return cb(M.lines(r.text), nil)
     end
     read()
   end)

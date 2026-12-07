@@ -8,7 +8,7 @@
 --- request, live while it is visible. Edits: `i` the description, `x` a
 --- task, `gt` the title, `ga` / `gr` assignees / reviewers, `gl` labels, `gM`
 --- milestone, `gB` target branch, `gb` delete the source branch on merge, `A`
---- approve / merge / draft / close.
+--- approve / merge / draft / close / check out locally.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
 local edit = require("gg.ui.detail.edit")
@@ -517,6 +517,18 @@ function View:actions()
         end, take)
       end })
     end
+  end
+  if mr.state == "opened" then
+    table.insert(items, {
+      label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),
+      run = function()
+        require("gg.ui.git.gitlab").checkout(mr, self.ctx.host, mr.project or self.project, {
+          alive = function()
+            return not self.h.closed
+          end,
+        })
+      end,
+    })
   end
   confirm.menu("Merge request " .. ref, items)
 end

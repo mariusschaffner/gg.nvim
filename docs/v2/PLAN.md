@@ -347,16 +347,40 @@ stash, log) possible without leaving gg.
 
 Each item lives in `gg.ui` and uses both facades.
 
-- [ ] Status view header: merge request and pipeline status of the current
+- [x] Status view header: merge request and pipeline status of the current
       branch (`[m]` open the MR detail, `[p]` the pipeline).
-- [ ] Push -> "create merge request?" (reuses the creation popup); the
+      *Done as `gm` / `gp` (`m` and `p` alone are taken: `p` is pull), `gx`
+      the MR in the browser; `gm` without an MR opens the creation popup.
+      The project is the first remote (origin first) on a configured host
+      (`ui/git/gitlab.lua`); asked again on branch/HEAD change, after a
+      push, after an MR/pipeline change above, else at most every 60 s.*
+- [x] Push -> "create merge request?" (reuses the creation popup); the
       creation popups' own branch/push handling switches to `gg.git`.
-- [ ] Check out a merge request locally from its detail view (fetch the
+      *Asked after the first push of a branch (no upstream before) that is
+      not the default branch and has no open MR; `git.offer_merge_request`
+      turns it off. The popups already pushed through `gg.git`
+      (`ui/project.lua`).*
+- [x] Check out a merge request locally from its detail view (fetch the
       source branch, including from forks).
-- [ ] Review locally: open the MR review with unchanged lines from the
+      *In the `A` menu of an open MR. Same project: `+refs/heads/<b>:
+      refs/remotes/<remote>/<b>`, then switch (a new branch tracks it).
+      Fork: `refs/merge-requests/<iid>/head:refs/heads/mr-<iid>` (no `+`: a
+      branch that would not fast-forward is left alone). Needed the
+      additive `refspecs` option of `gg.git.remote.fetch`.*
+- [x] Review locally: open the MR review with unchanged lines from the
       working tree when HEAD matches the MR head SHA.
-- [ ] Blame / log -> merge request of a commit (`[o]` open in gg, `[O]` in the browser).
-- [ ] Log view: pipeline status per commit (opt-in; batched GraphQL query).
+      *Done from local objects instead of the working tree: when the
+      working directory's repository has the commit (`git show <sha>:path`),
+      for any HEAD; else GitLab as before. The working tree could hold
+      uncommitted edits that are not the MR's.*
+- [x] Blame / log -> merge request of a commit (`[o]` open in gg, `[O]` in the browser).
+      *Done as `gm` / `gx`, the same keys as in the status (`o` is
+      open_file elsewhere). New resource `gg.gitlab.merge_requests.for_commit`
+      (+ `_all`; REST, fixture recorded from gitlab.com).*
+- [x] Log view: pipeline status per commit (opt-in; batched GraphQL query).
+      *`require("gg.ui").setup({ git = { log_pipelines = true } })`: one
+      `pipelines.list` of the last 100 (the branch's for a log of HEAD, else
+      the project's), matched by sha.*
 
 **Exit:** `make test` green; each workflow covered by a test with the fake
 backend + a temp repo.

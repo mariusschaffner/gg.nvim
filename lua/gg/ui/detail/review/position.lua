@@ -22,7 +22,7 @@ end
 
 --- The position of a comment on the diff lines `first` to `last` (row
 --- metadata of the rendered diff; the same row twice for one line).
----@param file gg.ui.ReviewFile
+---@param file gg.ui.diff.File
 ---@param first table|nil
 ---@param last table|nil
 ---@return gg.NewPosition|nil
@@ -41,14 +41,14 @@ function M.lines(file, first, last)
 end
 
 --- The position of a comment on the whole file.
----@param file gg.ui.ReviewFile
+---@param file gg.ui.diff.File
 ---@return gg.NewPosition
 function M.file(file)
   return gg.diff.file_position(paths(file))
 end
 
 --- "http.lua:41", "http.lua:41–44" or "http.lua · file": what a comment is on.
----@param file gg.ui.ReviewFile
+---@param file gg.ui.diff.File
 ---@param position gg.NewPosition
 ---@return string
 function M.label(file, position)

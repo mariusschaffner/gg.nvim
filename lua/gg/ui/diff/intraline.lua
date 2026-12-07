@@ -75,9 +75,9 @@ function M.ranges(old, new)
 end
 
 --- The changed byte ranges of every row that has a counterpart: rows are
---- the rows of a diff (`gg.ui.ReviewRow`), the result maps a row's index to
+--- the rows of a diff (`gg.ui.diff.Row`), the result maps a row's index to
 --- the ranges inside its text.
----@param rows gg.ui.ReviewRow[]
+---@param rows gg.ui.diff.Row[]
 ---@return table<integer, gg.ui.ByteRange[]>
 function M.rows(rows)
   local out = {}

@@ -165,7 +165,8 @@ T["pure UI modules do not touch vim.api"] = function()
     "lua/gg/ui/create/placeholders.lua", "lua/gg/ui/create/variables.lua", "lua/gg/ui/create/mr.lua",
     "lua/gg/ui/artifacts/zip.lua", "lua/gg/ui/artifacts/expires.lua", "lua/gg/ui/artifacts/model.lua",
     "lua/gg/ui/artifacts/filter.lua", "lua/gg/ui/artifacts/columns.lua", "lua/gg/ui/artifacts/render.lua",
-    "lua/gg/ui/artifacts/paths.lua",
+    "lua/gg/ui/artifacts/paths.lua", "lua/gg/ui/diff/model.lua", "lua/gg/ui/diff/render.lua",
+    "lua/gg/ui/diff/intraline.lua", "lua/gg/ui/diff/files.lua",
     "lua/gg/ui/detail" }
   -- under lua/gg/ui/detail everything but the windows is pure
   local impure = { ["view.lua"] = true, ["host.lua"] = true, ["init.lua"] = true, ["edit.lua"] = true, ["editing.lua"] = true, ["fields.lua"] = true }
@@ -175,6 +176,26 @@ T["pure UI modules do not touch vim.api"] = function()
       if file:sub(1, #prefix) == prefix and not (prefix == "lua/gg/ui/detail" and impure[vim.fs.basename(file)])
         and code_only(H.read(file)):find("vim%.api") then
         table.insert(bad, file)
+      end
+    end
+  end
+  eq(bad, {})
+end
+
+T["the diff viewer knows nothing about GitLab or git"] = function()
+  local allowed = {
+    "^gg%.diff$", "^gg%.ui%.diff%.", "^gg%.ui%.lib%.", "^gg%.ui%.components%.", "^gg%.ui%.highlights$",
+    "^gg%.ui%.detail%.host$", "^gg%.ui%.detail%.editing$", "^gg%.ui%.detail%.edit$",
+  }
+  local bad = {}
+  for _, file in ipairs(H.files("lua/gg/ui/diff", "%.lua$")) do
+    for _, dep in ipairs(requires(H.read(file))) do
+      local ok = not dep:match("^gg")
+      for _, pat in ipairs(allowed) do
+        ok = ok or dep:match(pat) ~= nil
+      end
+      if not ok then
+        table.insert(bad, file .. " -> " .. dep)
       end
     end
   end

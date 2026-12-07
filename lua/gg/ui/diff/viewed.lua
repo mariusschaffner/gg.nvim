@@ -1,8 +1,9 @@
---- Which files of a review were marked viewed, kept across sessions.
+--- Which files of a diff were marked viewed, kept across sessions.
 ---
---- GitLab has no API for it, so the marks live in one JSON file under
---- `stdpath("state")`, per merge request and head commit: new commits start
---- with nothing viewed.
+--- The marks live in one JSON file under `stdpath("state")`, per key: the
+--- source names the state it shows (a merge request and its head commit, a
+--- commit), so new commits start with nothing viewed. The file keeps the
+--- name it had when only reviews had marks, so they survive the update.
 local M = {}
 
 M.MAX_REVIEWS = 200
@@ -24,16 +25,6 @@ local function read()
   f:close()
   local ok, data = pcall(vim.json.decode, raw)
   return ok and type(data) == "table" and data or {}
-end
-
---- The key of one state of a merge request.
----@param host string
----@param project string|integer
----@param iid integer
----@param head_sha string|nil
----@return string
-function M.key(host, project, iid, head_sha)
-  return ("%s/%s!%d@%s"):format(host, tostring(project), iid, head_sha or "?")
 end
 
 --- The viewed paths stored under `key`.

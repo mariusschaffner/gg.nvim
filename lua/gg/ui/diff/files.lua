@@ -1,4 +1,4 @@
---- The files pane of the review: the changed files as a tree. Pure.
+--- The files pane of a diff: the changed files as a tree. Pure.
 ---
 ---   ▾ lua/gg/
 ---     ▾ core/
@@ -12,8 +12,8 @@
 --- Directories come before files, both by name; a directory with nothing
 --- but one directory in it is joined with it ("lua/gg/"). `▾` / `▸` an open
 --- / closed directory, `✓` a viewed file, `▸` before a file the one shown,
---- `◷n` pending comments, `💬n` threads, the line counts, and the status of
---- added (A), deleted (D) and renamed (R) files.
+--- the source's badges (a review: `◷n` pending comments, `💬n` threads), the
+--- line counts, and the status of files that are not modified (A, D, R, …).
 local doc = require("gg.ui.lib.doc")
 local line = require("gg.ui.lib.line")
 local text = require("gg.ui.lib.text")
@@ -22,30 +22,28 @@ local M = {}
 
 M.VIEWED = "✓"
 M.CURRENT = "▸"
-M.PENDING = "◷"
-M.THREADS = "💬"
 M.OPEN = "▾"
 M.CLOSED = "▸"
 M.INDENT = 2
 
-local STATUS_HL = { A = "GitlabDiffAdd", D = "GitlabDiffDelete", R = "GitlabDetailMuted" }
+local STATUS_HL = { A = "GitlabDiffAdd", D = "GitlabDiffDelete", U = "GitlabDetailError" }
 
----@class gg.ui.ReviewFilesInput
+---@class gg.ui.diff.FilesInput
 ---@field width integer
 ---@field status "loading"|"ready"|"error"
 ---@field error? string
----@field files? gg.ui.ReviewFile[]
+---@field files? gg.ui.diff.File[]
 ---@field current? integer index of the file shown
 ---@field viewed? table<string, boolean> by path
----@field counts? table<string, { threads: integer, pending: integer }> by path
+---@field badges? table<string, { [1]: string, [2]: string }[]> by path: chunks before the line counts
 ---@field collapsed? table<string, boolean> directory path -> closed
 
----@class gg.ui.ReviewTreeRow
+---@class gg.ui.diff.TreeRow
 ---@field kind "dir"|"file"
 ---@field depth integer
 ---@field name string
 ---@field path string a directory's path, or the file's
----@field file? gg.ui.ReviewFile
+---@field file? gg.ui.diff.File
 ---@field open? boolean a directory: shown open
 
 local function new_dir(name)
@@ -111,9 +109,9 @@ local function walk(node, depth, prefix, collapsed, out)
 end
 
 --- The rows of the tree, top to bottom.
----@param files gg.ui.ReviewFile[]
+---@param files gg.ui.diff.File[]
 ---@param collapsed? table<string, boolean>
----@return gg.ui.ReviewTreeRow[]
+---@return gg.ui.diff.TreeRow[]
 function M.tree(files, collapsed)
   local out = {}
   walk(build(files), 0, "", collapsed or {}, out)
@@ -122,8 +120,8 @@ end
 
 --- The files in the order the tree shows them, renumbered (`index`), so
 --- stepping through the files follows the pane.
----@param files gg.ui.ReviewFile[]
----@return gg.ui.ReviewFile[]
+---@param files gg.ui.diff.File[]
+---@return gg.ui.diff.File[]
 function M.sorted(files)
   local out = {}
   for _, row in ipairs(M.tree(files)) do
@@ -137,7 +135,7 @@ end
 
 --- Render the pane. File rows carry `{ kind = "file", index, path }`,
 --- directory rows `{ kind = "dir", path }`.
----@param input gg.ui.ReviewFilesInput
+---@param input gg.ui.diff.FilesInput
 ---@return gg.ui.Doc
 function M.render(input)
   local d = doc.new()
@@ -154,7 +152,7 @@ function M.render(input)
     return d
   end
   local width = math.max(16, input.width)
-  local viewed, counts = input.viewed or {}, input.counts or {}
+  local viewed, badges = input.viewed or {}, input.badges or {}
   for _, row in ipairs(M.tree(files, input.collapsed)) do
     local l = line.new():add(" " .. string.rep(" ", row.depth * M.INDENT))
     if row.kind == "dir" then
@@ -163,14 +161,10 @@ function M.render(input)
       d:line(l, { kind = "dir", path = row.path })
     else
       local f = row.file
-      -- the right side: pending, threads, counts, status
+      -- the right side: badges, counts, status
       local right = {}
-      local c = counts[f.path] or {}
-      if (c.pending or 0) > 0 then
-        table.insert(right, { M.PENDING .. c.pending, "GitlabBadgePending" })
-      end
-      if (c.threads or 0) > 0 then
-        table.insert(right, { M.THREADS .. c.threads, "GitlabDetailMuted" })
+      for _, b in ipairs(badges[f.path] or {}) do
+        table.insert(right, b)
       end
       if f.additions == nil then
         table.insert(right, { "±?", "GitlabDetailMuted" })
@@ -183,7 +177,7 @@ function M.render(input)
         end
       end
       if f.status ~= "M" then
-        table.insert(right, { f.status, STATUS_HL[f.status] })
+        table.insert(right, { f.status, STATUS_HL[f.status] or "GitlabDetailMuted" })
       end
       local right_w = 0
       for _, r in ipairs(right) do

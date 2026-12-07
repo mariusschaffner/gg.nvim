@@ -19,11 +19,11 @@ local M = {}
 M.LINE_WIDTH = 4
 
 ---@class gg.ui.ThreadGroup
----@field file gg.ui.ReviewFile
+---@field file gg.ui.diff.File
 ---@field threads gg.ui.ReviewThread[]
 
 --- The threads of every file that has some, in the order of `files`.
----@param files gg.ui.ReviewFile[]
+---@param files gg.ui.diff.File[]
 ---@param discussions gg.Discussion[]|nil
 ---@param drafts gg.DraftNote[]|nil
 ---@param opts? gg.ui.ReviewThreadOpts

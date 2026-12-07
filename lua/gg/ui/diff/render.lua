@@ -1,4 +1,4 @@
---- Draw one file's diff with its threads. Pure.
+--- Draw one file's diff with its annotations (a review's threads). Pure.
 ---
 ---    ⋯ 39 unchanged lines · [za] expand
 ---    @@ -40,7 +40,9 @@ local function request(opts)
@@ -13,20 +13,20 @@
 --- Every line of the diff is a buffer line (removed ones too), so each can
 --- take a comment. Added and removed lines have a whole-line tint; where a
 --- removed line was replaced by an added one, the characters that differ
---- are marked on both. Threads
---- are drawn with the Activity tab's comment boxes under the line they are on.
+--- are marked on both. Annotations are drawn by their source under the
+--- line they are placed on (`annotations.draw`); the renderer only knows
+--- where they go.
 ---
 --- Side by side (`render_split`) there are two docs of the same length, one
 --- per box: the old file and the new one (`model.pairs`), line N of one
 --- beside line N of the other. A side with nothing beside a line of the
---- other gets an empty filler row; a thread goes on the side of its line
---- (the new one unless it is only on an old line), the other side gets as
+--- other gets an empty filler row; an annotation goes on the side
+--- `annotations.side` names (default: the new one), the other side gets as
 --- many filler rows. Rows have the same metadata as unified ones.
-local activity = require("gg.ui.detail.activity.render")
 local doc = require("gg.ui.lib.doc")
-local intraline = require("gg.ui.detail.review.intraline")
+local intraline = require("gg.ui.diff.intraline")
 local line = require("gg.ui.lib.line")
-local model = require("gg.ui.detail.review.model")
+local model = require("gg.ui.diff.model")
 
 local M = {}
 
@@ -38,21 +38,27 @@ local SIGN_HL = { add = "GitlabDiffAdd", delete = "GitlabDiffDelete" }
 local LINE_HL = { add = "GitlabDiffAddLine", delete = "GitlabDiffDeleteLine" }
 local TEXT_HL = { add = "GitlabDiffAddText", delete = "GitlabDiffDeleteText" }
 
----@class gg.ui.ReviewRenderInput
+---@class gg.ui.diff.Placed annotations by where they go
+---@field top any[] above the diff (on the file, or on lines it does not show)
+---@field at table<integer, any[]> row index -> under that row
+
+---@class gg.ui.diff.Drawer
+---@field draw fun(d: gg.ui.Doc, item: any, width: integer) draw one annotation
+---@field side? fun(item: any): "left"|"right" side by side: its box (default "right")
+
+---@class gg.ui.diff.RenderInput
 ---@field width integer
 ---@field width_right? integer the right box's width (`render_split`)
 ---@field status "loading"|"ready"|"error"
 ---@field error? string
----@field file? gg.ui.ReviewFile
----@field rows? gg.ui.ReviewRow[]
----@field placed? gg.ui.ReviewPlaced
----@field state? gg.ui.ActivityState folded threads, expanded long comments
----@field me? string signed-in username
----@field utc_offset? integer
----@field user_colors? table<string, string>
+---@field file? gg.ui.diff.File
+---@field rows? gg.ui.diff.Row[]
+---@field placed? gg.ui.diff.Placed
+---@field annotations? gg.ui.diff.Drawer draws `placed`
 ---@field keys? { fold?: string } first key of `toggle_fold`
 ---@field fetching? boolean the file's content is being fetched (an expand is waiting)
----@field truncated? boolean the merge request has more files than were loaded
+---@field truncated? boolean the source has more files than were loaded
+---@field empty? string what an empty diff says (default "No changes.")
 
 local function rjust(n, w)
   local s = n and tostring(n) or ""
@@ -78,30 +84,20 @@ local function prelude(input, width)
   end
   local file = input.file
   if not file then
-    d:text(" No changes.", "GitlabDetailMuted")
+    d:text(" " .. (input.empty or "No changes."), "GitlabDetailMuted")
     return d, nil
   end
   local keys = input.keys or {}
   if input.truncated then
-    d:text(" Not every file of this merge request was loaded (the limit was reached).", "GitlabDetailMuted")
+    d:text(" Not every file was loaded (the limit was reached).", "GitlabDetailMuted")
   end
   local placed = input.placed or { top = {}, at = {} }
-  local function thread_input(w)
-    return {
-      width = math.max(30, w),
-      status = "ready",
-      state = input.state,
-      me = input.me,
-      utc_offset = input.utc_offset,
-      user_colors = input.user_colors,
-      keys = { fold = keys.fold },
-    }
-  end
+  local drawer = input.annotations or { draw = function() end }
   if file.unavailable then
     if #placed.top > 0 then
       d:blank()
       for _, t in ipairs(placed.top) do
-        activity.thread(d, t, thread_input(width))
+        drawer.draw(d, t, width)
       end
     end
     local l = line.new():add(" ")
@@ -110,6 +106,10 @@ local function prelude(input, width)
       d:line(l, { kind = "unavailable" })
     else
       l:add(("The diff is not shown: %s."):format(file.unavailable), "GitlabDetailMuted")
+      if not file.loadable then
+        d:line(l, { kind = "unavailable" })
+        return d, nil
+      end
       if input.fetching then
         l:add(" · loading…", "GitlabDetailMuted")
       else
@@ -126,7 +126,7 @@ local function prelude(input, width)
       keys = keys,
       placed = placed,
       rows = rows,
-      thread_input = thread_input,
+      drawer = drawer,
       -- the gutter's digits, the characters that changed inside a replaced line
       w = math.max(M.MIN_DIGITS, #tostring(model.max_line(rows))),
       changed = intraline.rows(rows),
@@ -181,17 +181,16 @@ local function code_row(d, r, i, side, w, changed)
 end
 
 --- Render the diff of `input.file`.
----@param input gg.ui.ReviewRenderInput
+---@param input gg.ui.diff.RenderInput
 ---@return gg.ui.Doc
 function M.render(input)
   local d, c = prelude(input, input.width)
   if not c then
     return d
   end
-  local ti = c.thread_input(input.width)
   local function threads(list)
     for _, t in ipairs(list or {}) do
-      activity.thread(d, t, ti)
+      c.drawer.draw(d, t, input.width)
     end
   end
   if #c.placed.top > 0 then
@@ -212,15 +211,9 @@ function M.render(input)
   return d
 end
 
--- the side a thread goes on side by side
-local function side_of(t)
-  local a = t.anchor or {}
-  return (a.old_line and not a.new_line) and "left" or "right"
-end
-
 --- Render the diff of `input.file` side by side: the old file (`width`
 --- wide) and the new one (`width_right`), as two docs of the same length.
----@param input gg.ui.ReviewRenderInput
+---@param input gg.ui.diff.RenderInput
 ---@return gg.ui.Doc left
 ---@return gg.ui.Doc right
 function M.render_split(input)
@@ -242,20 +235,23 @@ function M.render_split(input)
     return left, right
   end
   even()
-  local inputs = { left = c.thread_input(input.width), right = c.thread_input(width_right) }
+  local widths = { left = input.width, right = width_right }
   local docs = { left = left, right = right }
+  local side = c.drawer.side or function()
+    return "right"
+  end
   local function threads(list)
     for _, t in ipairs(list or {}) do
-      local s = side_of(t)
-      activity.thread(docs[s], t, inputs[s])
+      local s = side(t) == "left" and "left" or "right"
+      c.drawer.draw(docs[s], t, widths[s])
     end
     even()
   end
   if #c.placed.top > 0 then
-    -- file comments and threads on lines not shown: on the new side
+    -- annotations on the file and on lines not shown: on the new side
     right:blank()
     for _, t in ipairs(c.placed.top) do
-      activity.thread(right, t, inputs.right)
+      c.drawer.draw(right, t, width_right)
     end
     even()
   end

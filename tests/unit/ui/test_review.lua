@@ -6,17 +6,19 @@ local config = require("gg.ui.config")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local detail = require("gg.ui.detail")
-local files_pane = require("gg.ui.detail.review.files")
+local annotations = require("gg.ui.detail.review.annotations")
+local files_pane = require("gg.ui.diff.files")
 local gg = require("gg.gitlab")
 local layout = require("gg.ui.components.layout")
-local model = require("gg.ui.detail.review.model")
+local model = require("gg.ui.diff.model")
 local position = require("gg.ui.detail.review.position")
-local render = require("gg.ui.detail.review.render")
+local render = require("gg.ui.diff.render")
+local source = require("gg.ui.detail.review.source")
 local stack = require("gg.ui.components.stack")
 local submit = require("gg.ui.detail.review.submit")
 local thread_list = require("gg.ui.detail.review.thread_list")
 local threads = require("gg.ui.detail.review.threads")
-local viewed = require("gg.ui.detail.review.viewed")
+local viewed = require("gg.ui.diff.viewed")
 local eq = MiniTest.expect.equality
 
 local s
@@ -74,12 +76,12 @@ end
 -- ------------------------------------------------------------------ pure
 
 T["model: files with counts and status"] = function()
-  local list = model.files({
+  local list = model.files(source.specs({
     raw_file("src/a.lua", DIFF),
     raw_file("new.lua", "@@ -0,0 +1,2 @@\n+x\n+y\n", { new_file = true }),
     raw_file("big.lua", "", { too_large = true }),
     raw_file("moved.lua", "", { renamed_file = true, old_path = "old.lua" }),
-  })
+  }))
   eq({ list[1].status, list[1].additions, list[1].deletions, #list[1].hunks }, { "M", 3, 2, 2 })
   eq({ list[2].status, list[2].additions, list[2].deletions }, { "A", 2, 0 })
   eq({ list[3].unavailable, list[3].additions }, { "too large", nil })
@@ -88,7 +90,7 @@ T["model: files with counts and status"] = function()
 end
 
 T["model: rows with gaps; a gap expands from the file's content"] = function()
-  local f = model.file(raw_file("src/a.lua", DIFF), 1)
+  local f = model.file(source.spec(raw_file("src/a.lua", DIFF)), 1)
   eq(texts(model.rows(f)), {
     "gap1:2", "hunk1", "context 3/3 a", "delete 4/nil b", "add nil/4 B", "add nil/5 C", "context 5/6 d", "context 6/7 e",
     "gap2:13", "hunk2", "context 20/21 x", "delete 21/nil y", "add nil/22 Y", "gap3:nil",
@@ -107,7 +109,7 @@ T["model: rows with gaps; a gap expands from the file's content"] = function()
   -- the content ends with the last hunk: no gap after it
   eq(texts(model.rows(f, { content = vim.list_slice(content, 1, 22) }))[14], nil)
   -- an added file is its diff: no gaps
-  local added = model.file(raw_file("n.lua", "@@ -0,0 +1 @@\n+x\n", { new_file = true }), 1)
+  local added = model.file(source.spec(raw_file("n.lua", "@@ -0,0 +1 @@\n+x\n", { new_file = true })), 1)
   eq(texts(model.rows(added)), { "hunk1", "add nil/1 x" })
   eq(model.max_line(model.rows(f)), 23)
 end
@@ -121,7 +123,7 @@ local function pos(extra)
 end
 
 T["threads: discussions and drafts of a file, placed on its rows"] = function()
-  local f = model.file(raw_file("src/a.lua", DIFF), 1)
+  local f = model.file(source.spec(raw_file("src/a.lua", DIFF)), 1)
   local discussions = {
     { id = "d1", resolvable = true, resolved = false, notes = { note(1, "on B", pos({ new_line = 4 })), note(2, "reply") } },
     { id = "d2", resolvable = true, resolved = true, notes = { note(3, "on removed b", pos({ old_line = 4 })) } },
@@ -162,7 +164,7 @@ T["threads: discussions and drafts of a file, placed on its rows"] = function()
 end
 
 T["position: added, removed, unchanged lines, ranges, the file"] = function()
-  local f = model.file(raw_file("b.lua", DIFF, { old_path = "a.lua", renamed_file = true }), 1)
+  local f = model.file(source.spec(raw_file("b.lua", DIFF, { old_path = "a.lua", renamed_file = true })), 1)
   local add = { kind = "line", type = "add", new_line = 4, index = 5 }
   local del = { kind = "line", type = "delete", old_line = 4, index = 4 }
   local ctx = { kind = "line", type = "context", old_line = 5, new_line = 6, index = 7 }
@@ -178,10 +180,10 @@ T["position: added, removed, unchanged lines, ranges, the file"] = function()
 end
 
 T["render: gutter, tints, gaps, threads under their line"] = function()
-  local f = model.file(raw_file("src/a.lua", DIFF), 1)
+  local f = model.file(source.spec(raw_file("src/a.lua", DIFF)), 1)
   local rows = model.rows(f)
   local list = threads.for_file(f, { { id = "d1", resolvable = true, resolved = false, notes = { note(1, "on B", pos({ new_line = 4 })) } } }, { { id = 21, note = "draft on Y", position = pos({ new_line = 22 }) } }, { me = { username = "user-1", name = "Ann Example" } })
-  local d = render.render({ width = 100, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), me = "user-1", utc_offset = 0, keys = { fold = "za" } })
+  local d = render.render({ width = 100, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), keys = { fold = "za" }, annotations = annotations.drawer({ me = "user-1", utc_offset = 0, fold = "za" }) })
   eq(d.lines[1], "         ⋯ 2 unchanged lines · [za] expand")
   eq(d.lines[2], "         @@ -3,4 +3,5 @@ local function f()")
   eq(d.lines[3], "   3   3   a")
@@ -217,14 +219,14 @@ T["render: gutter, tints, gaps, threads under their line"] = function()
   eq(render.render({ width = 80, status = "loading" }).lines, { " Loading the changes…" })
   eq(render.render({ width = 80, status = "error", error = "boom" }).lines, { " boom" })
   eq(render.render({ width = 80, status = "ready" }).lines, { " No changes." })
-  local big = model.file(raw_file("big.lua", "", { too_large = true }), 1)
+  local big = model.file(source.spec(raw_file("big.lua", "", { too_large = true })), 1)
   local bd = render.render({ width = 80, status = "ready", file = big, keys = { fold = "za" } })
   eq(bd.lines, { " The diff is not shown: too large. · [za] load" })
   eq(bd.rows[1], { kind = "unavailable", loadable = true })
 end
 
 T["model: pairs put removed and added lines side by side"] = function()
-  local rows = model.rows(model.file(raw_file("src/a.lua", DIFF), 1))
+  local rows = model.rows(model.file(source.spec(raw_file("src/a.lua", DIFF)), 1))
   eq(model.pairs(rows), {
     { kind = "gap", index = 1 },
     { kind = "hunk", index = 2 },
@@ -240,7 +242,7 @@ T["model: pairs put removed and added lines side by side"] = function()
     { kind = "gap", index = 14 },
   })
   -- more removed than added lines: the rest beside nothing
-  local r = model.rows(model.file(raw_file("x", "@@ -1,3 +1,1 @@\n-a\n-b\n+A\n c\n"), 1))
+  local r = model.rows(model.file(source.spec(raw_file("x", "@@ -1,3 +1,1 @@\n-a\n-b\n+A\n c\n")), 1))
   eq(vim.list_slice(model.pairs(r), 2, 4), {
     { kind = "pair", left = 2, right = 4 },
     { kind = "pair", left = 3 },
@@ -249,13 +251,13 @@ T["model: pairs put removed and added lines side by side"] = function()
 end
 
 T["render: side by side, two docs of the same length"] = function()
-  local f = model.file(raw_file("src/a.lua", DIFF), 1)
+  local f = model.file(source.spec(raw_file("src/a.lua", DIFF)), 1)
   local rows = model.rows(f)
   local list = threads.for_file(f, {
     { id = "d1", resolvable = true, resolved = false, notes = { note(1, "on B", pos({ new_line = 4 })) } },
     { id = "d2", resolvable = true, resolved = false, notes = { note(2, "on b", pos({ old_line = 4 })) } },
   }, {}, {})
-  local left, right = render.render_split({ width = 40, width_right = 50, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), utc_offset = 0, keys = { fold = "za" } })
+  local left, right = render.render_split({ width = 40, width_right = 50, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), keys = { fold = "za" }, annotations = annotations.drawer({ utc_offset = 0, fold = "za" }) })
   eq(#left.lines, #right.lines)
   -- one line number a side; gaps and hunk headers on both
   eq({ left.lines[1], right.lines[1] }, { "       ⋯ 2 unchanged lines · [za] expand", "       ⋯ 2 unchanged lines · [za] expand" })
@@ -293,7 +295,7 @@ T["render: side by side, two docs of the same length"] = function()
   eq({ tint(left, 4), tint(right, 4), tint(left, 3) }, { "GitlabDiffDeleteLine", "GitlabDiffAddLine", nil })
   -- a thread only on one side: as many filler rows on the other
   list = threads.for_file(f, { { id = "d1", notes = { note(1, "on B", pos({ new_line = 4 })) } } }, {}, {})
-  left, right = render.render_split({ width = 40, width_right = 50, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), utc_offset = 0 })
+  left, right = render.render_split({ width = 40, width_right = 50, status = "ready", file = f, rows = rows, placed = threads.place(rows, list), annotations = annotations.drawer({ utc_offset = 0 }) })
   eq(#left.lines, #right.lines)
   eq({ left.lines[5], left.rows[5] }, { "", { kind = "filler" } })
   eq(right.lines[5]:find("╭ BO Bea Other", 1, true) ~= nil, true)
@@ -303,7 +305,7 @@ T["render: side by side, two docs of the same length"] = function()
 end
 
 T["intraline: the characters that differ between a removed and an added line"] = function()
-  local intraline = require("gg.ui.detail.review.intraline")
+  local intraline = require("gg.ui.diff.intraline")
   eq({ intraline.ranges("foo(a)", "foo(a, b)") }, { {}, { { 5, 8 } } })
   eq({ intraline.ranges("timeout = 10", "timeout = 30") }, { { { 10, 11 } }, { { 10, 11 } } })
   -- multi-byte characters: byte ranges
@@ -323,7 +325,7 @@ T["intraline: the characters that differ between a removed and an added line"] =
   }
   eq(intraline.rows(rows), { [2] = { { 4, 5 } }, [4] = { { 4, 5 } } })
   -- drawn over the code, after the gutter
-  local f = model.file(raw_file("a.lua", "@@ -1 +1 @@\n-x = 1\n+x = 2\n"), 1)
+  local f = model.file(source.spec(raw_file("a.lua", "@@ -1 +1 @@\n-x = 1\n+x = 2\n")), 1)
   local d = render.render({ width = 80, status = "ready", file = f, rows = model.rows(f) })
   local marks = vim.tbl_filter(function(m)
     return m.hl == "GitlabDiffDeleteText" or m.hl == "GitlabDiffAddText"
@@ -336,18 +338,18 @@ T["intraline: the characters that differ between a removed and an added line"] =
 end
 
 T["files pane: a tree with marks and counts; directories close"] = function()
-  local list = files_pane.sorted(model.files({
+  local list = files_pane.sorted(model.files(source.specs({
     raw_file("README.md", "@@ -1 +0,0 @@\n-x\n", { deleted_file = true }),
     raw_file("lua/gg/ui/b.lua", "@@ -0,0 +1 @@\n+x\n", { new_file = true }),
     raw_file("lua/gg/ui/a.lua", DIFF),
     raw_file("lua/gg/core/task.lua", DIFF),
     raw_file("tests/t.lua", DIFF),
-  }))
+  })))
   -- directories first, by name; the files are renumbered in that order
   eq(vim.tbl_map(function(f)
     return f.index .. ":" .. f.path
   end, list), { "1:lua/gg/core/task.lua", "2:lua/gg/ui/a.lua", "3:lua/gg/ui/b.lua", "4:tests/t.lua", "5:README.md" })
-  local input = { width = 32, status = "ready", files = list, current = 2, viewed = { ["lua/gg/ui/b.lua"] = true }, counts = { ["lua/gg/ui/a.lua"] = { threads = 1, pending = 2 } } }
+  local input = { width = 32, status = "ready", files = list, current = 2, viewed = { ["lua/gg/ui/b.lua"] = true }, badges = annotations.badges({ ["lua/gg/ui/a.lua"] = { threads = 1, pending = 2 } }) }
   local d = files_pane.render(input)
   eq(d.lines[1], " ▾ lua/gg/") -- a directory holding one directory is joined with it
   eq(d.lines[2], "   ▾ core/")
@@ -373,8 +375,8 @@ T["files pane: a tree with marks and counts; directories close"] = function()
 end
 
 T["threads pane: every thread by file, in line order"] = function()
-  local fa = model.file(raw_file("src/a.lua", DIFF), 1)
-  local fb = model.file(raw_file("src/b.lua", DIFF), 2)
+  local fa = model.file(source.spec(raw_file("src/a.lua", DIFF)), 1)
+  local fb = model.file(source.spec(raw_file("src/b.lua", DIFF)), 2)
   local on_b = { old_path = "src/b.lua", new_path = "src/b.lua", position_type = "text", new_line = 4 }
   local groups, count = thread_list.groups({ fa, fb }, {
     { id = "d1", resolvable = true, resolved = false, notes = { note(1, "later line", pos({ new_line = 22 })) } },
@@ -420,12 +422,12 @@ T["submit: actions and the pending list"] = function()
 end
 
 T["viewed: kept per merge request and head"] = function()
-  local key = viewed.key("gitlab.example.com", "g/p", 3, "abc")
+  local key = source.viewed_key("gitlab.example.com", "g/p", 3, "abc")
   eq(key, "gitlab.example.com/g/p!3@abc")
   eq(viewed.load(key), {})
   eq(viewed.save(key, { ["a.lua"] = true, ["b.lua"] = false }, 10), true)
   eq(viewed.load(key), { ["a.lua"] = true })
-  eq(viewed.load(viewed.key("gitlab.example.com", "g/p", 3, "def")), {})
+  eq(viewed.load(source.viewed_key("gitlab.example.com", "g/p", 3, "def")), {})
   viewed.save(key, {})
   eq(viewed.load(key), {})
 end
@@ -629,7 +631,7 @@ T["view: files, hunks and threads are stepped through; gx marks viewed"] = funct
   keys("gx")
   eq(lines(g.members.content.buf)[2], "       1 + w")
   eq(vim.startswith(lines(g.members.sidebar.buf)[3], "   ✓ a.lua"), true)
-  eq(viewed.load(viewed.key(X.HOST, X.PROJECT, X.MR_IID, HEAD)), { ["src/a.lua"] = true })
+  eq(viewed.load(source.viewed_key(X.HOST, X.PROJECT, X.MR_IID, HEAD)), { ["src/a.lua"] = true })
   eq(chunks_text(vim.api.nvim_win_get_config(g.members.header.win).title):find("1/2 viewed", 1, true) ~= nil, true)
   -- the files pane: <Tab> focuses it, moving shows the file, <CR> goes back
   keys("<Tab>")
@@ -803,7 +805,7 @@ T["view: a diff GitLab did not send is computed from both sides; code is coloure
   eq(lines(buf), { "         @@ -1,2 +1,2 @@", "   1   1   local a = 1", "   2     - local b = 2", "       2 + local b = 3" })
   eq(vim.endswith(lines(g.members.sidebar.buf)[2], "+1 −1"), true)
   -- treesitter colours over the code (the Lua parser ships with Neovim)
-  local marks = vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("gg.ui.review.syntax"), 0, -1, { details = true })
+  local marks = vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("gg.ui.diff.syntax"), 0, -1, { details = true })
   local keyword
   for _, m in ipairs(marks) do
     if m[2] == 1 and m[3] == 11 and m[4].hl_group == "@keyword.lua" then

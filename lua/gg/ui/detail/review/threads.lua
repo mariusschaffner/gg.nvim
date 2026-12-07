@@ -64,7 +64,7 @@ function M.draft_note(draft, me)
 end
 
 --- The threads of `file`, in the order GitLab returned them, drafts last.
----@param file gg.ui.ReviewFile
+---@param file gg.ui.diff.File
 ---@param discussions gg.Discussion[]|nil
 ---@param drafts gg.DraftNote[]|nil
 ---@param opts? gg.ui.ReviewThreadOpts
@@ -122,7 +122,7 @@ function M.for_file(file, discussions, drafts, opts)
   return out
 end
 
----@class gg.ui.ReviewPlaced
+---@class gg.ui.ReviewPlaced : gg.ui.diff.Placed
 ---@field top gg.ui.ReviewThread[] above the diff: file comments, and threads whose line is not shown
 ---@field at table<integer, gg.ui.ReviewThread[]> row index -> the threads under that row
 
@@ -134,7 +134,7 @@ end
 --- Put the threads on the rows of a diff. A thread on a line inside a
 --- collapsed gap goes under the gap row, one whose line is not in the diff
 --- goes to the top; both then say which line they mean.
----@param rows gg.ui.ReviewRow[]
+---@param rows gg.ui.diff.Row[]
 ---@param threads gg.ui.ReviewThread[]
 ---@return gg.ui.ReviewPlaced
 function M.place(rows, threads)
@@ -187,7 +187,7 @@ end
 ---@field files table<string, { threads: integer, pending: integer }> by new path
 
 --- Count the threads and drafts of a review, in total and per file.
----@param files gg.ui.ReviewFile[]
+---@param files gg.ui.diff.File[]
 ---@param discussions gg.Discussion[]|nil
 ---@param drafts gg.DraftNote[]|nil
 ---@return gg.ui.ReviewCounts

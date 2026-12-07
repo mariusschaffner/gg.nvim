@@ -59,11 +59,14 @@ lua/gg/
                       view: issue, merge_request, milestone, pipeline), ref_picker,
                       refs, variables_view; pure: layout, model, placeholders,
                       variables, mr
+    diff/             the diff viewer for any source: model, render, intraline,
+                      files (tree) pure; viewed = stored marks; view (the screen,
+                      driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
     detail/           detail views: host (windows), header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
-                      review/ (the merge request diff: model, threads, position,
-                      render, intraline, files (tree), thread_list, submit pure; viewed =
-                      stored marks; view);
+                      review/ (the merge request diff on gg.ui.diff: source,
+                      annotations, threads, position, thread_list, submit; view =
+                      the GitLab adapter: comments, drafts, threads pane);
                       editing: edit.lua (runner), editing.lua + fields.lua (glue),
                       edits.lua (pure payloads); components text_edit, field_edit,
                       composer, confirm
@@ -72,7 +75,7 @@ tests/
   fixtures/rest/      recorded, sanitized responses
   fixtures/graphql/
   unit/
-docs/refactor/        INVENTORY.md (input), PLAN.md (working checklist)
+docs/v2/              PLAN.md (the 2.0 checklist), MIGRATION.md
 ```
 
 ### Dependency direction
@@ -106,7 +109,8 @@ nothing outside gg.ui requires gg.ui
   creation popups `git branch --show-current` and, after the user confirms,
   `git push -u origin <branch>`.
 - `ui/lib`, the pure parts of `ui/issues` (filter, model, paginate, columns,
-  render), `ui/components/tabs.lua` and everything under `ui/detail` except
+  render), `ui/components/tabs.lua`, `model`, `render`, `intraline` and
+  `files` under `ui/diff`, and everything under `ui/detail` except
   `view.lua`, `host.lua`, `init.lua`, `edit.lua`,
   `editing.lua` and `fields.lua`, and `layout`, `model`, `placeholders`,
   `variables` and `mr` under `ui/create` do not touch `vim.api`;
@@ -121,11 +125,18 @@ nothing outside gg.ui requires gg.ui
 - A float border can carry a left and a right label (`title_right`,
   `footer_right` in `ui/components/float.lua`); `float_group` rebuilds them
   on resize and focus changes.
-- The review (`gg.ui.detail.review`, `gd` in the merge request view) shows
-  one file's diff at a time. The diff text and line numbers always come from
-  GitLab (`gg.mr_changes.diffs_all` + `gg.diff.parse`), so comment positions
-  match; unchanged lines come from `gg.files.raw` at the head SHA. Comments
-  are draft notes (`gg.reviews.*`) until the review is submitted.
+- The diff viewer (`gg.ui.diff`) shows one file's diff at a time, unified or
+  side by side, with a files tree. A source opens it with a spec (`load`,
+  `content`, `sides`, `annotations`, `actions`, `pane`, ...; see
+  `ui/diff/view.lua`); the viewer requires only `gg.diff`, `ui/lib`,
+  `ui/components`, `ui/highlights` and the detail host (enforced by
+  `test_architecture.lua`).
+- The review (`gg.ui.detail.review`, `gd` in the merge request view) is the
+  GitLab source of the diff viewer. The diff text and line numbers always
+  come from GitLab (`gg.gitlab.mr_changes.diffs_all` + `gg.diff.parse`), so
+  comment positions match; unchanged lines come from `gg.gitlab.files.raw`
+  at the head SHA. Comments are draft notes (`gg.gitlab.reviews.*`) until
+  the review is submitted.
 - Screens stack: the picker is the bottom of a `ui/components/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its

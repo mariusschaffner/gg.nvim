@@ -198,18 +198,21 @@ the viewer on the screen stack.
 
 ### Steps
 
-- [ ] Write the interface types in `ui/diff/init.lua` and the architecture rule for `ui/diff`.
-- [ ] Move the pure modules (`model`, `intraline`, `files`, `viewed`) with
+- [x] Write the interface types in `ui/diff/init.lua` and the architecture rule for `ui/diff`.
+- [x] Move the pure modules (`model`, `intraline`, `files`, `viewed`) with
       their tests (`test_review.lua` split into `tests/unit/ui/diff/*` and
       `tests/unit/ui/test_review.lua`).
-- [ ] Make `render` take annotations; keep a test that renders the same rows as
+- [x] Make `render` take annotations; keep a test that renders the same rows as
       before for an MR with threads (golden output from the current code,
       captured before the change).
-- [ ] Split `view.lua`: generic controller first with the GitLab view calling
+- [x] Split `view.lua`: generic controller first with the GitLab view calling
       into it, then move GitLab-only methods out. Keymaps: generic ones in the
       viewer, GitLab ones registered as `actions`.
-- [ ] `viewed.lua` key migration + test.
-- [ ] Update `CLAUDE.md` "UI layer" section (review description, `ui/diff`
+- [x] `viewed.lua` key: the review keeps its 1.x key format
+      (`host/project!iid@head`) and the store keeps its file name, so no
+      migration is needed; the viewer stores marks under any key a source
+      gives it (tested with a static source).
+- [x] Update `CLAUDE.md` "UI layer" section (review description, `ui/diff`
       purity list: everything except `view.lua` is pure).
 
 **Exit:** `make test` green; manual check of the MR review: unified + split,

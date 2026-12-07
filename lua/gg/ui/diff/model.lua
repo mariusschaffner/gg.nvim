@@ -1,4 +1,4 @@
---- The files of a review and the rows of one file's diff. Pure.
+--- The files of a diff and the rows of one file's diff. Pure.
 ---
 --- A file's diff is its hunks with the unchanged lines between them
 --- collapsed into gap rows. An expanded gap shows its lines, taken from the
@@ -8,23 +8,39 @@
 ---   hunk   @@ -40,7 +40,9 @@ local function request(opts)
 ---   line   context / delete / add, with old and new line numbers
 ---   gap    ⋯ unchanged lines below
-local gg = require("gg.gitlab")
+---
+--- Sources (a merge request, the git index, a commit) describe their files
+--- with `gg.ui.diff.FileSpec`; `M.file` turns one into a `gg.ui.diff.File`.
+local gdiff = require("gg.diff")
 
 local M = {}
 
----@class gg.ui.ReviewFile
+---@alias gg.ui.diff.Status "A"|"M"|"D"|"R"|"C"|"T"|"U" added, modified, deleted, renamed, copied, type changed, unmerged
+
+---@class gg.ui.diff.FileSpec what a source knows about a file
+---@field old_path? string defaults to new_path
+---@field new_path? string defaults to old_path
+---@field status gg.ui.diff.Status
+---@field diff? string the unified diff of the file (parsed here)
+---@field hunks? gg.DiffHunk[] instead of `diff`
+---@field unavailable? string why there is no diff ("too large", "collapsed", "binary"); nil: computed
+---@field loadable? boolean the source can load the missing diff (`sides`)
+---@field raw? any the source's own record of the file
+
+---@class gg.ui.diff.File
 ---@field index integer
 ---@field path string the new path (the old one of a deleted file)
 ---@field old_path string
 ---@field new_path string
----@field status "A"|"M"|"D"|"R"
+---@field status gg.ui.diff.Status
 ---@field additions integer|nil nil without a diff (too large, collapsed)
 ---@field deletions integer|nil
 ---@field hunks gg.DiffHunk[]
 ---@field unavailable string|nil why there is no diff ("too large", "collapsed", "no text changes")
----@field raw gg.DiffFile
+---@field loadable boolean|nil the missing diff can be loaded
+---@field raw any the source's record
 
----@class gg.ui.ReviewRow
+---@class gg.ui.diff.Row
 ---@field kind "gap"|"hunk"|"line"
 ---@field gap? integer gap index (1 = before the first hunk, #hunks + 1 = after the last)
 ---@field count? integer|nil unchanged lines in a gap (nil: unknown, the content is not loaded)
@@ -35,45 +51,7 @@ local M = {}
 ---@field new_line? integer
 ---@field text? string
 
-local function status_of(f)
-  if f.new_file then
-    return "A"
-  elseif f.deleted_file then
-    return "D"
-  elseif f.renamed_file then
-    return "R"
-  end
-  return "M"
-end
-
---- One review file from a diff file; `hunks` replaces the parsed diff (a
---- diff computed locally for a file GitLab sent without one).
----@param raw gg.DiffFile
----@param index integer
----@param hunks? gg.DiffHunk[]
----@return gg.ui.ReviewFile
-function M.file(raw, index, hunks)
-  hunks = hunks or gg.diff.parse(raw.diff)
-  local f = {
-    index = index,
-    path = raw.new_path or raw.old_path,
-    old_path = raw.old_path or raw.new_path,
-    new_path = raw.new_path or raw.old_path,
-    status = status_of(raw),
-    hunks = hunks,
-    raw = raw,
-  }
-  if #hunks == 0 then
-    if raw.too_large then
-      f.unavailable = "too large"
-    elseif raw.collapsed then
-      f.unavailable = "collapsed"
-    else
-      f.unavailable = "no text changes"
-      f.additions, f.deletions = 0, 0
-    end
-    return f
-  end
+local function count(hunks)
   local add, del = 0, 0
   for _, h in ipairs(hunks) do
     for _, l in ipairs(h.lines) do
@@ -84,17 +62,65 @@ function M.file(raw, index, hunks)
       end
     end
   end
-  f.additions, f.deletions = add, del
+  return add, del
+end
+
+--- One file of a diff.
+---@param spec gg.ui.diff.FileSpec
+---@param index integer
+---@return gg.ui.diff.File
+function M.file(spec, index)
+  local hunks = spec.hunks or gdiff.parse(spec.diff)
+  local f = {
+    index = index,
+    path = spec.new_path or spec.old_path,
+    old_path = spec.old_path or spec.new_path,
+    new_path = spec.new_path or spec.old_path,
+    status = spec.status or "M",
+    hunks = hunks,
+    raw = spec.raw,
+  }
+  if #hunks == 0 then
+    if spec.unavailable then
+      f.unavailable = spec.unavailable
+      f.loadable = spec.loadable == true
+    else
+      f.unavailable = "no text changes"
+      f.additions, f.deletions = 0, 0
+    end
+    return f
+  end
+  f.additions, f.deletions = count(hunks)
   return f
 end
 
---- The review files of a merge request's diff files, in their order.
----@param diffs gg.DiffFile[]
----@return gg.ui.ReviewFile[]
-function M.files(diffs)
+--- `file` with the hunks of a diff computed later (a file sent without
+--- one): the counts follow, and without hunks there are no text changes.
+---@param file gg.ui.diff.File
+---@param hunks gg.DiffHunk[]
+---@return gg.ui.diff.File
+function M.with_hunks(file, hunks)
+  local f = {}
+  for k, v in pairs(file) do
+    f[k] = v
+  end
+  f.hunks, f.unavailable, f.loadable = hunks, nil, nil
+  if #hunks == 0 then
+    f.unavailable = "no text changes"
+    f.additions, f.deletions = 0, 0
+  else
+    f.additions, f.deletions = count(hunks)
+  end
+  return f
+end
+
+--- The files of a list of specs, in their order.
+---@param specs gg.ui.diff.FileSpec[]
+---@return gg.ui.diff.File[]
+function M.files(specs)
   local out = {}
-  for i, raw in ipairs(diffs or {}) do
-    out[i] = M.file(raw, i)
+  for i, spec in ipairs(specs or {}) do
+    out[i] = M.file(spec, i)
   end
   return out
 end
@@ -106,14 +132,14 @@ local function span(h)
   return old_first, new_first, old_first + h.old_count, new_first + h.new_count
 end
 
----@class gg.ui.ReviewRowsOpts
+---@class gg.ui.diff.RowsOpts
 ---@field content? string[] the lines of the file after the change
 ---@field expanded? table<integer, boolean>|true gap index -> shown in full (true: all)
 
 --- The rows of a file's diff.
----@param file gg.ui.ReviewFile
----@param opts? gg.ui.ReviewRowsOpts
----@return gg.ui.ReviewRow[]
+---@param file gg.ui.diff.File
+---@param opts? gg.ui.diff.RowsOpts
+---@return gg.ui.diff.Row[]
 function M.rows(file, opts)
   opts = opts or {}
   local rows = {}
@@ -156,7 +182,7 @@ function M.rows(file, opts)
   return rows
 end
 
----@class gg.ui.ReviewPair
+---@class gg.ui.diff.Pair
 ---@field kind "pair"|"gap"|"hunk"
 ---@field index? integer the row of a gap or hunk
 ---@field left? integer the row on the old side (nil: nothing there)
@@ -166,8 +192,8 @@ end
 --- run of removed lines followed by added ones the first removed line
 --- beside the first added one and so on, the rest beside nothing. Gaps and
 --- hunk headers stay across both sides.
----@param rows gg.ui.ReviewRow[]
----@return gg.ui.ReviewPair[]
+---@param rows gg.ui.diff.Row[]
+---@return gg.ui.diff.Pair[]
 function M.pairs(rows)
   local out = {}
   local i, n = 1, #rows
@@ -202,7 +228,7 @@ function M.pairs(rows)
 end
 
 --- The gap index of every gap of a file (to expand them all).
----@param file gg.ui.ReviewFile
+---@param file gg.ui.diff.File
 ---@return table<integer, boolean>
 function M.all_gaps(file)
   local out = {}
@@ -213,7 +239,7 @@ function M.all_gaps(file)
 end
 
 --- The widest line number of the rows (for the gutter).
----@param rows gg.ui.ReviewRow[]
+---@param rows gg.ui.diff.Row[]
 ---@return integer
 function M.max_line(rows)
   local max = 0
@@ -224,7 +250,7 @@ function M.max_line(rows)
 end
 
 --- Totals over the files.
----@param files gg.ui.ReviewFile[]
+---@param files gg.ui.diff.File[]
 ---@return integer additions
 ---@return integer deletions
 function M.totals(files)

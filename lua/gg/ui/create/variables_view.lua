@@ -72,8 +72,11 @@ function View:sync()
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, self.ns, 0, -1, { details = true })) do
     local id, row, details = m[1], m[2], m[4]
     local blank = vim.trim(lines[row + 1] or "") == ""
+    -- a mark spans its whole line; one that has shrunk to nothing lost its
+    -- line even where Neovim does not flag it invalid (seen with `dd`)
+    local collapsed = details.end_row == row and details.end_col == m[3]
     -- its line is gone, or a second mark ended up on a line (a join)
-    if details.invalid or blank or by_row[row] then
+    if details.invalid or collapsed or blank or by_row[row] then
       vim.api.nvim_buf_del_extmark(buf, self.ns, id)
       self.types[id] = nil
     else

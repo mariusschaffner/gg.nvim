@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local config = require("gg.config")
-local http = require("gg.transport.http")
+local config = require("gg.gitlab.config")
+local http = require("gg.gitlab.transport.http")
 local eq = MiniTest.expect.equality
 
 -- A stub backend that answers from a list and records the requests.
@@ -23,11 +23,10 @@ local T = MiniTest.new_set({
       config.setup({
         hosts = { ["gitlab.example.com"] = { base_url = "https://gitlab.example.com" } },
         transport = { backend = stub },
-        log = { level = "off" },
       })
     end,
     post_case = function()
-      config.setup({ log = { level = "off" } })
+      config.setup()
     end,
   },
 })
@@ -135,8 +134,7 @@ T["cancel cancels the backend request"] = function()
           end
         end,
       },
-    },
-    log = { level = "off" },
+    }
   })
   local t = http.send(req())
   t:cancel()

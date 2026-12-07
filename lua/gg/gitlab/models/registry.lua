@@ -1,6 +1,6 @@
 --- Container registry repositories and tags. Pure.
-local gid = require("gg.models.gid")
-local util = require("gg.models.util")
+local gid = require("gg.gitlab.models.gid")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

@@ -3,13 +3,13 @@
 --- Backends: GraphQL `currentUser` and `project.projectMembers`. Members are
 --- listed through every relation REST `/members/all` covers (direct,
 --- inherited, invited groups, shared into ancestors).
-local common = require("gg.resources.common")
+local common = require("gg.gitlab.resources.common")
 local errors = require("gg.core.errors")
-local gid = require("gg.models.gid")
-local graphql = require("gg.graphql.client")
+local gid = require("gg.gitlab.models.gid")
+local graphql = require("gg.gitlab.graphql.client")
 local task = require("gg.core.task")
-local user_model = require("gg.models.user")
-local util = require("gg.models.util")
+local user_model = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

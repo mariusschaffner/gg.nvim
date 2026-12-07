@@ -1,4 +1,4 @@
-local position = require("gg.models.position")
+local position = require("gg.gitlab.models.position")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

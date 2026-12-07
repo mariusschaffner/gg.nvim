@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local fake_backend = require("gg.transport.backends.fake")
-local pipelines = require("gg.resources.pipelines")
+local fake_backend = require("gg.gitlab.transport.backends.fake")
+local pipelines = require("gg.gitlab.resources.pipelines")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

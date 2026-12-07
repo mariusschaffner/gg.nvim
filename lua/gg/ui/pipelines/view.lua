@@ -28,7 +28,7 @@
 --- picker's (`M.attach`) or the detail view's.
 local columns = require("gg.ui.pipelines.columns")
 local date = require("gg.ui.lib.date")
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.pipelines.model")

@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local fake_backend = require("gg.transport.backends.fake")
+local fake_backend = require("gg.gitlab.transport.backends.fake")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
@@ -161,7 +161,7 @@ end
 
 T["works as the configured backend"] = function()
   local fake = H.fake({ "transport/fake_basic.json" })
-  local http = require("gg.transport.http")
+  local http = require("gg.gitlab.transport.http")
   local res = H.await(http.send({ host = H.TEST_HOST, url = BASE .. "/api/v4/projects/group%2Frepo/labels?page=1&per_page=2" }))
   eq(res.status, 200)
   eq(#fake:requests(), 1)

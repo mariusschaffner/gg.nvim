@@ -2,9 +2,9 @@
 ---
 --- Backend: REST (`/projects/:id/repository/branches`). GraphQL only exposes
 --- branch names (`repository.branchNames`, offset paging, no commit data).
-local branch_model = require("gg.models.branch")
-local common = require("gg.resources.common")
-local rest = require("gg.rest.client")
+local branch_model = require("gg.gitlab.models.branch")
+local common = require("gg.gitlab.resources.common")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

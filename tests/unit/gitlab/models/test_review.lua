@@ -1,4 +1,4 @@
-local review = require("gg.models.review")
+local review = require("gg.gitlab.models.review")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

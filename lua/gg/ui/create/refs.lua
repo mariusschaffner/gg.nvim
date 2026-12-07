@@ -1,6 +1,6 @@
 --- Branches and tags for the creation popups: the matches the ref picker
 --- lists, and the picker opened over a field of the popup.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local ref_picker = require("gg.ui.create.ref_picker")
 
 local M = {}

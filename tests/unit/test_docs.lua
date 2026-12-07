@@ -5,7 +5,11 @@ local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
 
--- every function reachable from require("gg"), as "gg.a.b"
+-- every function reachable from the facades, as "gg.a.b" / "gg.gitlab.a.b";
+-- a function shared by several (task, errors, diff) is listed once, under
+-- the first facade
+local FACADES = { "gg", "gg.gitlab", "gg.git" }
+
 local function public_functions()
   local out = {}
   local seen = {}
@@ -14,16 +18,27 @@ local function public_functions()
       return
     end
     seen[tbl] = true
-    for k, v in pairs(tbl) do
+    local keys = vim.tbl_keys(tbl)
+    table.sort(keys, function(a, b)
+      return tostring(a) < tostring(b)
+    end)
+    for _, k in ipairs(keys) do
+      local v = tbl[k]
       local name = prefix .. "." .. k
-      if type(v) == "function" then
+      if type(v) == "function" and not seen[v] then
+        seen[v] = true
         table.insert(out, name)
       elseif type(v) == "table" and type(k) == "string" and not k:match("^%u") then
         walk(v, name, depth + 1)
       end
     end
   end
-  walk(require("gg"), "gg", 1)
+  for _, facade in ipairs(FACADES) do
+    local ok, mod = pcall(require, facade)
+    if ok then
+      walk(mod, facade, 1)
+    end
+  end
   table.sort(out)
   return out
 end
@@ -59,9 +74,9 @@ end
 T["the README lists every resource"] = function()
   local readme = H.read("README.md")
   local missing = {}
-  for _, file in ipairs(H.files("lua/gg/resources", "%.lua$")) do
+  for _, file in ipairs(H.files("lua/gg/gitlab/resources", "%.lua$")) do
     local name = vim.fs.basename(file):gsub("%.lua$", "")
-    if name ~= "common" and not readme:find("`gg." .. name .. "`", 1, true) then
+    if name ~= "common" and not readme:find("`gg.gitlab." .. name .. "`", 1, true) then
       table.insert(missing, name)
     end
   end

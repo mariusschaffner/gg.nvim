@@ -11,11 +11,11 @@
 ---   * set_resolved: REST for merge requests; GraphQL
 ---     `discussionToggleResolve` for issues (the REST issue thread API cannot
 ---     resolve).
-local common = require("gg.resources.common")
-local gid = require("gg.models.gid")
-local graphql = require("gg.graphql.client")
-local note_model = require("gg.models.note")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local gid = require("gg.gitlab.models.gid")
+local graphql = require("gg.gitlab.graphql.client")
+local note_model = require("gg.gitlab.models.note")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

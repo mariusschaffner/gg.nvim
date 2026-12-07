@@ -2,13 +2,13 @@
 ---
 --- Field names follow GitLab's API. `state` and `draft` are independent: a
 --- draft merge request is `state = "opened", draft = true`.
-local diff = require("gg.models.diff")
-local gid = require("gg.models.gid")
-local label = require("gg.models.label")
-local milestone = require("gg.models.milestone")
-local pipeline = require("gg.models.pipeline")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local diff = require("gg.gitlab.models.diff")
+local gid = require("gg.gitlab.models.gid")
+local label = require("gg.gitlab.models.label")
+local milestone = require("gg.gitlab.models.milestone")
+local pipeline = require("gg.gitlab.models.pipeline")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

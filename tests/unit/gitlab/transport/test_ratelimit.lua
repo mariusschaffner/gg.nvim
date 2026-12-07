@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local http = require("gg.transport.http")
-local ratelimit = require("gg.transport.ratelimit")
+local http = require("gg.gitlab.transport.http")
+local ratelimit = require("gg.gitlab.transport.ratelimit")
 local task = require("gg.core.task")
 local eq = MiniTest.expect.equality
 

@@ -6,9 +6,9 @@
 ---
 --- The file path is one URL-encoded segment (`lib/a.rb` -> `lib%2Fa.rb`).
 --- A partial file is removed on failure or cancel.
-local common = require("gg.resources.common")
-local download = require("gg.models.download")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local download = require("gg.gitlab.models.download")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

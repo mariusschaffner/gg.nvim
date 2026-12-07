@@ -1,6 +1,6 @@
 --- New issue: a title and a description. A milestone or labels passed by
 --- the caller (`preset`) are sent along without being shown.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 
 ---@type gg.ui.CreateDef
 return {

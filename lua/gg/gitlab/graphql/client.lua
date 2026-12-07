@@ -5,10 +5,10 @@
 --- When `data` came back as well, it is attached as `details.partial`; it is
 --- never dropped and never returned as success. Resources that can use
 --- partial data must do so explicitly.
-local config = require("gg.config")
+local config = require("gg.gitlab.config")
 local errors = require("gg.core.errors")
-local http = require("gg.transport.http")
-local pagination = require("gg.transport.pagination")
+local http = require("gg.gitlab.transport.http")
+local pagination = require("gg.gitlab.transport.pagination")
 local task = require("gg.core.task")
 
 local M = {}

@@ -1,8 +1,11 @@
 # gg.nvim
 
-Standalone GitLab API layer for Neovim, plus an optional UI layer (`gg.ui`)
-built on top of it. The API layer has no user commands and no UI; the only
-commands are `:checkhealth gg` and the UI's `:Gitlab` (in `plugin/gg.lua`).
+A git and GitLab client for Neovim. Two client layers, `gg.gitlab` (the GitLab
+API) and `gg.git` (the local repository), plus an optional UI layer (`gg.ui`)
+built on top of both. The client layers have no user commands and no UI; the
+only commands are `:checkhealth gg` and the UI's `:GG` and `:Gitlab` (in
+`plugin/gg.lua`). `require("gg")` configures every layer
+(`setup({ gitlab = ..., git = ..., log = ... })`) and re-exports what they share.
 
 for any reference, the old plugin is at C:/Users/marius.schaffner/Documents/work/github/atlas.nvim/
 
@@ -25,18 +28,26 @@ Do not change these without asking me.
 
 ```
 lua/gg/
-  init.lua            public facade; the ONLY stable surface for consumers
-  config.lua          defaults, schema, validation
-  health.lua          :checkhealth gitlab_api
-  core/               task (async), errors, log
-  transport/          http, auth, pagination, ratelimit
-    backends/         curl (real), fake (replays fixtures)
-  graphql/            client + queries/*.graphql (queries as files, not Lua strings)
-  rest/               client
-  context/            parse remote URLs -> host + project path (pure, no git calls)
-  models/             domain objects + mappers from raw JSON (pure)
-  resources/          one module per resource (issues, merge_requests, milestones,
+  init.lua            umbrella: setup, version, and the shared task/errors/diff
+  config.lua          setup(): validates every part, then applies gitlab, git, log
+  health.lua          :checkhealth gg (requirements + each layer's report)
+  core/               task (async), errors, log, redact (shared by every layer)
+  diff.lua            unified diff parse/split (pure, shared)
+  gitlab/             the GitLab API layer
+    init.lua          facade; the ONLY stable surface of the layer
+    config.lua        defaults, schema, validation (the `gitlab` part)
+    health.lua        its :checkhealth section
+    transport/        http, auth, pagination, ratelimit
+      backends/       curl (real), fake (replays fixtures)
+    graphql/          client + queries/*.graphql (queries as files, not Lua strings)
+    rest/             client
+    context/          parse remote URLs -> host + project path (pure, no git calls)
+    models/           domain objects + mappers from raw JSON (pure)
+    resources/        one module per resource (issues, merge_requests, milestones,
                       pipelines, jobs, artifacts, registry, labels, users, notes ...)
+  git/                the local git layer (see "Git layer" below)
+    init.lua          facade; the ONLY stable surface of the layer
+    config.lua        defaults, schema, validation (the `git` part)
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,
@@ -67,22 +78,29 @@ docs/refactor/        INVENTORY.md (input), PLAN.md (working checklist)
 ### Dependency direction
 
 ```
-init -> resources -> (graphql | rest) -> transport -> core
-resources -> models          models and context are pure and depend on nothing
+gg (init, config, health) -> gg.gitlab.*, gg.git.*, gg.core
+gg.gitlab: init -> resources -> (graphql | rest) -> transport -> config -> core
+           resources -> models     models and context are pure (+ gg.diff)
+gg.gitlab.* and gg.git.* never require each other; both may use gg.core, gg.diff
+gg.diff is pure and depends on nothing
 ```
 
-Nothing may require a module above it. `init.lua` only re-exports.
-The API layer never shells out to `git`. Consumers pass in remote URLs.
+Nothing may require a module above it. The `init.lua` files only re-export.
+`gg.gitlab` never shells out to `git`; consumers pass in remote URLs.
+`gg.git` never talks HTTP. `tests/unit/test_architecture.lua` enforces this.
 
 ### UI layer
 
 ```
-gg.ui.* -> gg (the facade) only        nothing outside gg.ui requires gg.ui
+gg.ui.* -> gg, gg.gitlab, gg.git, gg.diff (facades) only
+nothing outside gg.ui requires gg.ui
 ```
 
-- `gg.ui` is a consumer of the API: it requires only `gg` and `gg.ui.*`, never
-  resources/graphql/transport directly. Consumers only see mapped models.
-- Its options live in `require("gg.ui").setup()`, separate from `gg.setup()`.
+- `gg.ui` is a consumer of the layers: it requires only their facades and
+  `gg.ui.*`, never resources/graphql/transport directly. Consumers only see
+  mapped models.
+- Its options live in `require("gg.ui").setup()`, separate from
+  `require("gg").setup()`.
 - `lua/gg/ui/project.lua` is the one module allowed to run `git` (async via
   `vim.system`): `git remote get-url origin` to find the project, and for the
   creation popups `git branch --show-current` and, after the user confirms,
@@ -117,6 +135,9 @@ gg.ui.* -> gg (the facade) only        nothing outside gg.ui requires gg.ui
 
 ## Conventions
 
+- **Config.** `require("gg").setup({ gitlab, git, log })`. Every part is
+  validated before any is applied; gg 1.x top-level keys are a validation
+  error that names their new place.
 - **Errors.** Never throw across the public API. Return a normalized error with
   `kind`, `status`, `message` and `details`. Kinds: `auth`, `forbidden`,
   `not_found`, `validation`, `rate_limited`, `timeout`, `network`, `graphql`,

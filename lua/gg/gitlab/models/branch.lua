@@ -1,5 +1,5 @@
 --- Repository branch model. Pure.
-local util = require("gg.models.util")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

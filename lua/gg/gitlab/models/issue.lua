@@ -2,11 +2,11 @@
 ---
 --- Field names follow GitLab's API. `references.full` ("group/repo#12") is
 --- the issue's unique reference.
-local gid = require("gg.models.gid")
-local label = require("gg.models.label")
-local milestone = require("gg.models.milestone")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local gid = require("gg.gitlab.models.gid")
+local label = require("gg.gitlab.models.label")
+local milestone = require("gg.gitlab.models.milestone")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

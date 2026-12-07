@@ -3,11 +3,11 @@
 --- Backend-agnostic: the curl backend in production, the fake backend in
 --- tests (or any table with `send`). Redirects are followed here, manually, so
 --- credentials are only ever sent to the configured instance's origin.
-local auth = require("gg.transport.auth")
-local config = require("gg.config")
+local auth = require("gg.gitlab.transport.auth")
+local config = require("gg.gitlab.config")
 local errors = require("gg.core.errors")
 local log = require("gg.core.log")
-local ratelimit = require("gg.transport.ratelimit")
+local ratelimit = require("gg.gitlab.transport.ratelimit")
 local task = require("gg.core.task")
 
 local M = {}
@@ -82,7 +82,7 @@ end
 local function resolve_backend()
   local b = config.backend()
   if b == "curl" or b == nil then
-    return require("gg.transport.backends.curl")
+    return require("gg.gitlab.transport.backends.curl")
   end
   return b
 end

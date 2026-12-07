@@ -1,4 +1,4 @@
-local todo = require("gg.models.todo")
+local todo = require("gg.gitlab.models.todo")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

@@ -3,7 +3,7 @@
 -- requests as fake-backend responses. Synthetic data: no real names,
 -- hosts or e-mails.
 local MR = require("tests.support.mr_data")
-local pipeline_model = require("gg.models.pipeline")
+local pipeline_model = require("gg.gitlab.models.pipeline")
 
 local D = {}
 

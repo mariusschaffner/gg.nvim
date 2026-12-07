@@ -1,10 +1,11 @@
---- Configuration: defaults, schema and validation.
+--- GitLab configuration: defaults, schema and validation.
 ---
---- The configuration is the only module-level state in gg ("configured
---- defaults"). Per-host settings are looked up explicitly on every call; there
---- is no "current host".
+--- Applied through `require("gg").setup({ gitlab = { ... } })`, which also
+--- configures the shared log and the git layer. This and the other layers'
+--- configs are the only module-level state in gg ("configured defaults").
+--- Per-host settings are looked up explicitly on every call; there is no
+--- "current host".
 local errors = require("gg.core.errors")
-local log = require("gg.core.log")
 
 local M = {}
 
@@ -35,7 +36,6 @@ local M = {}
 ---@field retry gg.RetryConfig
 ---@field curl { cmd: string }
 ---@field transport { backend: "curl"|gg.Backend }
----@field log { level: gg.LogLevel, sink?: gg.LogSink, file?: string }
 
 ---@class gg.HostSettings
 ---@field name string canonical host name (lowercase, no port)
@@ -52,15 +52,15 @@ local DEFAULTS = {
   retry = { max_attempts = 3, base_delay_ms = 500, max_delay_ms = 30000, max_retry_after_s = 60 },
   curl = { cmd = "curl" },
   transport = { backend = "curl" },
-  log = { level = "warn" },
 }
 
-local TOP_KEYS = { hosts = true, timeout = true, retry = true, curl = true, transport = true, log = true }
+local TOP_KEYS = { hosts = true, timeout = true, retry = true, curl = true, transport = true }
 local HOST_KEYS = { base_url = true, token = true, aliases = true, timeout = true, retry = true }
 local TIMEOUT_KEYS = { connect = true, total = true, stall = true }
 local RETRY_KEYS = { max_attempts = true, base_delay_ms = true, max_delay_ms = true, max_retry_after_s = true }
 
 local function fail(key, msg)
+  key = "gitlab." .. key
   return errors.new("validation", ("config.%s: %s"):format(key, msg), { details = { key = key } })
 end
 
@@ -172,13 +172,13 @@ function M.validate(opts)
     return nil
   end
   if type(opts) ~= "table" then
-    return fail("(root)", "setup() expects a table")
+    return errors.new("validation", "config.gitlab: must be a table", { details = { key = "gitlab" } })
   end
   local err = check_keys(opts, TOP_KEYS, "")
   if err then
-    -- strip the leading dot of the root prefix
-    err.message = err.message:gsub("^config%.%.", "config.")
-    err.details.key = err.details.key:gsub("^%.", "")
+    -- strip the dot of the empty prefix
+    err.message = err.message:gsub("^config%.gitlab%.%.", "config.gitlab.")
+    err.details.key = err.details.key:gsub("^gitlab%.%.", "gitlab.")
     return err
   end
   if opts.hosts ~= nil then
@@ -221,24 +221,6 @@ function M.validate(opts)
       return fail("transport.backend", 'must be "curl" or a backend table with a send() function')
     end
   end
-  if opts.log ~= nil then
-    if type(opts.log) ~= "table" then
-      return fail("log", "must be a table")
-    end
-    err = check_keys(opts.log, { level = true, sink = true, file = true }, "log")
-    if err then
-      return err
-    end
-    if opts.log.level ~= nil and log.LEVELS[opts.log.level] == nil then
-      return fail("log.level", "must be one of trace, debug, info, warn, error, off")
-    end
-    if opts.log.sink ~= nil and type(opts.log.sink) ~= "function" then
-      return fail("log.sink", "must be a function")
-    end
-    if opts.log.file ~= nil and type(opts.log.file) ~= "string" then
-      return fail("log.file", "must be a string")
-    end
-  end
   return nil
 end
 
@@ -252,7 +234,6 @@ local function normalize(opts)
   cfg.timeout = vim.tbl_extend("force", cfg.timeout, opts.timeout or {})
   cfg.retry = vim.tbl_extend("force", cfg.retry, opts.retry or {})
   cfg.curl = vim.tbl_extend("force", cfg.curl, opts.curl or {})
-  cfg.log = vim.tbl_extend("force", cfg.log, opts.log or {})
   cfg.transport = { backend = (opts.transport and opts.transport.backend) or "curl" }
   local hosts = {}
   for name, h in pairs(cfg.hosts) do
@@ -282,7 +263,9 @@ end
 
 local state = normalize(nil)
 
---- Apply a configuration. On failure the previous configuration is kept.
+--- Apply the `gitlab` part of the configuration (`require("gg").setup()`
+--- validates every part first, then calls this). On failure the previous
+--- configuration is kept.
 ---@param opts? table see gg.Config
 ---@return boolean ok
 ---@return gg.Error|nil err
@@ -291,12 +274,7 @@ function M.setup(opts)
   if err then
     return false, err
   end
-  local cfg = normalize(opts)
-  local ok, log_err = log.configure(cfg.log)
-  if not ok then
-    return false, log_err
-  end
-  state = cfg
+  state = normalize(opts)
   return true, nil
 end
 
@@ -345,7 +323,7 @@ function M.host(name)
     end
   end
   if not h then
-    return nil, errors.new("validation", ("host %s is not configured; add it to hosts in gg.setup()"):format(lname), {
+    return nil, errors.new("validation", ("host %s is not configured; add it to gitlab.hosts in require(\"gg\").setup()"):format(lname), {
       details = { key = "host", host = lname },
     })
   end

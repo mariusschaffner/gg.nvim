@@ -857,7 +857,7 @@ function Popup:_teardown()
     pcall(self.request.cancel, self.request)
   end
   for _, t in pairs(self.data) do
-    if type(t) == "table" and require("gg").task.is_task(t) then
+    if type(t) == "table" and require("gg.gitlab").task.is_task(t) then
       pcall(t.cancel, t)
     end
   end

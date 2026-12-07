@@ -1,7 +1,7 @@
 -- Pagination: `tree` / `tree_all` (archive entries). A job's list of
 -- artifacts is part of gg.Job (`gg.jobs.list_project`).
 local H = require("tests.helpers")
-local artifacts = require("gg.resources.artifacts")
+local artifacts = require("gg.gitlab.resources.artifacts")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

@@ -1,11 +1,15 @@
 # gg.nvim
 
-A standalone GitLab API layer for Neovim, with an optional issues picker on top.
+A git and GitLab client for Neovim.
 
-gg talks to GitLab's GraphQL and REST APIs, and returns plain Lua tables with GitLab's own field names. The API layer
-has no UI and no user commands; plugins build their interface on top of it. The optional UI layer (`gg.ui`) adds
-`:Gitlab`, an issues picker grouped by milestone, with merge requests and pipelines views one `<Tab>` away (see
-[below](#issues-picker-gitlab)).
+gg has three layers, each usable on its own:
+
+- **`gg.gitlab`** talks to GitLab's GraphQL and REST APIs and returns plain Lua tables with GitLab's own field names.
+  It has no UI and no user commands; plugins build their interface on top of it.
+- **`gg.git`** runs `git` asynchronously and returns parsed status, diffs, logs and refs.
+- **`gg.ui`** (optional) is the interface on top of both: `:GG` for the local repository and `:Gitlab`, an issues
+  picker grouped by milestone, with merge requests and pipelines views one `<Tab>` away (see
+  [below](#issues-picker-gitlab)).
 
 - **Async.** Every call returns a Task. Use it with a callback, await it in a coroutine, or cancel it.
 - **Never throws.** Failures are normalized errors with a `kind`: `auth`, `forbidden`, `not_found`, `validation`,
@@ -15,7 +19,7 @@ has no UI and no user commands; plugins build their interface on top of it. The 
   limit. Nothing is cut off silently.
 - **Safe with tokens.** The token reaches curl through stdin and is never sent to other hosts on redirects. It is
   redacted from errors and logs.
-- **No dependencies.** It needs Neovim 0.10+ and `curl`.
+- **No dependencies.** It needs Neovim 0.10+, `curl` for GitLab and `git` 2.30+ for the git layer.
 
 ## Install
 
@@ -26,8 +30,10 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
   "mariusschaffner/gg.nvim",
   config = function()
     require("gg").setup({
-      hosts = {
-        ["gitlab.example.com"] = { token = function() return os.getenv("GITLAB_WORK_TOKEN") end },
+      gitlab = {
+        hosts = {
+          ["gitlab.example.com"] = { token = function() return os.getenv("GITLAB_WORK_TOKEN") end },
+        },
       },
     })
   end,
@@ -38,17 +44,19 @@ Then run `:checkhealth gg`.
 
 ## Setup
 
-`hosts` is the only thing you must set. There is no default instance, and gg sends requests only to the hosts you
-list (gitlab.com included: list it if you use it).
+One call configures every layer. `gitlab.hosts` is the only thing you must set to use GitLab. There is no default
+instance, and gg sends requests only to the hosts you list (gitlab.com included: list it if you use it).
 
 ```lua
 require("gg").setup({
-  hosts = {
-    ["gitlab.example.com"] = {
-      token = "...", -- or a function returning the token; or set GITLAB_TOKEN
-      -- optional:
-      -- base_url = "https://gitlab.example.com/gitlab", -- default https://<host>; may include a relative root
-      -- aliases = { "ssh.gitlab.example.com" },         -- other names, e.g. an SSH host
+  gitlab = {
+    hosts = {
+      ["gitlab.example.com"] = {
+        token = "...", -- or a function returning the token; or set GITLAB_TOKEN
+        -- optional:
+        -- base_url = "https://gitlab.example.com/gitlab", -- default https://<host>; may include a relative root
+        -- aliases = { "ssh.gitlab.example.com" },         -- other names, e.g. an SSH host
+      },
     },
   },
 })
@@ -58,27 +66,30 @@ Everything else is optional and has a default:
 
 ```lua
 require("gg").setup({
-  hosts = { ... },
-  timeout = { connect = 10, total = 60, stall = 30 },  -- seconds
-  retry = { max_attempts = 3, base_delay_ms = 500, max_delay_ms = 30000, max_retry_after_s = 60 },
-  log = { level = "warn" },                            -- written to stdpath("log")/gg.log
+  gitlab = {
+    hosts = { ... },
+    timeout = { connect = 10, total = 60, stall = 30 },  -- seconds
+    retry = { max_attempts = 3, base_delay_ms = 500, max_delay_ms = 30000, max_retry_after_s = 60 },
+  },
+  git = { cmd = "git", timeout = 30, remote_timeout = 0 }, -- seconds; 0 = no limit
+  log = { level = "warn" },                                -- shared; written to stdpath("log")/gg.log
 })
 ```
 
 Tokens are looked up per request: first the host's `token`, then `GITLAB_TOKEN`, and otherwise none (public data
-only). A call to a host that isn't in `hosts` fails with a `validation` error. `setup` returns `true`, or
-`false, err` when an option is invalid.
+only). A call to a host that isn't in `gitlab.hosts` fails with a `validation` error. `setup` returns `true`, or
+`false, err` when an option is invalid. Coming from gg 1.x? See [MIGRATION.md](docs/v2/MIGRATION.md).
 
 ## Usage
 
 ```lua
-local gg = require("gg")
+local gg, gitlab = require("gg"), require("gg.gitlab")
 
--- which project does this remote point to? (gg never runs git; pass the URL in)
-local repo = gg.context.parse("git@gitlab.example.com:group/sub/repo.git", { hosts = gg.config.hosts() })
+-- which project does this remote point to? (gg.gitlab never runs git; pass the URL in)
+local repo = gitlab.context.parse("git@gitlab.example.com:group/sub/repo.git", { hosts = gitlab.config.hosts() })
 
 -- with a callback
-gg.issues.list({ host = repo.host, project = repo.project, state = "opened" }, { per_page = 20 })
+gitlab.issues.list({ host = repo.host, project = repo.project, state = "opened" }, { per_page = 20 })
   :on_done(function(page, err)
     if err then
       return vim.notify(tostring(err), vim.log.levels.ERROR)
@@ -90,11 +101,11 @@ gg.issues.list({ host = repo.host, project = repo.project, state = "opened" }, {
 
 -- in a coroutine
 local t = gg.task.run(function()
-  local mr, err = gg.merge_requests.get({ host = repo.host, project = repo.project, iid = 42 }):await()
+  local mr, err = gitlab.merge_requests.get({ host = repo.host, project = repo.project, iid = 42 }):await()
   if err then
     return nil, err
   end
-  local checks = gg.mr_checks.get({ host = repo.host, project = repo.project, iid = 42 }):await()
+  local checks = gitlab.mr_checks.get({ host = repo.host, project = repo.project, iid = 42 }):await()
   return { mr = mr, mergeable = checks and checks.mergeable }
 end)
 t:on_done(function(result, err) end)
@@ -151,44 +162,44 @@ See `:help gg-ui-detail`.
 
 ```lua
 -- one page; pass page.next_cursor back as opts.cursor
-local page = gg.labels.list(args, { per_page = 100 })
+local page = gitlab.labels.list(args, { per_page = 100 })
 
 -- collect pages up to a limit; truncated = true when more existed
-gg.labels.list_all(args, { limit = 500, on_page = function(items) end })
+gitlab.labels.list_all(args, { limit = 500, on_page = function(items) end })
   :on_done(function(res, err) --[[ res.items, res.truncated ]] end)
 ```
 
-## Resources
+## GitLab resources
 
 | Module | Functions |
 |---|---|
-| `gg.issues` | `list`, `list_all`, `get`, `by_iids`, `create`, `update` |
-| `gg.work_items` | `dates`, `update_dates` |
-| `gg.merge_requests` | `list`, `list_all`, `get`, `by_iids`, `related_to_issue[_all]`, `create`, `update`, `merge` |
-| `gg.mr_changes` | `commits[_all]`, `diffs[_all]`, `diffstat`, `versions[_all]`, `latest_version` |
-| `gg.mr_checks` | `get` |
-| `gg.notes` | `discussions[_all]`, `list`, `list_all`, `add`, `reply`, `edit`, `delete`, `set_resolved` |
-| `gg.reviews` | `reviewers`, `drafts[_all]`, `create_draft`, `edit_draft`, `delete_draft`, `discard_drafts`, `publish`, `approve` |
-| `gg.milestones` | `list`, `list_all`, `get`, `issues[_all]`, `merge_requests[_all]`, `create`, `update` |
-| `gg.labels` | `list`, `list_all` |
-| `gg.users` | `current`, `project_members[_all]` |
-| `gg.branches` | `list`, `list_all`, `related_to_issue[_all]`, `get`, `create` |
-| `gg.tags` | `list`, `list_all` |
-| `gg.projects` | `search`, `search_all`, `get` |
-| `gg.todos` | `list`, `list_all`, `mark_done` |
-| `gg.pipelines` | `list`, `list_all`, `get`, `graph`, `retry`, `cancel`, `create`, `config_variables` |
-| `gg.jobs` | `list`, `list_all`, `get`, `trace` (streamed), `retry`, `cancel`, `play` |
-| `gg.files` | `raw` (a file at a ref, streamed) |
-| `gg.artifacts` | `download`, `download_file`, `download_ref`, `download_ref_file` (all streamed) |
-| `gg.registry` | `repositories[_all]`, `tags[_all]`, `tag` |
+| `gg.gitlab.issues` | `list`, `list_all`, `get`, `by_iids`, `create`, `update` |
+| `gg.gitlab.work_items` | `dates`, `update_dates` |
+| `gg.gitlab.merge_requests` | `list`, `list_all`, `get`, `by_iids`, `related_to_issue[_all]`, `create`, `update`, `merge` |
+| `gg.gitlab.mr_changes` | `commits[_all]`, `diffs[_all]`, `diffstat`, `versions[_all]`, `latest_version` |
+| `gg.gitlab.mr_checks` | `get` |
+| `gg.gitlab.notes` | `discussions[_all]`, `list`, `list_all`, `add`, `reply`, `edit`, `delete`, `set_resolved` |
+| `gg.gitlab.reviews` | `reviewers`, `drafts[_all]`, `create_draft`, `edit_draft`, `delete_draft`, `discard_drafts`, `publish`, `approve` |
+| `gg.gitlab.milestones` | `list`, `list_all`, `get`, `issues[_all]`, `merge_requests[_all]`, `create`, `update` |
+| `gg.gitlab.labels` | `list`, `list_all` |
+| `gg.gitlab.users` | `current`, `project_members[_all]` |
+| `gg.gitlab.branches` | `list`, `list_all`, `related_to_issue[_all]`, `get`, `create` |
+| `gg.gitlab.tags` | `list`, `list_all` |
+| `gg.gitlab.projects` | `search`, `search_all`, `get` |
+| `gg.gitlab.todos` | `list`, `list_all`, `mark_done` |
+| `gg.gitlab.pipelines` | `list`, `list_all`, `get`, `graph`, `retry`, `cancel`, `create`, `config_variables` |
+| `gg.gitlab.jobs` | `list`, `list_all`, `get`, `trace` (streamed), `retry`, `cancel`, `play` |
+| `gg.gitlab.files` | `raw` (a file at a ref, streamed) |
+| `gg.gitlab.artifacts` | `download`, `download_file`, `download_ref`, `download_ref_file` (all streamed) |
+| `gg.gitlab.registry` | `repositories[_all]`, `tags[_all]`, `tag` |
 
 Every function takes `args` with an explicit `host`. `project` is a full path or a numeric ID. `:help gg` documents
-each function's arguments and results; the LuaLS annotations in `lua/gg/models/` list every model field.
+each function's arguments and results; the LuaLS annotations in `lua/gg/gitlab/models/` list every model field.
 
 ## Errors
 
 ```lua
-gg.issues.get({ host = h, project = p, iid = 999 }):on_done(function(issue, err)
+gitlab.issues.get({ host = h, project = p, iid = 999 }):on_done(function(issue, err)
   if err and err.kind == "not_found" then ... end
   -- err = { kind, status, message, details }; tostring(err) is readable
 end)
@@ -199,13 +210,15 @@ A GraphQL response with an `errors` array is a `graphql` error. Any data that ca
 
 ## Testing your plugin
 
-`gg.testing.fake_backend` replays recorded responses, so your tests never touch the network:
+`gg.gitlab.testing.fake_backend` replays recorded responses, so your tests never touch the network:
 
 ```lua
-local fake = require("gg").testing.fake_backend.new({ root = "tests/fixtures" })
+local fake = require("gg.gitlab").testing.fake_backend.new({ root = "tests/fixtures" })
 fake:load("graphql/issues/get.json")
-require("gg").setup({ hosts = { ["gitlab.example.com"] = { token = "test" } }, transport = { backend = fake } })
--- call gg, then inspect fake:requests()
+require("gg").setup({
+  gitlab = { hosts = { ["gitlab.example.com"] = { token = "test" } }, transport = { backend = fake } },
+})
+-- call gg.gitlab, then inspect fake:requests()
 ```
 
 See `:help gg-testing` for the fixture format.
@@ -214,7 +227,7 @@ See `:help gg-testing` for the fixture format.
 
 ```sh
 make test                                        # whole suite, headless (mini.test)
-make test-file FILE=tests/unit/resources/test_issues.lua
+make test-file FILE=tests/unit/gitlab/resources/test_issues.lua
 ```
 
 Tests never call the network. Fixtures under `tests/fixtures/` are sanitized real responses; see

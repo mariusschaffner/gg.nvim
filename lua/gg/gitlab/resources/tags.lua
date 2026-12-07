@@ -2,9 +2,9 @@
 ---
 --- Backend: REST (`/projects/:id/repository/tags`); GraphQL only exposes tag
 --- names (`repository.tagNames`), without the commit.
-local common = require("gg.resources.common")
-local rest = require("gg.rest.client")
-local tag_model = require("gg.models.tag")
+local common = require("gg.gitlab.resources.common")
+local rest = require("gg.gitlab.rest.client")
+local tag_model = require("gg.gitlab.models.tag")
 local task = require("gg.core.task")
 
 local M = {}

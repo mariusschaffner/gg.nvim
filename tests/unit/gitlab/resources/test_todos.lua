@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local todo = require("gg.models.todo")
-local todos = require("gg.resources.todos")
+local todo = require("gg.gitlab.models.todo")
+local todos = require("gg.gitlab.resources.todos")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

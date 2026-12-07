@@ -1,7 +1,7 @@
 --- Context: turn remote URLs, web URLs and short references into explicit
 --- hosts and project paths. Pure; never calls git.
-local remote = require("gg.context.remote")
-local web = require("gg.context.web")
+local remote = require("gg.gitlab.context.remote")
+local web = require("gg.gitlab.context.web")
 
 local M = {}
 

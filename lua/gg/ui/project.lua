@@ -5,7 +5,7 @@
 --- `git` (asynchronously); the API layer never does. Besides the remote it
 --- reads the current branch and pushes a branch, both for the creation
 --- popups (`gg.ui.create`).
-local gg = require("gg")
+local gg = require("gg.gitlab")
 
 local M = {}
 
@@ -40,7 +40,7 @@ local function from_url(url, hosts)
   end
   local _, herr = gg.config.host(remote.host)
   if herr then
-    return nil, invalid(("host %s is not configured: add it to require(\"gg\").setup({ hosts = { ... } })"):format(remote.host))
+    return nil, invalid(("host %s is not configured: add it to require(\"gg\").setup({ gitlab = { hosts = { ... } } })"):format(remote.host))
   end
   return { host = remote.host, project = remote.project }, nil
 end
@@ -76,7 +76,7 @@ function M.parse(arg, hosts)
   if #names == 1 then
     return { host = names[1]:lower(), project = arg }, nil
   elseif #names == 0 then
-    return nil, invalid('no GitLab host is configured: require("gg").setup({ hosts = { ... } })')
+    return nil, invalid('no GitLab host is configured: require("gg").setup({ gitlab = { hosts = { ... } } })')
   end
   return nil, invalid(("several hosts are configured (%s): use host/group/project"):format(table.concat(names, ", ")))
 end

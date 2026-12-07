@@ -1,4 +1,4 @@
-local context = require("gg.context")
+local context = require("gg.gitlab.context")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

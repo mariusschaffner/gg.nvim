@@ -9,7 +9,7 @@
 --- Before sending: the source branch must be on GitLab (else: offer to push
 --- it), and an open merge request for it is offered instead of a second one.
 local confirm = require("gg.ui.components.confirm")
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local mr = require("gg.ui.create.mr")
 local project = require("gg.ui.project")
 local refs = require("gg.ui.create.refs")

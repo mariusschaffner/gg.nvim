@@ -1,6 +1,6 @@
 -- Pagination: not applicable (one file per call).
 local H = require("tests.helpers")
-local files = require("gg.resources.files")
+local files = require("gg.gitlab.resources.files")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

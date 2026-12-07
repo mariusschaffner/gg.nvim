@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local graphql = require("gg.graphql.client")
+local graphql = require("gg.gitlab.graphql.client")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({
@@ -22,7 +22,7 @@ end
 
 T["every query file defines its PascalCase operation"] = function()
   local bad = {}
-  local files = H.files("lua/gg/graphql/queries", "%.graphql$")
+  local files = H.files("lua/gg/gitlab/graphql/queries", "%.graphql$")
   eq(#files > 0, true)
   for _, file in ipairs(files) do
     local name = vim.fs.basename(file):gsub("%.graphql$", "")

@@ -1,7 +1,7 @@
 --- Merge readiness of a merge request. Pure.
 ---
 --- Values are GitLab's, lowercased.
-local util = require("gg.models.util")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

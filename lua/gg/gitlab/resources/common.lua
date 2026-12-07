@@ -3,12 +3,12 @@
 ---
 --- Every public resource function validates its arguments and returns a
 --- Task; nothing throws.
-local config = require("gg.config")
+local config = require("gg.gitlab.config")
 local errors = require("gg.core.errors")
-local http = require("gg.transport.http")
-local pagination = require("gg.transport.pagination")
-local position_model = require("gg.models.position")
-local rest = require("gg.rest.client")
+local http = require("gg.gitlab.transport.http")
+local pagination = require("gg.gitlab.transport.pagination")
+local position_model = require("gg.gitlab.models.position")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}
@@ -322,7 +322,7 @@ function M.complete_position(args, position)
   local p = vim.deepcopy(position)
   if not (p.base_sha and p.start_sha and p.head_sha) then
     -- required here: mr_changes itself builds on this module
-    local mr_changes = require("gg.resources.mr_changes")
+    local mr_changes = require("gg.gitlab.resources.mr_changes")
     local version, err = mr_changes.latest_version({ host = args.host, project = args.project, iid = args.iid }):await()
     if not version then
       return nil, err

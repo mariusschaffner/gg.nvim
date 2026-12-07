@@ -1,9 +1,9 @@
 --- A backend that replays recorded fixtures. Used by gg's own tests, and
 --- usable by consumers' tests:
 ---
----   local fake = require("gg").testing.fake_backend.new({ root = "tests/fixtures" })
+---   local fake = require("gg.gitlab").testing.fake_backend.new({ root = "tests/fixtures" })
 ---   fake:load("rest/issues/list.json")
----   require("gg").setup({ transport = { backend = fake } })
+---   require("gg").setup({ gitlab = { transport = { backend = fake } } })
 ---
 --- Fixture format (one object, or an array of them for page sequences):
 ---   {

@@ -4,8 +4,8 @@ gg.nvim becomes one plugin that is both a **git client** and a **GitLab client**
 All work happens on the branch `v2.0` and is merged to `master` once, at the end
 (Phase 6).
 
-This file is the working checklist. Tick items as they land. Decisions marked
-**proposed** need an explicit OK before the phase that depends on them starts.
+This file is the working checklist. Tick items as they land. All decisions below
+were confirmed on 2026-12-07.
 
 ---
 
@@ -76,22 +76,22 @@ gg (init)        -> gg.gitlab.config, gg.git.config     (setup only)
 | # | Decision | Status |
 |---|----------|--------|
 | D1 | Namespace: GitLab layer moves to `gg.gitlab`, git layer is `gg.git`, shared `gg.core` and `gg.diff`. | agreed |
-| D2 | Config: one call, `require("gg").setup({ gitlab = { hosts = ... }, git = { ... } })`. `gg.ui` keeps its own `setup()`. | **proposed** |
-| D3 | Compatibility: clean break, no shim re-exporting `gg.gitlab` from `gg`. Old top-level config keys (`hosts`, ...) produce a clear validation error that names the new key. | **proposed** |
-| D4 | Error kinds: shared list stays; git adds `git` (non-zero exit, with stderr in `details`), `not_a_repo`, `conflict`, `not_found` reused for missing refs/paths. `CLAUDE.md` lists shared + per-layer kinds. | **proposed** |
-| D5 | Minimum git version: 2.30 (porcelain v2 status, `--format` features used by the parsers). Checked in `:checkhealth gg`, not at runtime on every call. | **proposed** |
-| D6 | git tests: pure parser tests against recorded output in `tests/fixtures/git/`, plus integration tests that create throwaway repos in a temp dir. Real `git` is required to run the suite (no network). | **proposed** |
-| D7 | User command: `:GG [subcommand]` (`:GG` = status of the current repo, `:GG gitlab [project]` = today's picker). `:Gitlab` stays as an alias for the picker. `:Git` is not used (fugitive). | **proposed** |
-| D8 | Version: tag `v2.0.0` on `master` after the merge. Do not create a tag named `v2.0`, so the name stays unambiguous with the branch. | **proposed** |
+| D2 | Config: one call, `require("gg").setup({ gitlab = { hosts = ... }, git = { ... } })`. `gg.ui` keeps its own `setup()`. | agreed |
+| D3 | Compatibility: clean break, no shim re-exporting `gg.gitlab` from `gg`. Old top-level config keys (`hosts`, ...) produce a clear validation error that names the new key. | agreed |
+| D4 | Error kinds: shared list stays; git adds `git` (non-zero exit, with stderr in `details`), `not_a_repo`, `conflict`, `not_found` reused for missing refs/paths. `CLAUDE.md` lists shared + per-layer kinds. | agreed |
+| D5 | Minimum git version: 2.30 (porcelain v2 status, `--format` features used by the parsers). Checked in `:checkhealth gg`, not at runtime on every call. | agreed |
+| D6 | git tests: pure parser tests against recorded output in `tests/fixtures/git/`, plus integration tests that create throwaway repos in a temp dir. Real `git` is required to run the suite (no network). | agreed |
+| D7 | User command: `:GG [subcommand]` (`:GG` = status of the current repo, `:GG gitlab [project]` = today's picker). `:Gitlab` stays as an alias for the picker. `:Git` is not used (fugitive). | agreed |
+| D8 | Version: tag `v2.0.0` on `master` after the merge. Do not create a tag named `v2.0`, so the name stays unambiguous with the branch. | agreed |
 
 ---
 
 ## Phase 0 — Preparation
 
-- [ ] Create branch `v2.0` from `master` and push it.
-- [ ] Commit this plan as `docs/v2/PLAN.md`.
-- [ ] Record the baseline: `make test` count and timing on `master`.
-- [ ] Get D2–D8 answered (at least D2, D3 before Phase 1; D4–D6 before Phase 3; D7 before Phase 4).
+- [x] Create branch `v2.0` from `master` and push it.
+- [x] Commit this plan as `docs/v2/PLAN.md`.
+- [x] Record the baseline: `make test` count and timing on `master`.
+- [x] Get D2–D8 answered (at least D2, D3 before Phase 1; D4–D6 before Phase 3; D7 before Phase 4).
 
 ---
 
@@ -100,46 +100,46 @@ gg (init)        -> gg.gitlab.config, gg.git.config     (setup only)
 Rename only. Callers see `require("gg.gitlab").issues` instead of `require("gg").issues`.
 
 **Moves** (one `git mv` commit, then one commit that fixes requires):
-- [ ] `lua/gg/{config.lua,context,transport,graphql,rest,models,resources}` -> `lua/gg/gitlab/...`
-- [ ] `lua/gg/init.lua` (current facade) -> `lua/gg/gitlab/init.lua`
-- [ ] `lua/gg/models/diff.lua` -> `lua/gg/diff.lua` (the parser and its types are
+- [x] `lua/gg/{config.lua,context,transport,graphql,rest,models,resources}` -> `lua/gg/gitlab/...`
+- [x] `lua/gg/init.lua` (current facade) -> `lua/gg/gitlab/init.lua`
+- [x] `lua/gg/models/diff.lua` -> `lua/gg/diff.lua` (the parser and its types are
       not GitLab-specific). `models/position.lua` stays in `gg.gitlab` (GitLab
       comment positions).
-- [ ] `lua/gg/core` stays where it is.
-- [ ] `graphql/queries/*.graphql`: update any path lookups that resolve query
+- [x] `lua/gg/core` stays where it is.
+- [x] `graphql/queries/*.graphql`: update any path lookups that resolve query
       files relative to the module.
 
 **Facades and config:**
-- [ ] New `lua/gg/init.lua`: `setup(opts)`, splitting `opts.gitlab` / `opts.git`
+- [x] New `lua/gg/init.lua`: `setup(opts)`, splitting `opts.gitlab` / `opts.git`
       to each layer's config; `version`. Nothing else (D3).
-- [ ] `gg.gitlab.config`: the current config, unchanged schema, now reached as
+- [x] `gg.gitlab.config`: the current config, unchanged schema, now reached as
       `opts.gitlab`. Validation error for old top-level keys (D3).
-- [ ] `gg.gitlab` facade exposes `diff = { parse = gg.diff.parse, line_position, ... }`
+- [x] `gg.gitlab` facade exposes `diff = { parse = gg.diff.parse, line_position, ... }`
       as today, so GitLab callers keep one entry point for positions.
-- [ ] `health.lua`: section "gitlab" (current checks); section "git" added in Phase 3.
+- [x] `health.lua`: section "gitlab" (current checks); section "git" added in Phase 3.
 
 **Consumers:**
-- [ ] `gg.ui.*`: `require("gg")` -> `require("gg.gitlab")` (about 28 files); `ui/project.lua`
+- [x] `gg.ui.*`: `require("gg")` -> `require("gg.gitlab")` (about 28 files); `ui/project.lua`
       error messages that mention `require("gg").setup({ hosts = ... })` updated
       to the new shape.
-- [ ] `plugin/gg.lua` unchanged in behavior.
+- [x] `plugin/gg.lua` unchanged in behavior.
 
 **Tests and docs:**
-- [ ] Move `tests/unit/{context,graphql,models,resources,rest,transport}` ->
+- [x] Move `tests/unit/{context,graphql,models,resources,rest,transport}` ->
       `tests/unit/gitlab/...`; `test_diff.lua` -> `tests/unit/test_diff.lua`.
       Fixtures stay at `tests/fixtures/{rest,graphql,transport}` (paths are
       data, not modules; moving them buys nothing).
-- [ ] `tests/helpers.lua`, `tests/support/*`: update requires.
-- [ ] `test_architecture.lua`: new layer table (`gg.core`=0, `gg.diff`=pure,
+- [x] `tests/helpers.lua`, `tests/support/*`: update requires.
+- [x] `test_architecture.lua`: new layer table (`gg.core`=0, `gg.diff`=pure,
       `gg.gitlab.*` layers as today under the prefix, `gg.git.*` reserved,
       `gg.ui` above facades; the two client layers may not require each other).
-- [ ] `test_public_api.lua`, `test_docs.lua`: walk `require("gg.gitlab")`
+- [x] `test_public_api.lua`, `test_docs.lua`: walk `require("gg.gitlab")`
       instead of `require("gg")`; add a check that `require("gg")` exposes only
       `setup` and `version`.
-- [ ] `doc/gg.txt`: restructure into `gg` (setup), `gg-gitlab` (API), `gg-ui`;
+- [x] `doc/gg.txt`: restructure into `gg` (setup), `gg-gitlab` (API), `gg-ui`;
       `test_docs` keeps the help file complete.
-- [ ] `README.md`: new setup snippet, new requires.
-- [ ] `CLAUDE.md`: description, architecture tree, dependency rules, config shape.
+- [x] `README.md`: new setup snippet, new requires.
+- [x] `CLAUDE.md`: description, architecture tree, dependency rules, config shape.
 
 **Exit:** `make test` green; `:Gitlab` works exactly as before with the new config shape.
 
@@ -354,7 +354,8 @@ backend + a temp repo.
 
 ## Notes
 
-- The container used to write this plan had no `nvim`, so the Phase 0
-  baseline must be taken where Neovim is installed.
+- Baseline (Phase 0, Neovim 0.11.5): 840 cases, one failing on `master`
+  (`test_create_pipeline`: a deleted line's variable type moved to the next
+  line); fixed first.
 - Order inside a phase may change; the phase order should not: Phase 2 needs
   Phase 1's `gg.diff`, Phase 4 needs Phases 2 and 3, Phase 5 needs Phase 4.

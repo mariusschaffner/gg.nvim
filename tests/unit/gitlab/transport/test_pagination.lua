@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local http = require("gg.transport.http")
-local pagination = require("gg.transport.pagination")
+local http = require("gg.gitlab.transport.http")
+local pagination = require("gg.gitlab.transport.pagination")
 local task = require("gg.core.task")
 local eq = MiniTest.expect.equality
 

@@ -1,7 +1,7 @@
 local H = require("tests.helpers")
-local auth = require("gg.transport.auth")
-local config = require("gg.config")
-local http = require("gg.transport.http")
+local auth = require("gg.gitlab.transport.auth")
+local config = require("gg.gitlab.config")
+local http = require("gg.gitlab.transport.http")
 local eq = MiniTest.expect.equality
 
 local saved_env
@@ -95,7 +95,7 @@ end
 
 T["source()"] = function()
   vim.env.GITLAB_TOKEN = "env-token-value"
-  config.setup({ hosts = { a = { token = "x-token" }, b = { token = function() end }, c = {} }, log = { level = "off" } })
+  config.setup({ hosts = { a = { token = "x-token" }, b = { token = function() end }, c = {} } })
   eq(auth.source(config.host("a")), "config")
   eq(auth.source(config.host("b")), "function")
   eq(auth.source(config.host("c")), "env")

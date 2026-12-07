@@ -1,6 +1,6 @@
 -- The public API never throws: every resource function, called with bad
 -- arguments, returns a Task that resolves to a validation error. This walks
--- every module in lua/gg/resources, so later resources are covered too.
+-- every module in lua/gg/gitlab/resources, so later resources are covered too.
 local H = require("tests.helpers")
 local eq = MiniTest.expect.equality
 
@@ -17,7 +17,7 @@ local T = MiniTest.new_set({
 
 local function resource_names()
   local out = {}
-  for _, file in ipairs(H.files("lua/gg/resources", "%.lua$")) do
+  for _, file in ipairs(H.files("lua/gg/gitlab/resources", "%.lua$")) do
     local name = vim.fs.basename(file):gsub("%.lua$", "")
     if name ~= "common" then
       table.insert(out, name)
@@ -27,10 +27,10 @@ local function resource_names()
 end
 
 T["every resource is exported by the facade"] = function()
-  local gg = require("gg")
+  local gg = require("gg.gitlab")
   local missing = {}
   for _, name in ipairs(resource_names()) do
-    if gg[name] ~= require("gg.resources." .. name) then
+    if gg[name] ~= require("gg.gitlab.resources." .. name) then
       table.insert(missing, name)
     end
   end
@@ -48,7 +48,7 @@ local BAD_ARGS = {
 T["bad arguments give a validation Task, never a throw"] = function()
   local problems = {}
   for _, name in ipairs(resource_names()) do
-    local mod = require("gg.resources." .. name)
+    local mod = require("gg.gitlab.resources." .. name)
     local fns = vim.tbl_keys(mod)
     table.sort(fns)
     for _, fn_name in ipairs(fns) do

@@ -1,6 +1,6 @@
 -- Pagination: not applicable (work_items has no list call).
 local H = require("tests.helpers")
-local work_items = require("gg.resources.work_items")
+local work_items = require("gg.gitlab.resources.work_items")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

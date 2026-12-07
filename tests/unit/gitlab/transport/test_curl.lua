@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
 local server = require("tests.support.server")
-local curl = require("gg.transport.backends.curl")
+local curl = require("gg.gitlab.transport.backends.curl")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

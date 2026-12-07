@@ -10,11 +10,11 @@
 ---     GitLab, per file; the reusable source for a diff viewer's file list).
 ---   * versions: REST `/merge_requests/:iid/versions` (diff refs for
 ---     positioned comments).
-local common = require("gg.resources.common")
-local diff_model = require("gg.models.diff")
+local common = require("gg.gitlab.resources.common")
+local diff_model = require("gg.gitlab.models.diff")
 local errors = require("gg.core.errors")
-local graphql = require("gg.graphql.client")
-local rest = require("gg.rest.client")
+local graphql = require("gg.gitlab.graphql.client")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

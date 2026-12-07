@@ -1,5 +1,5 @@
 --- Work item dates (issue start and due dates). Pure.
-local util = require("gg.models.util")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

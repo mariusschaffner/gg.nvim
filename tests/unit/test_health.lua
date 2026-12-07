@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local config = require("gg.config")
+local config = require("gg.gitlab.config")
 local eq = MiniTest.expect.equality
 
 local messages
@@ -33,7 +33,10 @@ local T = MiniTest.new_set({
 })
 
 local function run(opts)
-  assert(config.setup(vim.tbl_extend("force", { log = { level = "off" } }, opts or {})))
+  opts = opts or {}
+  local log_opts = opts.log or { level = "off" }
+  opts.log = nil
+  assert(require("gg").setup({ gitlab = opts, log = log_opts }))
   require("gg.health").check()
   return messages
 end
@@ -58,7 +61,7 @@ T["requirements and configuration"] = function()
   end, vim.tbl_filter(function(m)
     return m.kind == "start"
   end, messages))
-  eq(starts, { "gg: requirements", "gg: configuration", "gg: hosts" })
+  eq(starts, { "gg: requirements", "gg: gitlab" })
 end
 
 T["missing curl is an error"] = function()

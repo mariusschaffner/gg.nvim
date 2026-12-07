@@ -1,7 +1,7 @@
 -- The issues of the UI mockup (docs/issue_table_design.png) as raw GraphQL
 -- nodes, plus helpers to turn them into models or a fake-backend response.
 -- Synthetic data: no real names, hosts or e-mails.
-local issue_model = require("gg.models.issue")
+local issue_model = require("gg.gitlab.models.issue")
 
 local D = {}
 

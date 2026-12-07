@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local config = require("gg.config")
-local rest = require("gg.rest.client")
+local config = require("gg.gitlab.config")
+local rest = require("gg.gitlab.rest.client")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({
@@ -39,7 +39,7 @@ T["query: keys sorted and encoded, arrays as key[]"] = function()
 end
 
 T["url: base URL with a relative root"] = function()
-  config.setup({ hosts = { ["h.example.com"] = { base_url = "https://h.example.com/gitlab/" } }, log = { level = "off" } })
+  require("gg").setup({ gitlab = { hosts = { ["h.example.com"] = { base_url = "https://h.example.com/gitlab/" } } }, log = { level = "off" } })
   eq(rest.url("h.example.com", "/projects/1", { a = 1 }), "https://h.example.com/gitlab/api/v4/projects/1?a=1")
   eq(select(2, rest.url("h.example.com", "user")).kind, "validation")
   eq(select(2, rest.url("not-configured.example.com", "/user")).kind, "validation")

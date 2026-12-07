@@ -1,5 +1,5 @@
-local job = require("gg.models.job")
-local pipeline = require("gg.models.pipeline")
+local job = require("gg.gitlab.models.job")
+local pipeline = require("gg.gitlab.models.pipeline")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

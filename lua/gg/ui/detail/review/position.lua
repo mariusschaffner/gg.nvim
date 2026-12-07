@@ -3,7 +3,7 @@
 --- An added line is addressed by its new line number, a removed one by its
 --- old one, an unchanged one by both (GitLab's rule). A comment on several
 --- lines is anchored on the last one.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 
 local M = {}
 

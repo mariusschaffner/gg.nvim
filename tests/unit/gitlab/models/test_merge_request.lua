@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local fake = require("gg.transport.backends.fake")
-local mr = require("gg.models.merge_request")
+local fake = require("gg.gitlab.transport.backends.fake")
+local mr = require("gg.gitlab.models.merge_request")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

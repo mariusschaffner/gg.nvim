@@ -1,10 +1,10 @@
 --- CI pipeline model, including the stage -> group -> job graph. Pure.
 ---
 --- Statuses are GitLab's, lowercased.
-local gid = require("gg.models.gid")
-local job = require("gg.models.job")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local gid = require("gg.gitlab.models.gid")
+local job = require("gg.gitlab.models.job")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

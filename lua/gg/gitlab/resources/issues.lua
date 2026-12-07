@@ -7,10 +7,10 @@
 ---     The GraphQL equivalent (`Query.issues`) is marked Experiment.
 ---   * create, update: REST (`POST /projects/:id/issues`,
 ---     `PUT /projects/:id/issues/:iid`).
-local common = require("gg.resources.common")
-local graphql = require("gg.graphql.client")
-local issue_model = require("gg.models.issue")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local graphql = require("gg.gitlab.graphql.client")
+local issue_model = require("gg.gitlab.models.issue")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

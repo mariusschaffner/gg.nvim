@@ -1,4 +1,4 @@
-local diff = require("gg.models.diff")
+local diff = require("gg.gitlab.models.diff")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

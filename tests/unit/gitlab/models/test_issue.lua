@@ -1,8 +1,8 @@
 local H = require("tests.helpers")
-local fake = require("gg.transport.backends.fake")
-local gid = require("gg.models.gid")
-local issue = require("gg.models.issue")
-local util = require("gg.models.util")
+local fake = require("gg.gitlab.transport.backends.fake")
+local gid = require("gg.gitlab.models.gid")
+local issue = require("gg.gitlab.models.issue")
+local util = require("gg.gitlab.models.util")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

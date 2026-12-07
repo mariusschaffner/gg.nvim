@@ -3,10 +3,10 @@
 --- Backends: repositories via GraphQL `project.containerRepositories`; tags
 --- via REST `/registry/repositories/:id/tags` with keyset pagination (a
 --- documented keyset endpoint, `order_by=name`); one tag via REST.
-local common = require("gg.resources.common")
-local graphql = require("gg.graphql.client")
-local registry_model = require("gg.models.registry")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local graphql = require("gg.gitlab.graphql.client")
+local registry_model = require("gg.gitlab.models.registry")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

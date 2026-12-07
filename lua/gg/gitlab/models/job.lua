@@ -1,9 +1,9 @@
 --- CI job model. Pure.
 ---
 --- Statuses are GitLab's, lowercased ("success", "failed", "manual", ...).
-local gid = require("gg.models.gid")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local gid = require("gg.gitlab.models.gid")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

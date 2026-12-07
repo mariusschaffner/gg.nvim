@@ -1,4 +1,4 @@
-local milestone = require("gg.models.milestone")
+local milestone = require("gg.gitlab.models.milestone")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

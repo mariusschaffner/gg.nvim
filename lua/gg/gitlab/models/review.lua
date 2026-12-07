@@ -1,7 +1,7 @@
 --- Reviews: reviewers with their state, and draft notes. Pure.
-local note = require("gg.models.note")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local note = require("gg.gitlab.models.note")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

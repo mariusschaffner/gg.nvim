@@ -1,6 +1,6 @@
 -- Pagination: not applicable (mr_checks has no list call).
 local H = require("tests.helpers")
-local checks = require("gg.resources.mr_checks")
+local checks = require("gg.gitlab.resources.mr_checks")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

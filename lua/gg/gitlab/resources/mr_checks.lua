@@ -5,9 +5,9 @@
 --- reports a schema error (an older version without those fields). Auth,
 --- network and other errors are returned as they are. Nothing is remembered
 --- between calls.
-local checks_model = require("gg.models.merge_checks")
-local common = require("gg.resources.common")
-local graphql = require("gg.graphql.client")
+local checks_model = require("gg.gitlab.models.merge_checks")
+local common = require("gg.gitlab.resources.common")
+local graphql = require("gg.gitlab.graphql.client")
 
 local M = {}
 

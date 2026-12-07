@@ -1,5 +1,5 @@
 --- An entry of a job's artifacts archive (REST `/jobs/:id/artifacts/tree`). Pure.
-local util = require("gg.models.util")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

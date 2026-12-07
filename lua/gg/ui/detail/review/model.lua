@@ -8,7 +8,7 @@
 ---   hunk   @@ -40,7 +40,9 @@ local function request(opts)
 ---   line   context / delete / add, with old and new line numbers
 ---   gap    ⋯ unchanged lines below
-local gg = require("gg")
+local gg = require("gg.gitlab")
 
 local M = {}
 

@@ -1,7 +1,7 @@
 -- The merge requests of the UI mockup (docs/mergerequest_table_design.png)
 -- as raw GraphQL nodes, their summaries (pipeline stages + diff stats), and
 -- fake-backend responses. Synthetic data: no real names, hosts or e-mails.
-local mr_model = require("gg.models.merge_request")
+local mr_model = require("gg.gitlab.models.merge_request")
 
 local D = {}
 

@@ -7,13 +7,13 @@
 ---   * issues / merge_requests: the GraphQL issue and MR lists filtered by the
 ---     milestone title (the Milestone type has no issue connection).
 ---   * create, update: REST `/projects/:id/milestones`.
-local common = require("gg.resources.common")
-local gid = require("gg.models.gid")
-local graphql = require("gg.graphql.client")
-local issues = require("gg.resources.issues")
-local merge_requests = require("gg.resources.merge_requests")
-local milestone_model = require("gg.models.milestone")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local gid = require("gg.gitlab.models.gid")
+local graphql = require("gg.gitlab.graphql.client")
+local issues = require("gg.gitlab.resources.issues")
+local merge_requests = require("gg.gitlab.resources.merge_requests")
+local milestone_model = require("gg.gitlab.models.milestone")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

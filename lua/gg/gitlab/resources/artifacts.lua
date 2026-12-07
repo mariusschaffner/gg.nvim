@@ -12,10 +12,10 @@
 --- redirect and drops the token for any other origin. There is no total
 --- timeout, only the stall timeout. A partial file is removed on failure or
 --- cancel, so `output` only ever holds a complete download.
-local common = require("gg.resources.common")
-local download = require("gg.models.download")
-local entry_model = require("gg.models.artifact_entry")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local download = require("gg.gitlab.models.download")
+local entry_model = require("gg.gitlab.models.artifact_entry")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

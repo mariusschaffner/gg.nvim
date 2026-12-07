@@ -64,7 +64,7 @@ T["run: failure rolls back and shows the error"] = function()
   local t = edit.run({
     what = "description",
     task = function()
-      return task.failed(require("gg").errors.new("forbidden", "403 Forbidden"))
+      return task.failed(require("gg.gitlab").errors.new("forbidden", "403 Forbidden"))
     end,
     apply = function()
       table.insert(log, "apply")

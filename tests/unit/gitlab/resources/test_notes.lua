@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local notes = require("gg.resources.notes")
+local notes = require("gg.gitlab.resources.notes")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

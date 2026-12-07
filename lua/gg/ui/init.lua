@@ -1,6 +1,7 @@
 --- gg.ui: the optional UI layer on top of the gg API.
 ---
---- It talks to GitLab only through `require("gg")` (the facade). See
+--- It talks to GitLab and git only through the facades (`require("gg.gitlab")`,
+--- `require("gg.git")`). See
 --- `:help gg-ui`.
 local config = require("gg.ui.config")
 local highlights = require("gg.ui.highlights")

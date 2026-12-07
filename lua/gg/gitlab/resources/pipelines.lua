@@ -13,11 +13,11 @@
 ---   * create: REST (`POST /projects/:id/pipeline`).
 ---   * config_variables: GraphQL `project.ciConfigVariables(ref:)`; REST has
 ---     no counterpart.
-local common = require("gg.resources.common")
-local gid = require("gg.models.gid")
-local graphql = require("gg.graphql.client")
-local pipeline_model = require("gg.models.pipeline")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local gid = require("gg.gitlab.models.gid")
+local graphql = require("gg.gitlab.graphql.client")
+local pipeline_model = require("gg.gitlab.models.pipeline")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

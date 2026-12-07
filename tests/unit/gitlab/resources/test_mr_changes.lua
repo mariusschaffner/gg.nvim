@@ -1,6 +1,6 @@
 local H = require("tests.helpers")
-local changes = require("gg.resources.mr_changes")
-local diff = require("gg.models.diff")
+local changes = require("gg.gitlab.resources.mr_changes")
+local diff = require("gg.gitlab.models.diff")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

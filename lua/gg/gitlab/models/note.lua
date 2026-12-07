@@ -6,9 +6,9 @@
 ---     never on replies.
 ---   * a diff note whose `position` is gone but has an `original_position`
 ---     is outdated; it keeps the original position.
-local gid = require("gg.models.gid")
-local user = require("gg.models.user")
-local util = require("gg.models.util")
+local gid = require("gg.gitlab.models.gid")
+local user = require("gg.gitlab.models.user")
+local util = require("gg.gitlab.models.util")
 
 local M = {}
 

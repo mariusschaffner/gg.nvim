@@ -8,7 +8,7 @@ local chooser = require("gg.ui.components.select")
 local edit = require("gg.ui.detail.edit")
 local editing = require("gg.ui.detail.editing")
 local edits = require("gg.ui.detail.edits")
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local ref_picker = require("gg.ui.create.ref_picker")
 local refs = require("gg.ui.create.refs")
 

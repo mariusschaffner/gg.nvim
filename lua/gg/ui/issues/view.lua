@@ -10,7 +10,7 @@
 ---
 --- The windows, prompt, cursor rules and shared keys are the picker shell
 --- (`gg.ui.components.picker`); `<Tab>` switches to the merge requests view.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local config = require("gg.ui.config")
 local date = require("gg.ui.lib.date")
 local detail = require("gg.ui.detail")

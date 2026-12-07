@@ -2,10 +2,10 @@
 ---
 --- Backend: GraphQL only (`namespace.workItem` and the `workItemUpdate`
 --- mutation); REST has no start-date field for issues.
-local common = require("gg.resources.common")
-local graphql = require("gg.graphql.client")
+local common = require("gg.gitlab.resources.common")
+local graphql = require("gg.gitlab.graphql.client")
 local task = require("gg.core.task")
-local work_item = require("gg.models.work_item")
+local work_item = require("gg.gitlab.models.work_item")
 
 local M = {}
 

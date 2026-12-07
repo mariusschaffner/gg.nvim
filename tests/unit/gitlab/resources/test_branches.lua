@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local branches = require("gg.resources.branches")
+local branches = require("gg.gitlab.resources.branches")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

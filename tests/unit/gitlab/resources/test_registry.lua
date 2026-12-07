@@ -1,5 +1,5 @@
 local H = require("tests.helpers")
-local registry = require("gg.resources.registry")
+local registry = require("gg.gitlab.resources.registry")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({

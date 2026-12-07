@@ -12,11 +12,11 @@
 --- not describe Range for this endpoint, so all outcomes are handled). A 206 is the
 --- new tail; a 200 means the server ignored the range and sent the whole log
 --- (`range_ignored = true`); a 416 means there are no new bytes.
-local common = require("gg.resources.common")
-local gid = require("gg.models.gid")
-local graphql = require("gg.graphql.client")
-local job_model = require("gg.models.job")
-local rest = require("gg.rest.client")
+local common = require("gg.gitlab.resources.common")
+local gid = require("gg.gitlab.models.gid")
+local graphql = require("gg.gitlab.graphql.client")
+local job_model = require("gg.gitlab.models.job")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

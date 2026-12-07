@@ -2,9 +2,9 @@
 ---
 --- Backend: GraphQL `project.labels` (it takes the same search and ancestor
 --- options as REST `GET /projects/:id/labels`).
-local common = require("gg.resources.common")
-local graphql = require("gg.graphql.client")
-local label_model = require("gg.models.label")
+local common = require("gg.gitlab.resources.common")
+local graphql = require("gg.gitlab.graphql.client")
+local label_model = require("gg.gitlab.models.label")
 local task = require("gg.core.task")
 
 local M = {}

@@ -2,12 +2,12 @@
 ---
 --- Backends: list via GraphQL `currentUser.todos`; mark_done via REST
 --- `POST /todos/:id/mark_as_done` (writes stay on REST).
-local common = require("gg.resources.common")
+local common = require("gg.gitlab.resources.common")
 local errors = require("gg.core.errors")
-local graphql = require("gg.graphql.client")
-local rest = require("gg.rest.client")
+local graphql = require("gg.gitlab.graphql.client")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
-local todo_model = require("gg.models.todo")
+local todo_model = require("gg.gitlab.models.todo")
 
 local M = {}
 

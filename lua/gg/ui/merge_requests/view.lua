@@ -17,7 +17,7 @@
 ---     request per 100 files, up to `FALLBACK_FILES`), through the same queue.
 ---   * The signed-in user (`gg.users.current`) is drawn bold.
 local cells = require("gg.ui.merge_requests.cells")
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.merge_requests.model")

@@ -2,10 +2,10 @@
 ---
 --- Project segments are always URL-encoded (`group/sub/repo` ->
 --- `group%2Fsub%2Frepo`); numeric IDs pass through.
-local config = require("gg.config")
+local config = require("gg.gitlab.config")
 local errors = require("gg.core.errors")
-local http = require("gg.transport.http")
-local pagination = require("gg.transport.pagination")
+local http = require("gg.gitlab.transport.http")
+local pagination = require("gg.gitlab.transport.pagination")
 local task = require("gg.core.task")
 
 local M = {}

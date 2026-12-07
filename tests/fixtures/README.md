@@ -1,6 +1,6 @@
 # Test fixtures
 
-The fake backend (`lua/gg/transport/backends/fake.lua`) replays these files.
+The fake backend (`lua/gg/gitlab/transport/backends/fake.lua`) replays these files.
 Tests never make real network calls.
 
 ## Layout

@@ -1,4 +1,4 @@
-local project = require("gg.models.project")
+local project = require("gg.gitlab.models.project")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

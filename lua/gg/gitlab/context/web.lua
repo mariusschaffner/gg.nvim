@@ -1,7 +1,7 @@
 --- Parse GitLab web URLs and short references (#12, !3, group/repo#12).
 ---
 --- Pure: no config access, no gg requires outside context.
-local remote = require("gg.context.remote")
+local remote = require("gg.gitlab.context.remote")
 
 local M = {}
 

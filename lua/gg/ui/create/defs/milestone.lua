@@ -1,5 +1,5 @@
 --- New milestone: a title, a start and a due date, a description.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local model = require("gg.ui.create.model")
 
 local function pick_date(p, field)

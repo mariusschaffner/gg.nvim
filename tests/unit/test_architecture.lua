@@ -9,24 +9,33 @@ local function sources()
   return H.files("lua/gg", "%.lua$")
 end
 
--- Layer of a gg module. Higher layers may require lower ones (and their own layer).
--- `pure` modules (context, models) may require nothing outside their own folder.
+-- Layer of a gg module. Within a client layer (gitlab, git) higher layers may
+-- require lower ones (and their own layer); the two clients never require each
+-- other. `pure` modules may require only their own group and `gg.diff`.
+local GITLAB = { config = 1, transport = 2, rest = 3, graphql = 3, resources = 4, health = 5 }
+local GIT = { config = 1, version = 2, runner = 2, resources = 4, health = 5 }
 local function classify(mod)
-  if mod == "gg" then return { layer = 6 } end
-  local top = mod:match("^gg%.([%w_]+)")
+  -- the umbrella: setup and :checkhealth over every layer
+  if mod == "gg" or mod == "gg.config" or mod == "gg.health" then return { layer = 9, top = true } end
+  if mod == "gg.diff" then return { pure = "shared" } end
+  local top, rest = mod:match("^gg%.([%w_]+)%.?(.*)$")
   if top == "core" then return { layer = 0 } end
-  if top == "config" then return { layer = 1 } end
-  if top == "transport" then return { layer = 2 } end
-  if top == "rest" or top == "graphql" then return { layer = 3 } end
-  if top == "resources" then return { layer = 4 } end
-  if top == "health" then return { layer = 5 } end
-  -- the UI sits above the facade and talks to the API only through `gg`
-  if top == "ui" then return { layer = 7, ui = true } end
-  if top == "context" or top == "models" then return { pure = top } end
+  if top == "gitlab" or top == "git" then
+    if rest == "" then return { layer = 6, client = top } end -- the facade
+    local sub = rest:match("^([%w_]+)")
+    if sub == "context" or sub == "models" or sub == "parse" then return { pure = top .. "." .. sub, client = top } end
+    local layer = (top == "gitlab" and GITLAB or GIT)[sub]
+    if layer then return { layer = layer, client = top } end
+    return { unknown = true }
+  end
+  -- the UI sits above the facades and talks to the layers only through them
+  if top == "ui" then return { layer = 10, ui = true } end
   return { unknown = true }
 end
 
--- Code without comment lines (doc comments may show usage like require("gg")).
+local UI_MAY_REQUIRE = { gg = true, ["gg.gitlab"] = true, ["gg.git"] = true, ["gg.diff"] = true }
+
+-- Code without comment lines (doc comments may show usage like require("gg.gitlab")).
 local function code_only(src)
   local out = {}
   for line in (src:gsub("\r", "") .. "\n"):gmatch("([^\n]*)\n") do
@@ -65,13 +74,19 @@ T["no module requires a module above it"] = function()
         local other = classify(dep)
         local ok
         if me.ui then
-          ok = dep == "gg" or other.ui == true
+          ok = UI_MAY_REQUIRE[dep] or other.ui == true
+        elseif other.ui then
+          ok = false
+        elseif me.top then
+          ok = true
+        elseif me.client and other.client and me.client ~= other.client then
+          ok = false
         elseif me.pure then
-          ok = other.pure == me.pure
+          ok = other.pure == me.pure or other.pure == "shared"
         elseif other.pure then
           ok = true
         else
-          ok = other.layer ~= nil and other.layer <= me.layer
+          ok = other.layer ~= nil and other.layer <= me.layer and not other.top
         end
         if not ok then
           table.insert(bad, mod .. " -> " .. dep)
@@ -183,8 +198,8 @@ end
 T["every model declares a gg class"] = function()
   local bad = {}
   -- gid.lua and util.lua are mapper helpers, not models
-  local helpers = { ["lua/gg/models/gid.lua"] = true, ["lua/gg/models/util.lua"] = true }
-  for _, file in ipairs(H.files("lua/gg/models", "%.lua$")) do
+  local helpers = { ["lua/gg/gitlab/models/gid.lua"] = true, ["lua/gg/gitlab/models/util.lua"] = true }
+  for _, file in ipairs(H.files("lua/gg/gitlab/models", "%.lua$")) do
     if not helpers[file] and not H.read(file):find("%-%-%-@class gg%.") then
       table.insert(bad, file)
     end

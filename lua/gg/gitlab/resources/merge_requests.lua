@@ -9,11 +9,11 @@
 ---   * related_to_issue: REST `/issues/:iid/related_merge_requests`.
 ---   * create, update, merge: REST. Draft status is not a REST parameter, so
 ---     it is set with the GraphQL `mergeRequestSetDraft` mutation.
-local common = require("gg.resources.common")
+local common = require("gg.gitlab.resources.common")
 local errors = require("gg.core.errors")
-local graphql = require("gg.graphql.client")
-local mr_model = require("gg.models.merge_request")
-local rest = require("gg.rest.client")
+local graphql = require("gg.gitlab.graphql.client")
+local mr_model = require("gg.gitlab.models.merge_request")
+local rest = require("gg.gitlab.rest.client")
 local task = require("gg.core.task")
 
 local M = {}

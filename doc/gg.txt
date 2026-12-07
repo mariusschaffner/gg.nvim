@@ -1,38 +1,51 @@
-*gg.txt*  A standalone GitLab API layer for Neovim, with an optional UI
+*gg.txt*  A git and GitLab client for Neovim
 
 ==============================================================================
 CONTENTS                                                         *gg-contents*
 
   1. Introduction ............................................ |gg-intro|
   2. Setup ................................................... |gg-setup|
-  3. Hosts and context ....................................... |gg-context|
-  4. Tasks ................................................... |gg-tasks|
-  5. Errors .................................................. |gg-errors|
-  6. Pagination .............................................. |gg-pagination|
-  7. Resources ............................................... |gg-resources|
-  8. Testing with the fake backend ........................... |gg-testing|
-  9. Security ................................................ |gg-security|
- 10. UI: issues and merge requests ........................... |gg-ui|
+  3. Tasks ................................................... |gg-tasks|
+  4. Errors .................................................. |gg-errors|
+  5. Diffs ................................................... |gg-diff|
+  6. GitLab: hosts and context ............................... |gg-context|
+  7. GitLab: pagination ...................................... |gg-pagination|
+  8. GitLab: resources ....................................... |gg-resources|
+  9. GitLab: testing with the fake backend ................... |gg-testing|
+ 10. GitLab: security ........................................ |gg-security|
+ 11. Git ..................................................... |gg-git|
+ 12. UI ...................................................... |gg-ui|
 
 ==============================================================================
 1. INTRODUCTION                                                     *gg-intro*
 
-gg talks to the GitLab REST and GraphQL APIs and returns plain Lua tables
-("models") with GitLab's field names. The API layer has no UI and no user
-commands (only |:checkhealth| `gg`). It never runs `git`: pass remote URLs in
-and use |gg.context.parse()|. The optional UI layer, |gg-ui|, is built on top
-of it and adds |:Gitlab|.
+gg is a git and GitLab client. It has three layers, each with its own
+module:
 
-Requirements: Neovim 0.10 or newer, and `curl` on the `PATH`. There are no
-other dependencies.
+  `require("gg.gitlab")`  the GitLab REST and GraphQL APIs |gg-gitlab|
+  `require("gg.git")`     the local git repository |gg-git|
+  `require("gg.ui")`      the optional UI on top of both |gg-ui|
+
+`require("gg")` configures all of them (|gg.setup()|) and holds what they
+share: tasks (|gg-tasks|), errors (|gg-errors|) and diffs (|gg-diff|).
+
+The two client layers never use each other: the GitLab layer never runs
+`git` (pass remote URLs in and use |gg.gitlab.context.parse()|), and the git
+layer never talks to GitLab. The UI combines them and adds |:GG| and
+|:Gitlab|.
+
+Requirements: Neovim 0.10 or newer, `curl` for GitLab and `git` 2.30 or
+newer for the git layer, on the `PATH`. There are no other dependencies.
 
 Every call is asynchronous and returns a |gg-task|. Nothing throws: failures
 come back as a |gg-error|.
 >lua
-    local gg = require("gg")
-    gg.setup({ hosts = { ["gitlab.example.com"] = { token = os.getenv("GL_TOKEN") } } })
+    require("gg").setup({
+      gitlab = { hosts = { ["gitlab.example.com"] = { token = os.getenv("GL_TOKEN") } } },
+    })
 
-    gg.issues.get({ host = "gitlab.example.com", project = "group/repo", iid = 12 })
+    local gitlab = require("gg.gitlab")
+    gitlab.issues.get({ host = "gitlab.example.com", project = "group/repo", iid = 12 })
       :on_done(function(issue, err)
         if err then return vim.notify(tostring(err), vim.log.levels.ERROR) end
         print(issue.title, issue.state)
@@ -42,35 +55,46 @@ come back as a |gg-error|.
 2. SETUP                                                            *gg-setup*
 
 gg.setup({opts})                                                  *gg.setup()*
-    Applies the configuration. Returns `true`, or `false, err` with a
-    `validation` error that names the bad key. On failure the previous
+    `require("gg").setup()` configures every layer at once. Returns `true`,
+    or `false, err` with a `validation` error that names the bad key. Every
+    part is checked before any is applied, so on failure the whole previous
     configuration stays.
 
-    `hosts` is the one setting you must provide. There is no default
-    instance, and requests only go to listed hosts; a call to any other host
-    is a `validation` error. The other keys are optional, and the values
-    below are their defaults:
+    `gitlab.hosts` is the one setting you must provide to use GitLab. There
+    is no default instance, and requests only go to listed hosts; a call to
+    any other host is a `validation` error. The other keys are optional,
+    and the values below are their defaults:
 >lua
     require("gg").setup({
-      hosts = { -- required
-        ["gitlab.example.com"] = {
-          token = "...",          -- or a function returning the token
-          -- optional per host:
-          base_url = "https://gitlab.example.com", -- default; may include a relative root
-          aliases = { "ssh.gitlab.example.com" }, -- other names (SSH host)
-          timeout = { total = 120 }, -- overrides
-          retry = { max_attempts = 5 },
+      gitlab = {
+        hosts = { -- required for GitLab
+          ["gitlab.example.com"] = {
+            token = "...",          -- or a function returning the token
+            -- optional per host:
+            base_url = "https://gitlab.example.com", -- may include a relative root
+            aliases = { "ssh.gitlab.example.com" }, -- other names (SSH host)
+            timeout = { total = 120 }, -- overrides
+            retry = { max_attempts = 5 },
+          },
         },
+        timeout = { connect = 10, total = 60, stall = 30 }, -- seconds
+        retry = { max_attempts = 3, base_delay_ms = 500, max_delay_ms = 30000,
+                  max_retry_after_s = 60 },
+        curl = { cmd = "curl" },
+        transport = { backend = "curl" }, -- or a backend table (|gg-testing|)
       },
-      -- optional, with these defaults:
-      timeout = { connect = 10, total = 60, stall = 30 }, -- seconds
-      retry = { max_attempts = 3, base_delay_ms = 500, max_delay_ms = 30000,
-                max_retry_after_s = 60 },
-      curl = { cmd = "curl" },
-      transport = { backend = "curl" }, -- or a backend table (|gg-testing|)
-      log = { level = "warn", sink = nil, file = nil },
+      git = {
+        cmd = "git",
+        timeout = 30,        -- seconds for a local command (0 = no limit)
+        remote_timeout = 0,  -- seconds for fetch, pull and push (0 = no limit)
+      },
+      log = { level = "warn", sink = nil, file = nil }, -- shared by every layer
     })
 <
+    The top-level `hosts`, `timeout`, `retry`, `curl` and `transport` of gg
+    1.x are now under `gitlab`; passing them at the top is a `validation`
+    error that says so.
+
     Host names are bare names ("gitlab.example.com"), without scheme, path
     or port. `base_url` defaults to `https://<host>`.
 
@@ -79,106 +103,77 @@ gg.setup({opts})                                                  *gg.setup()*
     2. the `GITLAB_TOKEN` environment variable
     3. none: the request is sent without a token (public data only)
 
-    `timeout.total` limits a whole request (0 = no limit). Downloads and job
-    logs have no total limit; they fail after `timeout.stall` seconds without
-    progress. `log.level` is one of "trace", "debug", "info", "warn", "error"
-    or "off". By default the log is written to `stdpath("log")/gg.log`.
-    `log.sink` replaces that with `fun(level, message, fields)`.
+    `gitlab.timeout.total` limits a whole request (0 = no limit). Downloads
+    and job logs have no total limit; they fail after `gitlab.timeout.stall`
+    seconds without progress. `log.level` is one of "trace", "debug",
+    "info", "warn", "error" or "off". By default the log is written to
+    `stdpath("log")/gg.log`. `log.sink` replaces that with
+    `fun(level, message, fields)`.
 
-gg.config.get()                                              *gg.config.get()*
-    A copy of the effective configuration.
+gg.version                                                     *gg.version*
+    The version of gg, a string such as "2.0.0".
 
-gg.config.host({name})                                      *gg.config.host()*
+gg.gitlab.config.get()                                *gg.gitlab.config.get()*
+    A copy of the effective `gitlab` configuration.
+
+gg.gitlab.config.host({name})                        *gg.gitlab.config.host()*
     The effective settings for one host (aliases resolve to their host):
     `{ name, base_url, token, listed, timeout, retry }`. For a bad or
-    unconfigured name it
-    returns `nil, err`.
+    unconfigured name it returns `nil, err`.
 
-gg.config.hosts()                                          *gg.config.hosts()*
+gg.gitlab.config.hosts()                            *gg.gitlab.config.hosts()*
     The listed hosts as `{ [name] = { base_url, aliases } }`, the shape
-    |gg.context.parse()| accepts as `opts.hosts`.
+    |gg.gitlab.context.parse()| accepts as `opts.hosts`.
 
 ==============================================================================
-3. HOSTS AND CONTEXT                                              *gg-context*
-
-Every resource call takes an explicit `host`; there is no "current host".
-`project` is a full path ("group/sub/repo") or a numeric ID. Paths are
-always URL-encoded for you. With GraphQL, a numeric ID costs one extra
-request to look up the path.
-
-The context functions are pure: they never call git, and they return
-`nil, err` (a plain `validation` error table) instead of a Task.
-
-gg.context.parse({url}, {opts})                            *gg.context.parse()*
-    Parses a git remote URL into `{ host, port, scheme, project, base_url }`.
-    It accepts scp-style (`git@host:group/repo.git`), `ssh://` (the port is
-    the SSH port and is not part of `base_url`), `https://`, `http://` and
-    `git://` URLs, with any depth of subgroups. Credentials in the URL are
-    dropped. Pass `{ hosts = gg.config.hosts() }` to resolve aliases and
-    relative URL roots.
->lua
-    local ctx = require("gg").context
-    local r = ctx.parse(remote_url, { hosts = require("gg").config.hosts() })
-    -- r.host = "gitlab.example.com", r.project = "group/sub/repo"
-<
-gg.context.parse_web_url({url}, {opts})            *gg.context.parse_web_url()*
-    Parses a GitLab web URL into `{ host, base_url, project, kind, iid | id }`,
-    where `kind` is "issue", "merge_request", "pipeline", "job", "milestone",
-    "work_item" or "project".
-
-gg.context.parse_ref({ref}, {default_project})         *gg.context.parse_ref()*
-    Parses "#12", "!3", "group/repo#12" or "group/repo!3" into
-    `{ kind, project, iid }`.
-
-==============================================================================
-4. TASKS                                                    *gg-tasks* *gg-task*
+3. TASKS                                                  *gg-tasks* *gg-task*
 
 Every request returns a Task. Use it with a callback, await it in a
 coroutine, or cancel it.
 
-Task:on_done({cb})                                           *gg.Task:on_done()*
+Task:on_done({cb})                                         *gg.Task:on_done()*
     Calls `cb(result, err)` once the task settles, always through
     |vim.schedule()| (never synchronously). A cancelled task never calls it.
 
-Task:await()                                                   *gg.Task:await()*
+Task:await()                                                 *gg.Task:await()*
     Inside a coroutine: suspends until the task settles and returns
     `result, err`. Outside a coroutine it returns a `validation` error
     instead of blocking.
 
-Task:cancel()                                                 *gg.Task:cancel()*
+Task:cancel()                                               *gg.Task:cancel()*
     Cancels the task and kills its request. It is idempotent.
 
-Task:is_done(), Task:is_cancelled()                          *gg.Task:is_done()*
+Task:is_done(), Task:is_cancelled()                        *gg.Task:is_done()*
 
-gg.task.run({fn}, {...})                                        *gg.task.run()*
+gg.task.run({fn}, {...})                                       *gg.task.run()*
     Runs `fn(...)` in a coroutine where tasks can be awaited. Its return
     value `(result, err)` settles the returned task, and a Lua error inside
     `fn` becomes an "unknown" error. Cancelling the run cancels the task
     it is awaiting.
 >lua
-    local gg = require("gg")
+    local gg, gitlab = require("gg"), require("gg.gitlab")
     local t = gg.task.run(function()
-      local mr, err = gg.merge_requests.get({ host = h, project = p, iid = 3 }):await()
+      local mr, err = gitlab.merge_requests.get({ host = h, project = p, iid = 3 }):await()
       if err then return nil, err end
-      local checks = gg.mr_checks.get({ host = h, project = p, iid = 3 }):await()
+      local checks = gitlab.mr_checks.get({ host = h, project = p, iid = 3 }):await()
       return { mr = mr, checks = checks }
     end)
 <
-gg.task.all({tasks})                                            *gg.task.all()*
+gg.task.all({tasks})                                           *gg.task.all()*
     Resolves with all results, in order. The first error rejects it and
     cancels the rest.
 
-gg.task.new({producer})                                         *gg.task.new()*
+gg.task.new({producer})                                        *gg.task.new()*
     Builds a task from `producer(resolve, reject, on_cancel)`.
 
-gg.task.resolved({value}), gg.task.failed({err})           *gg.task.resolved()*
-                                                              *gg.task.failed()*
+gg.task.resolved({value}), gg.task.failed({err})          *gg.task.resolved()*
+                                                            *gg.task.failed()*
     Tasks that have already settled.
 
-gg.task.is_task({v})                                        *gg.task.is_task()*
+gg.task.is_task({v})                                       *gg.task.is_task()*
 
 ==============================================================================
-5. ERRORS                                                 *gg-errors* *gg-error*
+4. ERRORS                                               *gg-errors* *gg-error*
 
 Errors are tables `{ kind, status, message, details }`, and `tostring(err)`
 gives a readable line. Messages and details are redacted (|gg-security|).
@@ -200,21 +195,84 @@ gives a readable line. Messages and details are redacted (|gg-security|).
 `details` usually holds `method`, `url` (without the query string),
 `request_id` and part of the response `body`.
 
-gg.errors.is({v})                                               *gg.errors.is()*
-gg.errors.is_cancelled({err})                         *gg.errors.is_cancelled()*
+gg.errors.is({v})                                             *gg.errors.is()*
+gg.errors.is_cancelled({err})                       *gg.errors.is_cancelled()*
     True for the error a coroutine receives when a task it awaits is
     cancelled by someone else.
-gg.errors.new({kind}, {message}, {opts})                       *gg.errors.new()*
-gg.errors.wrap({v})                                           *gg.errors.wrap()*
-gg.errors.redact({err}, {secrets})                          *gg.errors.redact()*
-gg.errors.cancelled()                                    *gg.errors.cancelled()*
+gg.errors.new({kind}, {message}, {opts})                     *gg.errors.new()*
+gg.errors.wrap({v})                                         *gg.errors.wrap()*
+gg.errors.redact({err}, {secrets})                        *gg.errors.redact()*
+gg.errors.cancelled()                                  *gg.errors.cancelled()*
 
 Retries: a 429 waits for `Retry-After` (capped by `retry.max_retry_after_s`).
 GET requests also retry 502, 503, 504 and network errors with exponential
 backoff and jitter. There are at most `retry.max_attempts` attempts.
 
 ==============================================================================
-6. PAGINATION                                                  *gg-pagination*
+5. DIFFS                                                             *gg-diff*
+
+Unified diffs are parsed the same way for both layers: a merge request's
+diff files (|gg.gitlab.mr_changes.diffs()|) and `git diff` output
+(|gg-git|). These functions are pure.
+
+gg.diff.parse({diff})                                         *gg.diff.parse()*
+    Parses the unified diff text of one file into hunks
+    `{ old_start, old_count, new_start, new_count, section, header, lines }`.
+    Each line is `{ kind, old_line, new_line, text, no_newline? }` with
+    `kind` "context", "add" or "delete". Anything before the first `@@` is
+    skipped.
+
+gg.diff.split({text})                                         *gg.diff.split()*
+    Splits a multi-file diff (`git diff` with the default `a/` and `b/`
+    prefixes) into sections `{ old_path, new_path, status, old_mode?,
+    new_mode?, similarity?, binary, diff, additions, deletions }`. `status`
+    is "A", "M", "D", "R", "C" or "T"; `diff` holds the hunks for
+    |gg.diff.parse()|.
+
+gg.diff.count_lines({diff})                             *gg.diff.count_lines()*
+    The number of added and removed lines of a diff body: `add, del`.
+
+gg.diff.unquote({path})                                     *gg.diff.unquote()*
+    Undoes git's C-style quoting of a path (`"a\tb"`); other text comes back
+    as it is.
+
+==============================================================================
+6. GITLAB: HOSTS AND CONTEXT                          *gg-gitlab* *gg-context*
+
+`require("gg.gitlab")` is the GitLab API layer. It has no UI and no user
+commands, and it never runs `git`. Every resource call takes an explicit `host`; there is no "current host".
+`project` is a full path ("group/sub/repo") or a numeric ID. Paths are
+always URL-encoded for you. With GraphQL, a numeric ID costs one extra
+request to look up the path.
+
+The context functions are pure: they never call git, and they return
+`nil, err` (a plain `validation` error table) instead of a Task.
+
+gg.gitlab.context.parse({url}, {opts})             *gg.gitlab.context.parse()*
+    Parses a git remote URL into `{ host, port, scheme, project, base_url }`.
+    It accepts scp-style (`git@host:group/repo.git`), `ssh://` (the port is
+    the SSH port and is not part of `base_url`), `https://`, `http://` and
+    `git://` URLs, with any depth of subgroups. Credentials in the URL are
+    dropped. Pass `{ hosts = gg.gitlab.config.hosts() }` to resolve aliases and
+    relative URL roots.
+>lua
+    local gitlab = require("gg.gitlab")
+    local r = gitlab.context.parse(remote_url, { hosts = gitlab.config.hosts() })
+    -- r.host = "gitlab.example.com", r.project = "group/sub/repo"
+<
+gg.gitlab.context.parse_web_url({url}, {opts})
+                                           *gg.gitlab.context.parse_web_url()*
+    Parses a GitLab web URL into `{ host, base_url, project, kind, iid | id }`,
+    where `kind` is "issue", "merge_request", "pipeline", "job", "milestone",
+    "work_item" or "project".
+
+gg.gitlab.context.parse_ref({ref}, {default_project})
+                                               *gg.gitlab.context.parse_ref()*
+    Parses "#12", "!3", "group/repo#12" or "group/repo!3" into
+    `{ kind, project, iid }`.
+
+==============================================================================
+7. GITLAB: PAGINATION                                          *gg-pagination*
 
 Every list has two forms:
 
@@ -233,18 +291,18 @@ by GitLab. When something was cut off, the model has
 `truncated = { labels = true }` or similar.
 
 ==============================================================================
-7. RESOURCES                                                    *gg-resources*
+8. GITLAB: RESOURCES                                            *gg-resources*
 
 All functions take `args` with `host` and return a |gg-task|. Unknown
 arguments are rejected as `validation` errors. Models use GitLab's field
 names and values (statuses are lowercased). The LuaLS annotations in
-`lua/gg/models/` list every field.
+`lua/gg/gitlab/models/` list every field.
 
 ------------------------------------------------------------------------------
 ISSUES                                                             *gg-issues*
 
-gg.issues.list({args}, {opts})                               *gg.issues.list()*
-gg.issues.list_all({args}, {opts})                       *gg.issues.list_all()*
+gg.gitlab.issues.list({args}, {opts})                *gg.gitlab.issues.list()*
+gg.gitlab.issues.list_all({args}, {opts})        *gg.gitlab.issues.list_all()*
     Issues of `project` or `group` (GraphQL), or of every project the token
     can see when neither is given (REST, with `scope` = "created_by_me" (the
     default), "assigned_to_me" or "all"). The other filters are `state`
@@ -256,19 +314,19 @@ gg.issues.list_all({args}, {opts})                       *gg.issues.list_all()*
     is 50. Items are `gg.Issue`. Their `weight` is always nil: weights are a
     paid-tier field, and GitLab Free has no such field in its schema.
 
-gg.issues.get({args})                                         *gg.issues.get()*
+gg.gitlab.issues.get({args})                          *gg.gitlab.issues.get()*
     `{ host, project, iid }`. Resolves with a `gg.Issue` that includes
     `description` and `subscribed`.
 
-gg.issues.by_iids({args})                                 *gg.issues.by_iids()*
+gg.gitlab.issues.by_iids({args})                  *gg.gitlab.issues.by_iids()*
     `{ host, project, iids }`. Resolves with `gg.Issue[]`; missing IIDs are
     left out.
 
-gg.issues.create({args})                                   *gg.issues.create()*
+gg.gitlab.issues.create({args})                    *gg.gitlab.issues.create()*
     `{ host, project, title, description?, labels?, assignee_ids?,
     milestone_id?, confidential?, due_date?, issue_type?, weight? }`.
 
-gg.issues.update({args})                                   *gg.issues.update()*
+gg.gitlab.issues.update({args})                    *gg.gitlab.issues.update()*
     `{ host, project, iid, ... }`. The fields are `title`, `description`,
     `state_event` ("close" or "reopen"), `labels` ({} removes them all),
     `add_labels`, `remove_labels`, `assignee_ids` ({} unassigns everyone),
@@ -278,19 +336,22 @@ gg.issues.update({args})                                   *gg.issues.update()*
 ------------------------------------------------------------------------------
 WORK ITEMS                                                     *gg-work_items*
 
-gg.work_items.dates({args})                             *gg.work_items.dates()*
+gg.gitlab.work_items.dates({args})              *gg.gitlab.work_items.dates()*
     `{ host, project, iid }`. Resolves with
     `{ work_item_id, iid, start_date, due_date }`.
 
-gg.work_items.update_dates({args})               *gg.work_items.update_dates()*
+gg.gitlab.work_items.update_dates({args})
+                                         *gg.gitlab.work_items.update_dates()*
     `{ host, project, iid, start_date?, due_date?, work_item_id? }`. A date
     set to `false` is cleared, and a date that is not given is left alone.
 
 ------------------------------------------------------------------------------
 MERGE REQUESTS                                             *gg-merge_requests*
 
-gg.merge_requests.list({args}, {opts})               *gg.merge_requests.list()*
-gg.merge_requests.list_all({args}, {opts})       *gg.merge_requests.list_all()*
+gg.gitlab.merge_requests.list({args}, {opts})
+                                             *gg.gitlab.merge_requests.list()*
+gg.gitlab.merge_requests.list_all({args}, {opts})
+                                         *gg.gitlab.merge_requests.list_all()*
     Merge requests of `project` or `group`. Without either, `scope` picks
     them: "created_by_me" (the default), "assigned_to_me", "reviews_for_me",
     or "all" (every MR the token can see). The filters are `state`
@@ -300,13 +361,14 @@ gg.merge_requests.list_all({args}, {opts})       *gg.merge_requests.list_all()*
     `target_branch`, `draft`, `order_by`, `sort` and `include_subgroups`.
     Items are `gg.MergeRequest`. Its `state` and `draft` are independent.
 
-gg.merge_requests.get({args})                         *gg.merge_requests.get()*
+gg.gitlab.merge_requests.get({args})          *gg.gitlab.merge_requests.get()*
     `{ host, project, iid }`. Includes `description`, `diff_refs` and
     `subscribed`.
 
-gg.merge_requests.by_iids({args})                 *gg.merge_requests.by_iids()*
+gg.gitlab.merge_requests.by_iids({args})  *gg.gitlab.merge_requests.by_iids()*
 
-gg.merge_requests.summaries({args})             *gg.merge_requests.summaries()*
+gg.gitlab.merge_requests.summaries({args})
+                                        *gg.gitlab.merge_requests.summaries()*
     `{ host, project, iids }`, at most `SUMMARIES_MAX` (20) IIDs. One GraphQL
     request. Resolves with `gg.MergeRequestSummary[]`: `iid`, `updated_at`,
     `sha`, `head_pipeline` (`gg.Pipeline` with `id`, `iid`, `status`,
@@ -316,26 +378,26 @@ gg.merge_requests.summaries({args})             *gg.merge_requests.summaries()*
     `failed = { head_pipeline = true }` (or `diff_stats`); other errors fail
     the call. Missing IIDs are absent.
 
-gg.merge_requests.related_to_issue({args}, {opts})
-                                         *gg.merge_requests.related_to_issue()*
-gg.merge_requests.related_to_issue_all({args}, {opts})
-                                     *gg.merge_requests.related_to_issue_all()*
+gg.gitlab.merge_requests.related_to_issue({args}, {opts})
+                                 *gg.gitlab.merge_requests.related_to_issue()*
+gg.gitlab.merge_requests.related_to_issue_all({args}, {opts})
+                             *gg.gitlab.merge_requests.related_to_issue_all()*
     MRs related to an issue: `{ host, project, iid }`, where `iid` is the
     issue's. The default `per_page` is 20.
 
-gg.merge_requests.create({args})                   *gg.merge_requests.create()*
+gg.gitlab.merge_requests.create({args})    *gg.gitlab.merge_requests.create()*
     `{ host, project, source_branch, target_branch, title, description?,
     labels?, assignee_ids?, reviewer_ids?, milestone_id?,
     remove_source_branch?, squash?, target_project_id?,
     allow_collaboration?, draft? }`.
 
-gg.merge_requests.update({args})                   *gg.merge_requests.update()*
+gg.gitlab.merge_requests.update({args})    *gg.gitlab.merge_requests.update()*
     `{ host, project, iid, ... }`. Takes the same kinds of fields as
-    |gg.issues.update()|, plus `target_branch`, `reviewer_ids` ({} removes
+    |gg.gitlab.issues.update()|, plus `target_branch`, `reviewer_ids` ({} removes
     them), `remove_source_branch`, `squash`, `allow_collaboration` and
     `draft` (true or false).
 
-gg.merge_requests.merge({args})                     *gg.merge_requests.merge()*
+gg.gitlab.merge_requests.merge({args})      *gg.gitlab.merge_requests.merge()*
     `{ host, project, iid, sha?, squash?, should_remove_source_branch?,
     merge_commit_message?, squash_commit_message?, auto_merge? }`. If the
     MR cannot be merged (405), the SHA moved (409) or the merge failed
@@ -344,42 +406,44 @@ gg.merge_requests.merge({args})                     *gg.merge_requests.merge()*
 ------------------------------------------------------------------------------
 MERGE REQUEST CHANGES                                          *gg-mr_changes*
 
-gg.mr_changes.commits({args}, {opts})                 *gg.mr_changes.commits()*
-gg.mr_changes.commits_all({args}, {opts})         *gg.mr_changes.commits_all()*
+gg.gitlab.mr_changes.commits({args}, {opts})  *gg.gitlab.mr_changes.commits()*
+gg.gitlab.mr_changes.commits_all({args}, {opts})
+                                          *gg.gitlab.mr_changes.commits_all()*
     `{ host, project, iid }`. Items are `gg.Commit`.
 
-gg.mr_changes.diffs({args}, {opts})                     *gg.mr_changes.diffs()*
-gg.mr_changes.diffs_all({args}, {opts})             *gg.mr_changes.diffs_all()*
+gg.gitlab.mr_changes.diffs({args}, {opts})      *gg.gitlab.mr_changes.diffs()*
+gg.gitlab.mr_changes.diffs_all({args}, {opts})
+                                            *gg.gitlab.mr_changes.diffs_all()*
     `{ host, project, iid, unidiff? }`. Items are `gg.DiffFile`.
 
-gg.mr_changes.diffstat({args}, {opts})               *gg.mr_changes.diffstat()*
+gg.gitlab.mr_changes.diffstat({args}, {opts})
+                                             *gg.gitlab.mr_changes.diffstat()*
     Per-file `{ path, old_path, status, additions, deletions }`. It reads
     the diff pages, so `opts.limit` is required. The counts are nil for
     files GitLab marks too large.
 
-gg.mr_changes.stats({args})                             *gg.mr_changes.stats()*
+gg.gitlab.mr_changes.stats({args})              *gg.gitlab.mr_changes.stats()*
     `{ host, project, iid }`. Exact line counts computed by GitLab, without
     downloading diffs: `{ summary, files }`, where `summary` is
     `{ additions, deletions, changes, file_count }` and `files` is
     `{ path, additions, deletions }[]`. One GraphQL request.
 
-gg.mr_changes.versions({args}, {opts})               *gg.mr_changes.versions()*
-gg.mr_changes.versions_all({args}, {opts})       *gg.mr_changes.versions_all()*
-gg.mr_changes.latest_version({args})           *gg.mr_changes.latest_version()*
+gg.gitlab.mr_changes.versions({args}, {opts})
+                                             *gg.gitlab.mr_changes.versions()*
+gg.gitlab.mr_changes.versions_all({args}, {opts})
+                                         *gg.gitlab.mr_changes.versions_all()*
+gg.gitlab.mr_changes.latest_version({args})
+                                       *gg.gitlab.mr_changes.latest_version()*
     Diff versions, newest first. Each has `diff_refs`, which you need to
     position diff comments.
 
-gg.diff.parse({diff})                                         *gg.diff.parse()*
-    Parses the unified diff text of one `gg.DiffFile` into hunks
-    `{ old_start, old_count, new_start, new_count, section, header, lines }`.
-    Each line is `{ kind, old_line, new_line, text }` with `kind` "context",
-    "add" or "delete". Pure; no request.
-
-gg.diff.line_position({paths}, {line})                *gg.diff.line_position()*
-gg.diff.range_position({paths}, {first}, {last})     *gg.diff.range_position()*
-gg.diff.file_position({paths})                        *gg.diff.file_position()*
-    Build the `position` of a diff comment for |gg.notes.add()| and
-    |gg.reviews.create_draft()|. `paths` is `{ new_path, old_path? }`; a line
+gg.gitlab.diff.line_position({paths}, {line})
+                                              *gg.gitlab.diff.line_position()*
+gg.gitlab.diff.range_position({paths}, {first}, {last})
+                                             *gg.gitlab.diff.range_position()*
+gg.gitlab.diff.file_position({paths})         *gg.gitlab.diff.file_position()*
+    Build the `position` of a diff comment for |gg.gitlab.notes.add()| and
+    |gg.gitlab.reviews.create_draft()|. `paths` is `{ new_path, old_path? }`; a line
     is `{ old_line?, new_line? }` as in a parsed hunk (added lines have only
     `new_line`, removed lines only `old_line`). A range is anchored on its
     last line and carries GitLab's `line_range` with line codes.
@@ -387,7 +451,7 @@ gg.diff.file_position({paths})                        *gg.diff.file_position()*
 ------------------------------------------------------------------------------
 MERGE CHECKS                                                    *gg-mr_checks*
 
-gg.mr_checks.get({args})                                   *gg.mr_checks.get()*
+gg.gitlab.mr_checks.get({args})                    *gg.gitlab.mr_checks.get()*
     `{ host, project, iid }`. Resolves with `gg.MergeChecks`: `draft`,
     `mergeable`, `detailed_merge_status`, `discussions_resolved`,
     `has_conflicts`, `head_pipeline_status`, `approved`,
@@ -401,94 +465,99 @@ NOTES AND DISCUSSIONS                                               *gg-notes*
 `args.noteable` is "issue" or "merge_request", and `iid` is that issue's or
 merge request's.
 
-gg.notes.discussions({args}, {opts})                   *gg.notes.discussions()*
-gg.notes.discussions_all({args}, {opts})           *gg.notes.discussions_all()*
+gg.gitlab.notes.discussions({args}, {opts})    *gg.gitlab.notes.discussions()*
+gg.gitlab.notes.discussions_all({args}, {opts})
+                                           *gg.gitlab.notes.discussions_all()*
     Threads, as `gg.Discussion` `{ id, resolvable, resolved, resolved_by,
     resolved_at, notes }`. Resolution data sits on the thread and its root
     note, never on replies. A diff note on a line that no longer exists has
     `outdated = true` and keeps its original `position`.
 
-gg.notes.list({args}, {opts})                                 *gg.notes.list()*
-gg.notes.list_all({args}, {opts})                         *gg.notes.list_all()*
+gg.gitlab.notes.list({args}, {opts})                  *gg.gitlab.notes.list()*
+gg.gitlab.notes.list_all({args}, {opts})          *gg.gitlab.notes.list_all()*
     Notes as a flat list. `filter` is "all" (the default), "comments" or
     "activity" (system notes only).
 
-gg.notes.add({args})                                           *gg.notes.add()*
+gg.gitlab.notes.add({args})                            *gg.gitlab.notes.add()*
     `{ ..., body, position? }` starts a thread. A `position` (merge requests
     only) needs `new_path` and `new_line` or `old_line`; missing SHAs are
     filled in from the latest diff version.
 
-gg.notes.reply({args})                                       *gg.notes.reply()*
+gg.gitlab.notes.reply({args})                        *gg.gitlab.notes.reply()*
     `{ ..., discussion_id, body }`.
 
-gg.notes.edit({args})                                         *gg.notes.edit()*
-gg.notes.delete({args})                                     *gg.notes.delete()*
+gg.gitlab.notes.edit({args})                          *gg.gitlab.notes.edit()*
+gg.gitlab.notes.delete({args})                      *gg.gitlab.notes.delete()*
     `{ ..., note_id, discussion_id?, body }` and `{ ..., note_id,
     discussion_id? }`.
 
-gg.notes.set_resolved({args})                         *gg.notes.set_resolved()*
+gg.gitlab.notes.set_resolved({args})          *gg.gitlab.notes.set_resolved()*
     `{ ..., discussion_id, resolved }`.
 
 ------------------------------------------------------------------------------
 REVIEWS                                                           *gg-reviews*
 
-gg.reviews.reviewers({args})                           *gg.reviews.reviewers()*
+gg.gitlab.reviews.reviewers({args})            *gg.gitlab.reviews.reviewers()*
     `{ host, project, iid }`. Resolves with `{ reviewers, truncated }`.
     Each reviewer is `{ user, role, review_state, approved }`. Approvers who
     are not reviewers have `role = "participant"`.
 
-gg.reviews.drafts({args}, {opts})                         *gg.reviews.drafts()*
-gg.reviews.drafts_all({args}, {opts})                 *gg.reviews.drafts_all()*
-gg.reviews.create_draft({args})                     *gg.reviews.create_draft()*
-gg.reviews.edit_draft({args})                         *gg.reviews.edit_draft()*
-gg.reviews.delete_draft({args})                     *gg.reviews.delete_draft()*
+gg.gitlab.reviews.drafts({args}, {opts})          *gg.gitlab.reviews.drafts()*
+gg.gitlab.reviews.drafts_all({args}, {opts})  *gg.gitlab.reviews.drafts_all()*
+gg.gitlab.reviews.create_draft({args})      *gg.gitlab.reviews.create_draft()*
+gg.gitlab.reviews.edit_draft({args})          *gg.gitlab.reviews.edit_draft()*
+gg.gitlab.reviews.delete_draft({args})      *gg.gitlab.reviews.delete_draft()*
     Pending review comments (draft notes). `create_draft` takes `note`, and
     optionally `position`, `in_reply_to_discussion_id`, `resolve_discussion`
-    and `commit_id`. A `position` is the same as for |gg.notes.add()|: it is
+    and `commit_id`. A `position` is the same as for |gg.gitlab.notes.add()|: it is
     checked, and missing SHAs come from the latest diff version.
 
-gg.reviews.discard_drafts({args}, {opts})         *gg.reviews.discard_drafts()*
+gg.gitlab.reviews.discard_drafts({args}, {opts})
+                                          *gg.gitlab.reviews.discard_drafts()*
     Deletes up to `opts.limit` drafts, one at a time. It stops at the first
     error, and `err.details.deleted` says how many were deleted.
 
-gg.reviews.publish({args})                               *gg.reviews.publish()*
+gg.gitlab.reviews.publish({args})                *gg.gitlab.reviews.publish()*
     Publishes all drafts. `{ ..., note?, reviewer_state?, internal? }`,
     where `reviewer_state` is "reviewed" or "requested_changes".
 
-gg.reviews.approve({args})                               *gg.reviews.approve()*
+gg.gitlab.reviews.approve({args})                *gg.gitlab.reviews.approve()*
     `{ host, project, iid, sha? }`.
 
-gg.reviews.unapprove({args})                           *gg.reviews.unapprove()*
+gg.gitlab.reviews.unapprove({args})            *gg.gitlab.reviews.unapprove()*
     `{ host, project, iid }`. Withdraws your approval. Both resolve with
     `{ approvals_required, approvals_left }`.
 
 ------------------------------------------------------------------------------
 MILESTONES                                                     *gg-milestones*
 
-gg.milestones.list({args}, {opts})                       *gg.milestones.list()*
-gg.milestones.list_all({args}, {opts})               *gg.milestones.list_all()*
+gg.gitlab.milestones.list({args}, {opts})        *gg.gitlab.milestones.list()*
+gg.gitlab.milestones.list_all({args}, {opts})
+                                             *gg.gitlab.milestones.list_all()*
     `{ host, project, state?, search?, include_ancestors?, order_by?,
     sort? }`. `state` defaults to "active", and group milestones are
     included.
 
-gg.milestones.get({args})                                 *gg.milestones.get()*
+gg.gitlab.milestones.get({args})                  *gg.gitlab.milestones.get()*
     `{ host, id }`. Works for project and group milestones.
 
-gg.milestones.issues({args}, {opts})                   *gg.milestones.issues()*
-gg.milestones.issues_all({args}, {opts})           *gg.milestones.issues_all()*
-gg.milestones.merge_requests({args}, {opts})   *gg.milestones.merge_requests()*
-gg.milestones.merge_requests_all({args}, {opts})
-                                           *gg.milestones.merge_requests_all()*
+gg.gitlab.milestones.issues({args}, {opts})    *gg.gitlab.milestones.issues()*
+gg.gitlab.milestones.issues_all({args}, {opts})
+                                           *gg.gitlab.milestones.issues_all()*
+gg.gitlab.milestones.merge_requests({args}, {opts})
+                                       *gg.gitlab.milestones.merge_requests()*
+gg.gitlab.milestones.merge_requests_all({args}, {opts})
+                                   *gg.gitlab.milestones.merge_requests_all()*
     `{ host, project, title, state? }`: the project's issues or MRs in the
     milestone.
 
-gg.milestones.create({args})                           *gg.milestones.create()*
-gg.milestones.update({args})                           *gg.milestones.update()*
+gg.gitlab.milestones.create({args})            *gg.gitlab.milestones.create()*
+gg.gitlab.milestones.update({args})            *gg.gitlab.milestones.update()*
     Project milestones. `update` takes `title`, `description`, `start_date`,
     `due_date` and `state_event` ("close" or "activate"). `false` clears a
     date (sent as null; GitLab's docs do not describe clearing).
 
-Milestone issue counts                               *gg-milestone-issue-stats*
+Milestone issue counts                              *gg-milestone-issue-stats*
     Milestones read through GraphQL (`list`, `get`, and the `milestone` of
     every issue and merge request) carry `issue_stats = { total, closed }`:
     the issue counts of the whole milestone, across every project a group
@@ -496,68 +565,72 @@ Milestone issue counts                               *gg-milestone-issue-stats*
     and always nil from the REST calls (`create`, `update`).
 
 ------------------------------------------------------------------------------
-LABELS, USERS, BRANCHES, PROJECTS                     *gg-labels* *gg-users*
-                                                    *gg-branches* *gg-projects*
+LABELS, USERS, BRANCHES, PROJECTS                       *gg-labels* *gg-users*
+                                                   *gg-branches* *gg-projects*
 
-gg.labels.list({args}, {opts})                               *gg.labels.list()*
-gg.labels.list_all({args}, {opts})                       *gg.labels.list_all()*
+gg.gitlab.labels.list({args}, {opts})                *gg.gitlab.labels.list()*
+gg.gitlab.labels.list_all({args}, {opts})        *gg.gitlab.labels.list_all()*
     `{ host, project, search?, include_ancestor_groups? }`. Group labels are
     included by default.
 
-gg.users.current({args})                                   *gg.users.current()*
+gg.gitlab.users.current({args})                    *gg.gitlab.users.current()*
     `{ host }`. The token's user; without one it is an `auth` error.
 
-gg.users.project_members({args}, {opts})           *gg.users.project_members()*
-gg.users.project_members_all({args}, {opts})   *gg.users.project_members_all()*
+gg.gitlab.users.project_members({args}, {opts})
+                                           *gg.gitlab.users.project_members()*
+gg.gitlab.users.project_members_all({args}, {opts})
+                                       *gg.gitlab.users.project_members_all()*
     `{ host, project, search? }`: direct and inherited members, each a
     `gg.User` with `access_level`.
 
-gg.branches.list({args}, {opts})                           *gg.branches.list()*
-gg.branches.list_all({args}, {opts})                   *gg.branches.list_all()*
+gg.gitlab.branches.list({args}, {opts})            *gg.gitlab.branches.list()*
+gg.gitlab.branches.list_all({args}, {opts})    *gg.gitlab.branches.list_all()*
     `{ host, project, search?, regex? }`. `search` supports "^prefix" and
     "suffix$".
 
-gg.branches.related_to_issue({args}, {opts})   *gg.branches.related_to_issue()*
-gg.branches.related_to_issue_all({args}, {opts})
-                                           *gg.branches.related_to_issue_all()*
+gg.gitlab.branches.related_to_issue({args}, {opts})
+                                       *gg.gitlab.branches.related_to_issue()*
+gg.gitlab.branches.related_to_issue_all({args}, {opts})
+                                   *gg.gitlab.branches.related_to_issue_all()*
     Branches named `<iid>-...`.
 
-gg.branches.get({args})                                     *gg.branches.get()*
+gg.gitlab.branches.get({args})                      *gg.gitlab.branches.get()*
     `{ host, project, name }`. One branch by its exact name; a `not_found`
     error when GitLab has no such branch.
 
-gg.branches.create({args})                               *gg.branches.create()*
+gg.gitlab.branches.create({args})                *gg.gitlab.branches.create()*
     `{ host, project, branch, ref }`.
 
-gg.tags.list({args}, {opts})                                   *gg.tags.list()*
-gg.tags.list_all({args}, {opts})                           *gg.tags.list_all()*
+gg.gitlab.tags.list({args}, {opts})                    *gg.gitlab.tags.list()*
+gg.gitlab.tags.list_all({args}, {opts})            *gg.gitlab.tags.list_all()*
     `{ host, project, search?, order_by?, sort? }`. Repository tags with
     their commit, most recently updated first. `search` supports "^prefix"
     and "suffix$"; `order_by` is "name", "updated" or "version".
 
-gg.projects.search({args}, {opts})                       *gg.projects.search()*
-gg.projects.search_all({args}, {opts})               *gg.projects.search_all()*
+gg.gitlab.projects.search({args}, {opts})        *gg.gitlab.projects.search()*
+gg.gitlab.projects.search_all({args}, {opts})
+                                             *gg.gitlab.projects.search_all()*
     `{ host, query, membership? }`, most recently active first.
 
-gg.projects.get({args})                                     *gg.projects.get()*
+gg.gitlab.projects.get({args})                      *gg.gitlab.projects.get()*
     `{ host, project }`.
 
 ------------------------------------------------------------------------------
 TO-DO ITEMS                                                         *gg-todos*
 
-gg.todos.list({args}, {opts})                                 *gg.todos.list()*
-gg.todos.list_all({args}, {opts})                         *gg.todos.list_all()*
+gg.gitlab.todos.list({args}, {opts})                  *gg.gitlab.todos.list()*
+gg.gitlab.todos.list_all({args}, {opts})          *gg.gitlab.todos.list_all()*
     `{ host, state?, type?, action?, sort? }`. `state` defaults to
     "pending".
 
-gg.todos.mark_done({args})                               *gg.todos.mark_done()*
+gg.gitlab.todos.mark_done({args})                *gg.gitlab.todos.mark_done()*
     `{ host, id }`.
 
 ------------------------------------------------------------------------------
-PIPELINES AND JOBS                                      *gg-pipelines* *gg-jobs*
+PIPELINES AND JOBS                                    *gg-pipelines* *gg-jobs*
 
-gg.pipelines.list({args}, {opts})                         *gg.pipelines.list()*
-gg.pipelines.list_all({args}, {opts})                 *gg.pipelines.list_all()*
+gg.gitlab.pipelines.list({args}, {opts})          *gg.gitlab.pipelines.list()*
+gg.gitlab.pipelines.list_all({args}, {opts})  *gg.gitlab.pipelines.list_all()*
     `{ host, project, mr_iid?, status?, scope?, ref?, sha?, source?,
     username?, ids? }`. Newest first, with summary stages, the commit title
     and `warnings`. `ids` (1 to 20 pipeline IDs, project lists only) lists
@@ -565,31 +638,33 @@ gg.pipelines.list_all({args}, {opts})                 *gg.pipelines.list_all()*
     and `merge_request` (`{ iid }`); on a GitLab version without those
     fields they stay nil.
 
-gg.pipelines.get({args})                                   *gg.pipelines.get()*
-gg.pipelines.graph({args})                               *gg.pipelines.graph()*
+gg.gitlab.pipelines.get({args})                    *gg.gitlab.pipelines.get()*
+gg.gitlab.pipelines.graph({args})                *gg.gitlab.pipelines.graph()*
     `{ host, project, id }`. `graph` adds `stages[i].groups` and
     `stages[i].jobs` (in GitLab's order) and `merge_request`.
 
-gg.pipelines.retry({args})                               *gg.pipelines.retry()*
-gg.pipelines.cancel({args})                             *gg.pipelines.cancel()*
+gg.gitlab.pipelines.retry({args})                *gg.gitlab.pipelines.retry()*
+gg.gitlab.pipelines.cancel({args})              *gg.gitlab.pipelines.cancel()*
 
-gg.pipelines.create({args})                             *gg.pipelines.create()*
+gg.gitlab.pipelines.create({args})              *gg.gitlab.pipelines.create()*
     `{ host, project, ref, variables? }`. Runs a new pipeline on a branch or
     tag. `variables` is a list of `{ key, value, type? }` with `type`
     "env_var" (default) or "file".
 
-gg.pipelines.config_variables({args})         *gg.pipelines.config_variables()*
+gg.gitlab.pipelines.config_variables({args})
+                                      *gg.gitlab.pipelines.config_variables()*
     `{ host, project, ref }`. The variables the CI configuration of `ref`
     declares for manual runs: `{ ready, variables }`, each variable
     `{ key, value, description, options }`. GitLab computes them in the
     background, so the first call may resolve with `ready = false`.
 
-gg.jobs.list({args}, {opts})                                   *gg.jobs.list()*
-gg.jobs.list_all({args}, {opts})                           *gg.jobs.list_all()*
+gg.gitlab.jobs.list({args}, {opts})                    *gg.gitlab.jobs.list()*
+gg.gitlab.jobs.list_all({args}, {opts})            *gg.gitlab.jobs.list_all()*
     `{ host, project, pipeline_id, statuses?, include_retried? }`.
 
-gg.jobs.list_project({args}, {opts})                   *gg.jobs.list_project()*
-gg.jobs.list_project_all({args}, {opts})           *gg.jobs.list_project_all()*
+gg.gitlab.jobs.list_project({args}, {opts})    *gg.gitlab.jobs.list_project()*
+gg.gitlab.jobs.list_project_all({args}, {opts})
+                                           *gg.gitlab.jobs.list_project_all()*
     `{ host, project, statuses?, with_artifacts? }`. A project's jobs, newest
     first, each with `artifacts` (`{ file_type, filename, size, expire_at,
     expired }`; `expire_at = nil` means kept), `artifacts_truncated` and a
@@ -597,79 +672,88 @@ gg.jobs.list_project_all({args}, {opts})           *gg.jobs.list_project_all()*
     web_url }`). With `with_artifacts`, only jobs that have artifacts; a job
     log counts as one.
 
-gg.jobs.get({args})                                             *gg.jobs.get()*
+gg.gitlab.jobs.get({args})                              *gg.gitlab.jobs.get()*
 
-gg.jobs.trace({args})                                         *gg.jobs.trace()*
+gg.gitlab.jobs.trace({args})                          *gg.gitlab.jobs.trace()*
     `{ host, project, id, output | on_chunk, offset? }`. Streams the log to
     a file or a callback, and never holds the whole log in memory. With
     `offset`, only the new bytes are fetched. Resolves with
     `{ bytes, range_ignored? }`.
 
-gg.jobs.retry({args})                                         *gg.jobs.retry()*
-gg.jobs.cancel({args})                                       *gg.jobs.cancel()*
-gg.jobs.play({args})                                           *gg.jobs.play()*
+gg.gitlab.jobs.retry({args})                          *gg.gitlab.jobs.retry()*
+gg.gitlab.jobs.cancel({args})                        *gg.gitlab.jobs.cancel()*
+gg.gitlab.jobs.play({args})                            *gg.gitlab.jobs.play()*
     `play` takes optional `variables = { KEY = "value" }`.
 
 ------------------------------------------------------------------------------
-ARTIFACTS AND REGISTRY                                *gg-artifacts* *gg-registry*
+ARTIFACTS AND REGISTRY                            *gg-artifacts* *gg-registry*
 
 All downloads are streamed. A partial file is removed on failure or cancel,
 and a redirect to object storage never carries the token.
 
-gg.artifacts.download({args})                         *gg.artifacts.download()*
+gg.gitlab.artifacts.download({args})          *gg.gitlab.artifacts.download()*
     `{ host, project, job_id, output, file_type? }`: the job's archive, or
     with `file_type` (GitLab 19.4+) one report artifact such as "junit" or
     "dotenv", written as served (reports are often gzip-compressed).
 
-gg.artifacts.tree({args}, {opts})                         *gg.artifacts.tree()*
-gg.artifacts.tree_all({args}, {opts})                 *gg.artifacts.tree_all()*
+gg.gitlab.artifacts.tree({args}, {opts})          *gg.gitlab.artifacts.tree()*
+gg.gitlab.artifacts.tree_all({args}, {opts})  *gg.gitlab.artifacts.tree_all()*
     `{ host, project, job_id, path?, recursive? }`: the files and directories
     in a job's archive, read from GitLab's metadata without downloading it
     (GitLab 18.8+; older servers answer `not_found`). Each entry is
     `{ name, path, type, size?, mode? }`; directory paths end with "/".
 
-gg.artifacts.download_file({args})               *gg.artifacts.download_file()*
+gg.gitlab.artifacts.download_file({args})
+                                         *gg.gitlab.artifacts.download_file()*
     `{ host, project, job_id, artifact_path, output | on_chunk }`.
 
-gg.artifacts.download_ref({args})                 *gg.artifacts.download_ref()*
-gg.artifacts.download_ref_file({args})       *gg.artifacts.download_ref_file()*
+gg.gitlab.artifacts.download_ref({args})  *gg.gitlab.artifacts.download_ref()*
+gg.gitlab.artifacts.download_ref_file({args})
+                                     *gg.gitlab.artifacts.download_ref_file()*
     `{ host, project, ref, job, ... }`: from the latest successful pipeline
     on `ref`.
 
-gg.files.raw({args})                                           *gg.files.raw()*
+gg.gitlab.files.raw({args})                            *gg.gitlab.files.raw()*
     `{ host, project, path, ref, output | on_chunk, lfs? }`: the raw content
     of a repository file at a branch, tag or commit SHA.
 
-gg.registry.repositories({args}, {opts})           *gg.registry.repositories()*
-gg.registry.repositories_all({args}, {opts})   *gg.registry.repositories_all()*
+gg.gitlab.registry.repositories({args}, {opts})
+                                           *gg.gitlab.registry.repositories()*
+gg.gitlab.registry.repositories_all({args}, {opts})
+                                       *gg.gitlab.registry.repositories_all()*
     `{ host, project, name? }`: container repositories.
 
-gg.registry.tags({args}, {opts})                           *gg.registry.tags()*
-gg.registry.tags_all({args}, {opts})                   *gg.registry.tags_all()*
+gg.gitlab.registry.tags({args}, {opts})            *gg.gitlab.registry.tags()*
+gg.gitlab.registry.tags_all({args}, {opts})    *gg.gitlab.registry.tags_all()*
     `{ host, project, repository_id, sort? }`, ordered by name.
 
-gg.registry.tag({args})                                     *gg.registry.tag()*
+gg.gitlab.registry.tag({args})                      *gg.gitlab.registry.tag()*
     `{ host, project, repository_id, name }`. Includes the digest and size.
 
 ==============================================================================
-8. TESTING WITH THE FAKE BACKEND                                  *gg-testing*
+9. GITLAB: TESTING WITH THE FAKE BACKEND                          *gg-testing*
 
 The fake backend replays recorded responses, so your plugin's tests never
 touch the network.
 >lua
-    local gg = require("gg")
-    local fake = gg.testing.fake_backend.new({ root = "tests/fixtures" })
+    local gitlab = require("gg.gitlab")
+    local fake = gitlab.testing.fake_backend.new({ root = "tests/fixtures" })
     fake:load("graphql/issues/get.json")
-    gg.setup({ hosts = { ["gitlab.example.com"] = { token = "test" } },
-               transport = { backend = fake } })
-    -- ... call gg, then inspect fake:requests() / fake:last()
+    require("gg").setup({ gitlab = {
+      hosts = { ["gitlab.example.com"] = { token = "test" } },
+      transport = { backend = fake },
+    } })
+    -- ... call gitlab, then inspect fake:requests() / fake:last()
 <
-gg.testing.fake_backend.new({opts})            *gg.testing.fake_backend.new()*
+gg.gitlab.testing.fake_backend.new({opts})
+                                        *gg.gitlab.testing.fake_backend.new()*
     `{ root?, chunk_size? }`. Methods: `:add(fixtures)`, `:load(...)`,
     `:requests()`, `:last()`, `:reset()`, `:unused()`.
 
-gg.testing.fake_backend.read({path}, {root})  *gg.testing.fake_backend.read()*
-gg.testing.fake_backend.parse_url({url})  *gg.testing.fake_backend.parse_url()*
+gg.gitlab.testing.fake_backend.read({path}, {root})
+                                       *gg.gitlab.testing.fake_backend.read()*
+gg.gitlab.testing.fake_backend.parse_url({url})
+                                  *gg.gitlab.testing.fake_backend.parse_url()*
 
 A fixture is a JSON object `{ meta, request, response }`, or an array of
 them. A REST request matches on `method`, `path` and `query` (exact), or
@@ -680,12 +764,12 @@ them. A REST request matches on `method`, `path` and `query` (exact), or
 unless it has `"repeat": true`.
 
 ==============================================================================
-9. SECURITY                                                      *gg-security*
+10. GITLAB: SECURITY                                             *gg-security*
 
 - The token is passed to curl through stdin, never on the command line.
 - Redirects are followed by gg, and the token is only sent to the host's
   own origin (same scheme, host and port).
-- Requests only go to hosts listed in `hosts`, so neither a configured token
+- Requests only go to hosts listed in `gitlab.hosts`, so neither a configured token
   nor `GITLAB_TOKEN` can reach a host taken from an arbitrary remote URL.
 - Tokens and other secrets are redacted from errors and logs: GitLab token
   prefixes, `PRIVATE-TOKEN` / `Authorization` values, `private_token=`
@@ -694,9 +778,10 @@ unless it has `"repeat": true`.
 - |:checkhealth| `gg` reports where a token comes from, never its value.
 
 ==============================================================================
-10. UI: ISSUES AND MERGE REQUESTS                                      *gg-ui*
+12. UI                                                                 *gg-ui*
 
-`gg.ui` is an optional UI built on the API above (it uses only `require("gg")`).
+`gg.ui` is an optional UI built on the layers above (it uses only their
+facades: `require("gg")`, `require("gg.gitlab")` and `require("gg.git")`).
 It needs the hosts from |gg-setup|; its own options are separate.
 
                                                                      *:Gitlab*
@@ -710,14 +795,14 @@ It needs the hosts from |gg-setup|; its own options are separate.
     creation popups (the current branch, and a push you confirm). With several
     configured hosts, name the host.
 
-gg.ui.open({opts})                                               *gg.ui.open()*
+gg.ui.open({opts})                                              *gg.ui.open()*
     Open the picker from Lua. `{ project?, host?, cwd?, view? }`: `project`
     as for |:Gitlab|; `host` + `project` open that target directly; `cwd` is
     where to look for the git remote; `view` is "issues" (default),
     "merge_requests", "pipelines" or "artifacts". Returns the view
     (`:close()` closes it).
 
-gg.ui.setup({opts})                                             *gg.ui.setup()*
+gg.ui.setup({opts})                                            *gg.ui.setup()*
     Returns `true`, or `false, err` (the previous options stay). Defaults:
 >lua
     require("gg.ui").setup({
@@ -835,7 +920,7 @@ Keys                                                              *gg-ui-keys*
     milestone, see |gg-ui-create|. Filter: `<CR>` back to the table,
     `<Esc><Esc>` clear and go back. Closing either window closes both.
 
-Merge requests                                                   *gg-ui-mrs*
+Merge requests                                                     *gg-ui-mrs*
     The second view of the picker (`<Tab>`), in the same windows; each view
     keeps its own tab, filter text, page and selection. One line per merge
     request: `!iid`, title (`[Draft]` first for drafts), source and target
@@ -851,11 +936,11 @@ Merge requests                                                   *gg-ui-mrs*
 
     The list loads first (three parallel streams, like the issues). The
     Pipeline and Diff cells of the visible page fill in afterwards with
-    |gg.merge_requests.summaries()| (10 merge requests per request, at most
+    |gg.gitlab.merge_requests.summaries()| (10 merge requests per request, at most
     4 requests at a time) and show `·` until then; the cursor never moves.
     When GitLab has no line counts for a merge request it reports 0 / 0
     with 0 files; those diff cells are counted from the stored diffs
-    instead (|gg.mr_changes.diffstat()|, one more request per such MR).
+    instead (|gg.gitlab.mr_changes.diffstat()|, one more request per such MR).
     Results are cached while the picker is open and reused as long as the
     merge request's `updated_at` is unchanged. `R` also refreshes cells
     whose pipeline was still active and cells that failed to load.
@@ -864,7 +949,7 @@ Merge requests                                                   *gg-ui-mrs*
     reviewer or the author (`@none`: unassigned), `~label`, `%milestone`
     (`%none`), `draft`, other text: the title or the source branch.
 
-Pipelines                                                  *gg-ui-pipelines*
+Pipelines                                                    *gg-ui-pipelines*
     The third view of the picker (`<Tab>` twice). One line per pipeline,
     newest first: the status (icon and word: `✓ passed`, `✗ failed`,
     `◐ running`, `○ pending`, `▸ waiting` for a manual job, `○ scheduled`,
@@ -896,7 +981,7 @@ Pipelines                                                  *gg-ui-pipelines*
     triggered it), `#4821` or `4821` (the id), `!87` (the merge request),
     other text: the ref, the commit title or the SHA.
 
-Artifacts                                                  *gg-ui-artifacts*
+Artifacts                                                    *gg-ui-artifacts*
     The fourth view of the picker (`<Tab>` three times): the CI job
     artifacts of the project as a tree, pipeline → job › artifact →
     folders → files. Columns: Name, Size (`6 B`, `12 KB`, `1.8 MB`) and
@@ -916,10 +1001,10 @@ Artifacts                                                  *gg-ui-artifacts*
     branch are expanded. Folds are kept while the picker is open, through
     `R` and filtering.
 
-    Loading: jobs with artifacts (|gg.jobs.list_project()|), newest first,
+    Loading: jobs with artifacts (|gg.gitlab.jobs.list_project()|), newest first,
     until 20 pipelines are known; `P` shows 20 more (the title says
     `[P] more` while there are). An archive is listed the first time it is
-    opened (`◐ loading…` under it): from |gg.artifacts.tree()| (GitLab
+    opened (`◐ loading…` under it): from |gg.gitlab.artifacts.tree()| (GitLab
     18.8+, nothing is downloaded), else by downloading the archive to
     `stdpath("cache")/gg/artifacts/` and reading its file list (asking
     first when it is bigger than `artifacts.confirm_size`). A failed listing
@@ -948,7 +1033,7 @@ Artifacts                                                  *gg-ui-artifacts*
     parents, opened (only inside archives already listed: filtering never
     downloads). Clearing the filter restores the folds.
 
-Detail views                                                  *gg-ui-detail*
+Detail views                                                    *gg-ui-detail*
     `i` on a row opens its detail view over the picker; detail views open
     each other (an issue's milestone, a merge request's pipeline, ...), and
     every jump can be undone with `q` (back, finally to the picker with its
@@ -1017,7 +1102,7 @@ Detail views                                                  *gg-ui-detail*
     differ are marked on both lines.
     Unchanged lines are collapsed into `⋯ N unchanged lines` rows: `za` (or
     `<CR>`) expands one, `zA` the whole file; the file's content is fetched
-    once (|gg.files.raw()|) and cached under `stdpath("cache")`. A diff
+    once (|gg.gitlab.files.raw()|) and cached under `stdpath("cache")`. A diff
     GitLab did not send (too large, collapsed) is loaded with `za` and
     computed from both sides. Code is coloured with treesitter when a
     parser for the file type is installed.
@@ -1061,7 +1146,7 @@ Detail views                                                  *gg-ui-detail*
     durations tick every second and a running job's log is tailed every
     `job_log_poll_ms` (only the new bytes).
 
-Editing                                                         *gg-ui-edit*
+Editing                                                           *gg-ui-edit*
     Every change shows "Updating …" and then "… updated" or the error
     (|vim.notify()|); an optimistic change (a task) is undone on an error.
     After a change, the screens below refresh when you go back (`q`), so the
@@ -1116,7 +1201,7 @@ Editing                                                         *gg-ui-edit*
     border show only what applies. After an action the pipeline is fetched
     at once and polled for 10 more seconds.
 
-Creating                                                      *gg-ui-create*
+Creating                                                        *gg-ui-create*
     One popup for every "new …" view, over 70 % of the editor (at least
     60 x 14 cells): a title float with the kind in its border, a row of
     field floats where the view has fields, and the body with line numbers.
@@ -1161,7 +1246,7 @@ Creating                                                      *gg-ui-create*
     `KEY = value` per line, with the type (`var` or `file`) at the right:
     `a` adds a line, `dd` removes one, `t` toggles the type. The editor
     starts empty; `gd` fills in the variables the CI configuration of the
-    ref declares (|gg.pipelines.config_variables()|) with their defaults,
+    ref declares (|gg.gitlab.pipelines.config_variables()|) with their defaults,
     below what is written (keys already there are kept). Keys must be names (letters, digits and
     `_`, not starting with a digit) and appear once; other lines get a
     diagnostic and block the run. `<C-s>` runs the pipeline and opens it.

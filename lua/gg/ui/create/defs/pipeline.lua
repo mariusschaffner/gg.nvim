@@ -4,7 +4,7 @@
 --- the project's default branch. The variables the CI configuration of the
 --- ref declares for manual runs are read in the background (GitLab may need
 --- a few asks) and filled in with their defaults only on `fill_variables`.
-local gg = require("gg")
+local gg = require("gg.gitlab")
 local project = require("gg.ui.project")
 local ref_picker = require("gg.ui.create.ref_picker")
 local refs = require("gg.ui.create.refs")

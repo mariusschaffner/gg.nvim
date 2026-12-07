@@ -96,18 +96,21 @@ H.TEST_TOKEN = "test-token-not-real-0001"
 --- Configure gg with the fake backend and load fixture files (relative to
 --- tests/fixtures). Retries are off unless `opts.retry` is given.
 ---@param files? string[]
----@param opts? { retry?: table, hosts?: table, log?: table }
+---@param opts? { retry?: table, hosts?: table, log?: table, git?: table }
 ---@return gg.FakeBackend
 function H.fake(files, opts)
   opts = opts or {}
-  local fake = require("gg.transport.backends.fake").new({ root = H.path("tests/fixtures") })
+  local fake = require("gg.gitlab.transport.backends.fake").new({ root = H.path("tests/fixtures") })
   for _, f in ipairs(files or {}) do
     fake:load(f)
   end
-  local ok, err = require("gg.config").setup({
-    hosts = opts.hosts or { [H.TEST_HOST] = { token = H.TEST_TOKEN } },
-    transport = { backend = fake },
-    retry = opts.retry or { max_attempts = 1 },
+  local ok, err = require("gg").setup({
+    gitlab = {
+      hosts = opts.hosts or { [H.TEST_HOST] = { token = H.TEST_TOKEN } },
+      transport = { backend = fake },
+      retry = opts.retry or { max_attempts = 1 },
+    },
+    git = opts.git,
     log = opts.log or { level = "off" },
   })
   assert(ok, err and tostring(err))
@@ -116,7 +119,7 @@ end
 
 --- Reset gg's configuration to the defaults with logging off.
 function H.reset()
-  require("gg.config").setup({ log = { level = "off" } })
+  require("gg").setup({ log = { level = "off" } })
 end
 
 return H

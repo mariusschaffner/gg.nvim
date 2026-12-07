@@ -1,4 +1,4 @@
-local user = require("gg.models.user")
+local user = require("gg.gitlab.models.user")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

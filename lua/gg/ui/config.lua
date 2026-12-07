@@ -1,8 +1,8 @@
 --- UI configuration: defaults, validation and the effective options.
 ---
---- Separate from `gg.setup()` (the API configuration). Like the API config,
+--- Separate from `require("gg").setup()` (the layers' configuration). Like those,
 --- this is the only module-level state of the UI ("configured defaults").
-local gg = require("gg")
+local gg = require("gg.gitlab")
 
 local M = {}
 

@@ -6,11 +6,11 @@
 ---     `approvedBy`).
 ---   * draft notes, bulk publish, approve: REST (`/draft_notes`,
 ---     `/draft_notes/bulk_publish`, `/approve`); GraphQL has no draft notes API.
-local common = require("gg.resources.common")
+local common = require("gg.gitlab.resources.common")
 local errors = require("gg.core.errors")
-local graphql = require("gg.graphql.client")
-local rest = require("gg.rest.client")
-local review_model = require("gg.models.review")
+local graphql = require("gg.gitlab.graphql.client")
+local rest = require("gg.gitlab.rest.client")
+local review_model = require("gg.gitlab.models.review")
 local task = require("gg.core.task")
 
 local M = {}

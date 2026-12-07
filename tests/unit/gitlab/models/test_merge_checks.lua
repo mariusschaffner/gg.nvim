@@ -1,4 +1,4 @@
-local checks = require("gg.models.merge_checks")
+local checks = require("gg.gitlab.models.merge_checks")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()

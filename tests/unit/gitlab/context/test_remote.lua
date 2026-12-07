@@ -1,4 +1,4 @@
-local context = require("gg.context")
+local context = require("gg.gitlab.context")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
@@ -93,12 +93,12 @@ T["credentials never appear in the result or the error"] = function()
 end
 
 T["works with gg.config.hosts()"] = function()
-  local config = require("gg.config")
-  config.setup({ hosts = { ["example.org"] = { base_url = "https://example.org/gitlab", aliases = { "ssh.example.org" } } }, log = { level = "off" } })
+  local config = require("gg.gitlab.config")
+  config.setup({ hosts = { ["example.org"] = { base_url = "https://example.org/gitlab", aliases = { "ssh.example.org" } } } })
   local r = context.parse("git@ssh.example.org:group/repo.git", { hosts = config.hosts() })
   eq(r.host, "example.org")
   eq(r.base_url, "https://example.org/gitlab")
-  config.setup({ log = { level = "off" } })
+  config.setup()
 end
 
 return T

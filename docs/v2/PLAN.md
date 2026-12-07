@@ -1,0 +1,360 @@
+# gg.nvim v2.0 plan
+
+gg.nvim becomes one plugin that is both a **git client** and a **GitLab client**.
+All work happens on the branch `v2.0` and is merged to `master` once, at the end
+(Phase 6).
+
+This file is the working checklist. Tick items as they land. Decisions marked
+**proposed** need an explicit OK before the phase that depends on them starts.
+
+---
+
+## Ground rules
+
+- Every phase ends with `make test` green. Commits within a phase may be small,
+  but none may leave the suite red.
+- Phases 1 and 2 are **refactors only**: no behavior change visible to a user.
+  Any behavior change found to be necessary is a separate, named commit.
+- Moves are done with `git mv` in their own commit (no content edits in the same
+  commit) so history and blame follow the files.
+- The fixed decisions in `CLAUDE.md` stay: Neovim >= 0.10, built-in APIs only,
+  curl via `vim.system`, no runtime dependencies, async Tasks, mini.test, LuaLS
+  annotations on every public function and model.
+- `CLAUDE.md` is updated in the same commit as the change that makes it
+  outdated, never later.
+
+---
+
+## Target architecture
+
+```
+lua/gg/
+  init.lua          umbrella: setup(), version; re-exports nothing else
+  health.lua        :checkhealth gg, one section per layer
+  core/             shared: task, errors, log, redact
+  diff.lua          unified diff parser + DiffFile/DiffHunk models (pure)
+  gitlab/           the GitLab API layer (today's gg.*)
+    init.lua        facade: the only stable surface of the GitLab layer
+    config.lua      hosts, tokens, limits, backend
+    context/ transport/ graphql/ rest/ models/ resources/
+  git/              the local git layer (new)
+    init.lua        facade: the only stable surface of the git layer
+    runner.lua      vim.system wrapper -> Task
+    parse/          pure parsers of git output
+    models/         pure domain objects
+    resources/      repo, status, diff, log, refs, ...
+  ui/
+    lib/ components/
+    diff/           generic diff viewer (new, from ui/detail/review)
+    issues/ merge_requests/ pipelines/ create/ detail/   (GitLab screens)
+    git/            local screens: status, log, branches, commit (new)
+plugin/gg.lua       user commands
+```
+
+### Dependency rules
+
+```
+gg.ui.*          -> gg, gg.gitlab, gg.git, gg.diff     (facades only) + gg.ui.*
+gg.gitlab.*      -> gg.core, gg.diff                    never gg.git
+gg.git.*         -> gg.core, gg.diff                    never gg.gitlab
+gg.core, gg.diff -> nothing
+gg (init)        -> gg.gitlab.config, gg.git.config     (setup only)
+```
+
+- `gg.gitlab` never runs `git`. `gg.git` never talks HTTP.
+- Anything that needs both (check out a merge request, find the MR of HEAD)
+  lives in `gg.ui` (or a later `gg.workflows` above both layers, if the UI
+  is not the right place; decide when the first such case appears).
+- `gg.ui.diff` requires only `gg.diff`, `gg.ui.lib`, `gg.ui.components` and
+  `gg.ui.highlights`. It knows nothing about GitLab or git.
+- `tests/unit/test_architecture.lua` enforces all of the above.
+
+---
+
+## Decisions
+
+| # | Decision | Status |
+|---|----------|--------|
+| D1 | Namespace: GitLab layer moves to `gg.gitlab`, git layer is `gg.git`, shared `gg.core` and `gg.diff`. | agreed |
+| D2 | Config: one call, `require("gg").setup({ gitlab = { hosts = ... }, git = { ... } })`. `gg.ui` keeps its own `setup()`. | **proposed** |
+| D3 | Compatibility: clean break, no shim re-exporting `gg.gitlab` from `gg`. Old top-level config keys (`hosts`, ...) produce a clear validation error that names the new key. | **proposed** |
+| D4 | Error kinds: shared list stays; git adds `git` (non-zero exit, with stderr in `details`), `not_a_repo`, `conflict`, `not_found` reused for missing refs/paths. `CLAUDE.md` lists shared + per-layer kinds. | **proposed** |
+| D5 | Minimum git version: 2.30 (porcelain v2 status, `--format` features used by the parsers). Checked in `:checkhealth gg`, not at runtime on every call. | **proposed** |
+| D6 | git tests: pure parser tests against recorded output in `tests/fixtures/git/`, plus integration tests that create throwaway repos in a temp dir. Real `git` is required to run the suite (no network). | **proposed** |
+| D7 | User command: `:GG [subcommand]` (`:GG` = status of the current repo, `:GG gitlab [project]` = today's picker). `:Gitlab` stays as an alias for the picker. `:Git` is not used (fugitive). | **proposed** |
+| D8 | Version: tag `v2.0.0` on `master` after the merge. Do not create a tag named `v2.0`, so the name stays unambiguous with the branch. | **proposed** |
+
+---
+
+## Phase 0 — Preparation
+
+- [ ] Create branch `v2.0` from `master` and push it.
+- [ ] Commit this plan as `docs/v2/PLAN.md`.
+- [ ] Record the baseline: `make test` count and timing on `master`.
+- [ ] Get D2–D8 answered (at least D2, D3 before Phase 1; D4–D6 before Phase 3; D7 before Phase 4).
+
+---
+
+## Phase 1 — Namespace split (`gg.gitlab`, `gg.core`, `gg.diff`)
+
+Rename only. Callers see `require("gg.gitlab").issues` instead of `require("gg").issues`.
+
+**Moves** (one `git mv` commit, then one commit that fixes requires):
+- [ ] `lua/gg/{config.lua,context,transport,graphql,rest,models,resources}` -> `lua/gg/gitlab/...`
+- [ ] `lua/gg/init.lua` (current facade) -> `lua/gg/gitlab/init.lua`
+- [ ] `lua/gg/models/diff.lua` -> `lua/gg/diff.lua` (the parser and its types are
+      not GitLab-specific). `models/position.lua` stays in `gg.gitlab` (GitLab
+      comment positions).
+- [ ] `lua/gg/core` stays where it is.
+- [ ] `graphql/queries/*.graphql`: update any path lookups that resolve query
+      files relative to the module.
+
+**Facades and config:**
+- [ ] New `lua/gg/init.lua`: `setup(opts)`, splitting `opts.gitlab` / `opts.git`
+      to each layer's config; `version`. Nothing else (D3).
+- [ ] `gg.gitlab.config`: the current config, unchanged schema, now reached as
+      `opts.gitlab`. Validation error for old top-level keys (D3).
+- [ ] `gg.gitlab` facade exposes `diff = { parse = gg.diff.parse, line_position, ... }`
+      as today, so GitLab callers keep one entry point for positions.
+- [ ] `health.lua`: section "gitlab" (current checks); section "git" added in Phase 3.
+
+**Consumers:**
+- [ ] `gg.ui.*`: `require("gg")` -> `require("gg.gitlab")` (about 28 files); `ui/project.lua`
+      error messages that mention `require("gg").setup({ hosts = ... })` updated
+      to the new shape.
+- [ ] `plugin/gg.lua` unchanged in behavior.
+
+**Tests and docs:**
+- [ ] Move `tests/unit/{context,graphql,models,resources,rest,transport}` ->
+      `tests/unit/gitlab/...`; `test_diff.lua` -> `tests/unit/test_diff.lua`.
+      Fixtures stay at `tests/fixtures/{rest,graphql,transport}` (paths are
+      data, not modules; moving them buys nothing).
+- [ ] `tests/helpers.lua`, `tests/support/*`: update requires.
+- [ ] `test_architecture.lua`: new layer table (`gg.core`=0, `gg.diff`=pure,
+      `gg.gitlab.*` layers as today under the prefix, `gg.git.*` reserved,
+      `gg.ui` above facades; the two client layers may not require each other).
+- [ ] `test_public_api.lua`, `test_docs.lua`: walk `require("gg.gitlab")`
+      instead of `require("gg")`; add a check that `require("gg")` exposes only
+      `setup` and `version`.
+- [ ] `doc/gg.txt`: restructure into `gg` (setup), `gg-gitlab` (API), `gg-ui`;
+      `test_docs` keeps the help file complete.
+- [ ] `README.md`: new setup snippet, new requires.
+- [ ] `CLAUDE.md`: description, architecture tree, dependency rules, config shape.
+
+**Exit:** `make test` green; `:Gitlab` works exactly as before with the new config shape.
+
+---
+
+## Phase 2 — Generic diff viewer (`gg.ui.diff`)
+
+Pull the source-independent part of the merge request review out of
+`ui/detail/review/` so that both GitLab and git can drive it. The review must
+behave identically afterwards.
+
+### Interface
+
+The viewer is fed by a **source** (an adapter) and decorated by optional
+**annotations**. Everything it needs comes through these; it never fetches
+anything itself.
+
+```lua
+---@class gg.ui.diff.Source
+---@field id string                      stable key, e.g. "gitlab:host/project!12@<head sha>" or "git:<root>:index"
+---@field title fun(): string            header text
+---@field files fun(): gg.Task<gg.ui.diff.File[]>         file list with status, paths, counts
+---@field hunks fun(file): gg.Task<gg.DiffHunk[]|nil, string|nil>  diff of one file (or why there is none)
+---@field content? fun(file, side: "old"|"new"): gg.Task<string[]> full file text, for expanding gaps
+---@field syntax? fun(file): string|nil  filetype for highlighting
+---@field viewed? boolean                whether "viewed" marks are kept (stored per `id`)
+
+---@class gg.ui.diff.Annotations
+---@field rows fun(file, line_meta): gg.ui.Doc|nil   extra rows drawn under a diff line (threads, blame, ...)
+---@field signs? fun(file, line_meta): string|nil    sign column text
+---@field refresh_event? string                       redraw when the owner says so
+
+---@class gg.ui.diff.Action
+---@field key string
+---@field desc string                    shown as "[<key>] <desc>"
+---@field run fun(view, ctx)             ctx: file, current line meta, selection range
+```
+
+`gg.ui.diff.open(stack, { source, annotations?, actions?, side_panes? })` pushes
+the viewer on the screen stack.
+
+### Moves and splits
+
+| From `ui/detail/review/` | To | Notes |
+|---|---|---|
+| `model.lua` | `ui/diff/model.lua` | drop `require("gg")`; uses `gg.diff` types only |
+| `intraline.lua` | `ui/diff/intraline.lua` | as is |
+| `files.lua` | `ui/diff/files.lua` | file tree |
+| `viewed.lua` | `ui/diff/viewed.lua` | key becomes `source.id`; migrate the existing JSON keys (MR + head sha) on first read |
+| `render.lua` | `ui/diff/render.lua` | thread boxes removed; calls `annotations.rows` instead of `activity.render` |
+| `view.lua` (generic half) | `ui/diff/view.lua` | load/show/step_file/pick_file/jump/fold/toggle_all/viewed/split/switch_side/syntax/panes/header chrome |
+| `view.lua` (GitLab half) | `ui/detail/review/view.lua` | source adapter, comment/reply/edit/delete/resolve/submit, threads pane, pending drafts |
+| `threads.lua`, `thread_list.lua`, `position.lua`, `submit.lua` | stay | GitLab-specific |
+| — | `ui/detail/review/source.lua` | new: `gg.ui.diff.Source` backed by `mr_changes.diffs_all` + `files.raw` |
+| — | `ui/detail/review/annotations.lua` | new: threads and drafts as `rows`, using `activity.render` |
+
+### Steps
+
+- [ ] Write the interface types in `ui/diff/init.lua` and the architecture rule for `ui/diff`.
+- [ ] Move the pure modules (`model`, `intraline`, `files`, `viewed`) with
+      their tests (`test_review.lua` split into `tests/unit/ui/diff/*` and
+      `tests/unit/ui/test_review.lua`).
+- [ ] Make `render` take annotations; keep a test that renders the same rows as
+      before for an MR with threads (golden output from the current code,
+      captured before the change).
+- [ ] Split `view.lua`: generic controller first with the GitLab view calling
+      into it, then move GitLab-only methods out. Keymaps: generic ones in the
+      viewer, GitLab ones registered as `actions`.
+- [ ] `viewed.lua` key migration + test.
+- [ ] Update `CLAUDE.md` "UI layer" section (review description, `ui/diff`
+      purity list: everything except `view.lua` is pure).
+
+**Exit:** `make test` green; manual check of the MR review: unified + split,
+fold/expand gaps, jump between changes/threads, comment, reply, edit, delete,
+resolve, viewed marks survive, submit with approve.
+
+---
+
+## Phase 3 — git layer (`gg.git`)
+
+Same conventions as `gg.gitlab`: Tasks, normalized errors, models, no blocking,
+LuaLS types, facade-only access from the UI.
+
+### Runner
+
+- [ ] `runner.lua`: `run(root, args, opts) -> Task<{ stdout, stderr, code }>`
+      via `vim.system`, cancellable (kills the process). Always passes
+      `--no-pager`, `-c core.quotepath=false`, `-c color.ui=never`; env
+      `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `GIT_OPTIONAL_LOCKS=0` for reads.
+- [ ] Streaming variant for large output (log, blame of big files) that feeds
+      lines to a callback instead of buffering.
+- [ ] Error mapping (D4): exit code + stderr -> `git` / `not_a_repo` /
+      `conflict` / `not_found`; stderr redacted (URLs with credentials).
+- [ ] Commands that need credentials (push, pull, fetch) never prompt; an auth
+      failure maps to `auth` with a hint to configure a credential helper.
+
+### Parsers (pure, `git/parse/`) and models
+
+- [ ] status: `status --porcelain=v2 -z --branch` -> branch, upstream,
+      ahead/behind, entries (staged/unstaged/untracked/conflicted, renames).
+- [ ] log: `log -z --format=<fields separated by %x1f>` -> commits (sha,
+      parents, author, dates, refs, subject, body).
+- [ ] refs: `for-each-ref --format=...` -> branches, remote branches, tags, upstreams.
+- [ ] diff: reuse `gg.diff.parse` (`--no-color --no-ext-diff -U3`); add a
+      multi-file splitter for `git diff` output.
+- [ ] blame: `blame --porcelain` -> line -> commit.
+- [ ] stash: `stash list -z --format=...`.
+- [ ] Recorded outputs in `tests/fixtures/git/<command>/<name>.txt`.
+
+### Resources (`gg.git.*`)
+
+- [ ] `repo`: `root(path)`, `git_dir`, `head`, `remotes`, `remote_url(name)`.
+- [ ] `status`
+- [ ] `diff`: worktree vs index, index vs HEAD, between two revs, one file.
+- [ ] `log`: single page (`skip` + `limit`) and iterator with a required limit,
+      same pagination rule as the GitLab layer.
+- [ ] `refs`: list, current branch, create, delete, rename, checkout/switch.
+- [ ] `stage`: add/remove paths; stage/unstage/discard **hunks and lines**
+      through `apply --cached` (and `apply -R`) with a patch built from
+      `gg.diff` hunks.
+- [ ] `commit`: create, amend, with message from a buffer (`-F -` via stdin).
+- [ ] `remote`: fetch, pull (ff-only by default), push (with `-u`), progress
+      reported through a callback.
+- [ ] `stash`: list, push, apply, pop, drop.
+- [ ] `blame`
+- [ ] `show`: file content at a rev (for diff gap expansion).
+
+### Wiring
+
+- [ ] `gg.git` facade + `gg.git.config` (D2: e.g. `git = { binary = "git", timeout = ... }`).
+- [ ] `ui/project.lua`: replace its own `vim.system` calls with `gg.git.repo` /
+      `gg.git.refs` / `gg.git.remote`; it stops being the exception in `CLAUDE.md`.
+- [ ] `:checkhealth gg`: git section (binary, version >= D5, inside a repo?).
+- [ ] Tests (D6): parser tests on fixtures; integration tests in temp repos
+      (init, commit, branch, stage hunk, conflict, stash), each test creating
+      and removing its own repo; architecture test: only `gg.git.runner`
+      calls `vim.system`, nothing outside `gg.git` runs `git`.
+- [ ] `doc/gg.txt` `gg-git` section; `CLAUDE.md` git layer conventions.
+
+**Exit:** `make test` green; `gg.ui.project` uses `gg.git`; no other module runs git.
+
+---
+
+## Phase 4 — Local git UI (`gg.ui.git`)
+
+Screens use the existing components (stack, layout, float, select, list,
+tabs, hints, highlight groups with `default = true`).
+
+- [ ] **Diff source for git** (`ui/git/source.lua`): `gg.ui.diff.Source` over
+      `gg.git.diff` + `gg.git.show`; ids `git:<root>:worktree`,
+      `git:<root>:index`, `git:<root>:<a>..<b>`.
+- [ ] **Status view** (`:GG`): head/upstream/ahead-behind header; sections
+      untracked, unstaged, staged, conflicted, stashes, recent commits;
+      `[s]` stage, `[u]` unstage, `[x]` discard (with confirm), `[<CR>]` open
+      the diff viewer on the file, `[=]` inline diff; refresh on `BufWritePost`
+      and `FocusGained` (debounced, timers suspended when covered).
+- [ ] **Hunk/line staging in the diff viewer**: actions on the git source
+      (`[s]`/`[u]` on a hunk or visual selection).
+- [ ] **Commit composer**: message buffer (reuses `components/composer`),
+      shows the staged diff; commit, amend, `[<C-c>]` abort.
+- [ ] **Log view**: paginated list (graph optional, later); `[<CR>]` commit
+      detail -> diff viewer on `<sha>^..<sha>`.
+- [ ] **Branches**: picker (`select`) to switch, create, delete, rename,
+      set upstream.
+- [ ] **Remote**: fetch / pull / push with progress in a notice; push sets
+      upstream when there is none.
+- [ ] **Stash**: list, apply, pop, drop, show (diff viewer).
+- [ ] **Blame**: blame view for the current buffer; `[<CR>]` opens the commit.
+- [ ] `plugin/gg.lua`: `:GG` with subcommands + completion (D7); `:Gitlab` alias.
+- [ ] Tests: pure parts (status model, sections, render) headless; views
+      smoke-tested with temp repos.
+- [ ] Design specs in `docs/` for status, log and commit screens before
+      building each (same format as the existing `*_design_spec.md`).
+
+**Exit:** `make test` green; daily workflow (stage, commit, push, branch,
+stash, log) possible without leaving gg.
+
+---
+
+## Phase 5 — git x GitLab workflows
+
+Each item lives in `gg.ui` and uses both facades.
+
+- [ ] Status view header: merge request and pipeline status of the current
+      branch (`[m]` open the MR detail, `[p]` the pipeline).
+- [ ] Push -> "create merge request?" (reuses the creation popup); the
+      creation popups' own branch/push handling switches to `gg.git`.
+- [ ] Check out a merge request locally from its detail view (fetch the
+      source branch, including from forks).
+- [ ] Review locally: open the MR review with unchanged lines from the
+      working tree when HEAD matches the MR head SHA.
+- [ ] Blame / log -> merge request of a commit (`[o]` open in gg, `[O]` in the browser).
+- [ ] Log view: pipeline status per commit (opt-in; batched GraphQL query).
+
+**Exit:** `make test` green; each workflow covered by a test with the fake
+backend + a temp repo.
+
+---
+
+## Phase 6 — Release
+
+- [ ] `README.md`: positioning (git + GitLab client), setup, screenshots.
+- [ ] `doc/gg.txt` complete (`test_docs` green).
+- [ ] `docs/v2/MIGRATION.md`: config shape (D2), `require("gg")` ->
+      `require("gg.gitlab")` (D3), new command (D7).
+- [ ] `CHANGELOG.md` entry for 2.0.0.
+- [ ] `CLAUDE.md` final pass against the code.
+- [ ] Merge `v2.0` into `master` (merge commit, no squash, to keep the phase
+      history); tag `v2.0.0` (D8).
+
+---
+
+## Notes
+
+- The container used to write this plan had no `nvim`, so the Phase 0
+  baseline must be taken where Neovim is installed.
+- Order inside a phase may change; the phase order should not: Phase 2 needs
+  Phase 1's `gg.diff`, Phase 4 needs Phases 2 and 3, Phase 5 needs Phase 4.

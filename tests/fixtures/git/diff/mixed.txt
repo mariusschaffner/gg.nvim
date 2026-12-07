@@ -1,0 +1,41 @@
+diff --git a/bin.dat b/bin.dat
+index bdc955b..8835708 100644
+Binary files a/bin.dat and b/bin.dat differ
+diff --git a/del.txt b/del.txt
+deleted file mode 100644
+index 286c5f5..0000000
+--- a/del.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-gone
+diff --git a/mod.txt b/mod.txt
+index de98044..7be73ce 100644
+--- a/mod.txt
++++ b/mod.txt
+@@ -1,3 +1,3 @@
+ a
+-b
++B
+ c
+diff --git a/nonl.txt b/nonl.txt
+new file mode 100644
+index 0000000..20cbb4d
+--- /dev/null
++++ b/nonl.txt
+@@ -0,0 +1 @@
++no newline
+\ No newline at end of file
+diff --git a/run.sh b/run.sh
+old mode 100644
+new mode 100755
+diff --git "a/tab\tname.txt" "b/tab\tname.txt"
+new file mode 100644
+index 0000000..3e75765
+--- /dev/null
++++ "b/tab\tname.txt"
+@@ -0,0 +1 @@
++new
+diff --git a/from.txt b/to.txt
+similarity index 100%
+rename from from.txt
+rename to to.txt

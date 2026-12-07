@@ -196,6 +196,43 @@ gitlab.labels.list_all(args, { limit = 500, on_page = function(items) end })
 Every function takes `args` with an explicit `host`. `project` is a full path or a numeric ID. `:help gg` documents
 each function's arguments and results; the LuaLS annotations in `lua/gg/gitlab/models/` list every model field.
 
+## Git
+
+`gg.git` runs `git` (2.30+) asynchronously and parses its output. Every call takes the repository root first:
+
+```lua
+local git = require("gg.git")
+git.task.run(function()
+  local root, err = git.repo.root(vim.fn.expand("%:p")):await()
+  if not root then return nil, err end
+  local status = git.status.get(root):await()     -- branch, upstream, ahead/behind, entries
+  local sections = git.diff.worktree(root):await() -- one section per file; gg.diff.parse(section.diff) for hunks
+  -- stage lines 3..4 of the first hunk of the first file
+  git.stage.hunks(root, sections[1], { { hunk = gg.diff.parse(sections[1].diff)[1], first = 3, last = 4 } }, "stage"):await()
+  return git.commit.create(root, "Fix the thing"):await()
+end)
+```
+
+Output never depends on the user's git configuration (no pager, no colour, `LC_ALL=C`), git never prompts or opens
+an editor (missing credentials fail with an `auth` error), reads never take the index lock, and writes to one
+repository run one at a time.
+
+| Module | Functions |
+|---|---|
+| `gg.git.repo` | `root`, `git_dir`, `head`, `remotes`, `remote_url` |
+| `gg.git.status` | `get` |
+| `gg.git.diff` | `worktree`, `index`, `revs`, `commit` |
+| `gg.git.log` | `list` (one page), `list_all` (streamed, required limit), `get` |
+| `gg.git.refs` | `list`, `current`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
+| `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
+| `gg.git.commit` | `create` (also amend), `message` |
+| `gg.git.remote` | `fetch`, `pull` (fast-forward by default), `push`, `delete_branch` |
+| `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |
+| `gg.git.blame` | `file` (also of an unsaved buffer) |
+| `gg.git.show` | `file` (at a revision or in the index) |
+
+`gg.git.run` and `gg.git.stream` run any other git command the same way.
+
 ## Errors
 
 ```lua
@@ -207,6 +244,10 @@ end)
 
 A GraphQL response with an `errors` array is a `graphql` error. Any data that came with it is in
 `err.details.partial`, and is never returned as a success.
+
+A failed git command is a `not_a_repo`, `not_found`, `conflict` (merge conflicts, a patch that does not apply, a
+rejected push), `auth`, `network`, `timeout` or `git` error; `err.details` holds the arguments, the exit code and
+git's output.
 
 ## Testing your plugin
 

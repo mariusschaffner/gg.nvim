@@ -61,7 +61,27 @@ T["requirements and configuration"] = function()
   end, vim.tbl_filter(function(m)
     return m.kind == "start"
   end, messages))
-  eq(starts, { "gg: requirements", "gg: gitlab" })
+  eq(starts, { "gg: requirements", "gg: gitlab", "gg: git" })
+end
+
+T["git: found, version read in the background, then reported"] = function()
+  run()
+  eq(find("ok", "^git found: ") ~= nil, true)
+  if not require("gg.git.version").known() then
+    eq(find("info", "git version not checked yet") ~= nil, true)
+    H.wait_for(function()
+      return require("gg.git.version").known() ~= nil
+    end, 5000)
+    run()
+  end
+  eq(find("ok", "^git %d+%.%d+") ~= nil, true)
+  eq(find("info", "git repository") ~= nil, true)
+end
+
+T["git: a missing executable is an error"] = function()
+  assert(require("gg").setup({ git = { cmd = "gg-no-such-git-binary" }, log = { level = "off" } }))
+  require("gg.health").check()
+  eq(find("error", "git not found") ~= nil, true)
 end
 
 T["missing curl is an error"] = function()

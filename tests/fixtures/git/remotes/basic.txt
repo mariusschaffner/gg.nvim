@@ -1,0 +1,4 @@
+fork	git@gitlab.example.com:group/fork.git (fetch)
+fork	git@gitlab.example.com:group/fork.git (push)
+origin	https://gitlab.example.com/group/project.git (fetch)
+origin	git@gitlab.example.com:group/project.git (push)

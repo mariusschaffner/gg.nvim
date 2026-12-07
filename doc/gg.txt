@@ -191,9 +191,15 @@ gives a readable line. Messages and details are redacted (|gg-security|).
                   back too, it is in `details.partial`, and it is never
                   returned as a success
   unknown         5xx, invalid JSON, anything else
+  git             a git command failed (|gg-git|)
+  not_a_repo      the directory is not in a git working tree
+  conflict        merge conflicts, a patch that does not apply, a rejected
+                  push, a pull that cannot fast-forward, ...
 
 `details` usually holds `method`, `url` (without the query string),
-`request_id` and part of the response `body`.
+`request_id` and part of the response `body`; for git, `args`, `code`,
+`stderr` and `stdout`. The git layer also uses `not_found`, `auth`,
+`network` and `timeout`.
 
 gg.errors.is({v})                                             *gg.errors.is()*
 gg.errors.is_cancelled({err})                       *gg.errors.is_cancelled()*
@@ -776,6 +782,276 @@ unless it has `"repeat": true`.
   style query parameters, URL credentials, and the exact token of the
   request.
 - |:checkhealth| `gg` reports where a token comes from, never its value.
+
+==============================================================================
+11. GIT                                                             *gg-git*
+
+`require("gg.git")` is the local git layer. It runs the `git` executable
+(2.30 or newer) asynchronously and parses its output; it never talks to
+GitLab. Every function takes the repository root first and returns a
+|gg-task|. Get the root with |gg.git.repo.root()|:
+>lua
+    local git = require("gg.git")
+    git.task.run(function()
+      local root, err = git.repo.root(vim.fn.expand("%:p")):await()
+      if not root then return nil, err end
+      local status = git.status.get(root):await()
+      for _, e in ipairs(status.entries) do print(e.index .. e.worktree, e.path) end
+    end)
+<
+How git is run ~
+- Always with `--no-pager -c core.quotepath=false -c color.ui=never`, and
+  with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0` and `GIT_EDITOR=false`: output
+  does not depend on the user's configuration, git never waits for input
+  and never opens an editor.
+- Commands that only read set `GIT_OPTIONAL_LOCKS=0`, so they never take
+  the index lock. Local commands that write run one at a time per
+  repository, so quick successive changes never fail on `index.lock`.
+- Fetch, pull and push run without a terminal, so neither git nor ssh can
+  ask for a password or passphrase: missing credentials fail with an `auth`
+  error. Use a credential helper or an ssh agent.
+- `git.timeout` (default 30 s) limits local commands; fetch, pull, push,
+  commit (hooks) and switching branches use `git.remote_timeout` (default:
+  no limit). Cancelling a task kills its process.
+- Arguments that look like options (a branch named "-f") are rejected as
+  `validation` errors; paths are always passed after `--`.
+
+Errors ~
+A failed command becomes a |gg-error| whose kind comes from git's output:
+`not_a_repo`, `not_found` (unknown revision, path or remote), `conflict`
+(merge conflicts, a patch that does not apply, a rejected push, a pull that
+cannot fast-forward, a branch that exists or is not merged), `auth`,
+`network`, `timeout`, else `git`. The message is "git <subcommand>: <git's
+words>"; `details` holds `args`, `code` (the exit code), `stderr` and
+`stdout`, redacted.
+
+------------------------------------------------------------------------------
+RUNNING GIT                                                      *gg-git-run*
+
+gg.git.run({root}, {args}, {opts})                              *gg.git.run()*
+    Run any git command in {root} (nil: Neovim's directory). Resolves with
+    `{ code, stdout, stderr }` when the exit code is 0 or in
+    `opts.ok_codes`. {opts}: `stdin`, `write` (the command changes the
+    repository), `remote` (no terminal, `remote_timeout`), `slow` (runs
+    hooks, `remote_timeout`), `timeout` (seconds), `ok_codes`, `on_stderr`
+    (progress lines), `env`.
+
+gg.git.stream({root}, {args}, {opts})                        *gg.git.stream()*
+    Like |gg.git.run()|, but standard output goes to
+    `opts.on_records(records)` in batches of complete records (split on
+    `opts.sep`, default "\n") instead of being kept. Resolves with
+    `{ code, stderr, records }`.
+
+gg.git.config.get()                                      *gg.git.config.get()*
+    A copy of the effective `git` configuration (|gg-setup|).
+
+gg.git.version.check()                                *gg.git.version.check()*
+    Runs `git version`; resolves with `{ major, minor, patch, text }` and
+    remembers it for |gg.git.version.known()|.
+gg.git.version.known()                                *gg.git.version.known()*
+    The version the configured executable last reported, or nil.
+gg.git.version.supported({v})                     *gg.git.version.supported()*
+    True when {v} is at least `gg.git.version.MIN` ("2.30").
+gg.git.version.parse({s})                             *gg.git.version.parse()*
+gg.git.version.compare({a}, {b})                    *gg.git.version.compare()*
+
+------------------------------------------------------------------------------
+REPOSITORY                                                      *gg-git-repo*
+
+gg.git.repo.root({path})                                  *gg.git.repo.root()*
+    The top-level directory of the working tree that contains {path} (a
+    directory or a file; default: the current directory), with forward
+    slashes. Fails with `not_a_repo` outside one.
+
+gg.git.repo.git_dir({root})                            *gg.git.repo.git_dir()*
+    The absolute path of the git directory.
+
+gg.git.repo.head({root})                                  *gg.git.repo.head()*
+    `{ sha, branch, detached, unborn }`: `sha` is nil before the first
+    commit, `branch` is nil when HEAD is detached.
+
+gg.git.repo.remotes({root})                            *gg.git.repo.remotes()*
+    `{ name, fetch_url, push_url }[]`.
+
+gg.git.repo.remote_url({root}, {name})              *gg.git.repo.remote_url()*
+    The URL of remote {name} (default "origin"); `not_found` without one.
+    Pass it to |gg.gitlab.context.parse()| to find the GitLab project.
+
+------------------------------------------------------------------------------
+STATUS                                                        *gg-git-status*
+
+gg.git.status.get({root}, {opts})                        *gg.git.status.get()*
+    `{ branch, entries }`. `branch` is `{ oid, head, detached, upstream,
+    ahead, behind }`. Each entry is `{ path, orig_path, kind, index,
+    worktree, staged, unstaged, conflicted, submodule, score }`: `kind` is
+    "changed", "renamed", "copied", "unmerged", "untracked" or "ignored";
+    `index` and `worktree` are git's X and Y letters ("." = unchanged).
+    {opts}: `untracked` ("no", "normal" (default: an untracked directory is
+    one entry ending in "/") or "all"), `ignored`.
+
+------------------------------------------------------------------------------
+DIFFS                                                           *gg-git-diff*
+
+Diffs resolve with one section per file (|gg.diff.split()|); hunks come
+from |gg.diff.parse()| on `section.diff`. {opts}: `paths`, `context`
+(lines, default 3). Renames are detected; colours, external diff drivers
+and custom prefixes are always off.
+
+gg.git.diff.worktree({root}, {opts})                  *gg.git.diff.worktree()*
+    Unstaged changes: the working tree against the index.
+gg.git.diff.index({root}, {opts})                        *gg.git.diff.index()*
+    Staged changes: the index against HEAD (or against nothing before the
+    first commit).
+gg.git.diff.revs({root}, {from}, {to}, {opts})            *gg.git.diff.revs()*
+    Between two revisions, or a revision and the working tree when {to} is
+    nil. `opts.merge_base` diffs from the merge base (`from...to`).
+gg.git.diff.commit({root}, {rev}, {opts})               *gg.git.diff.commit()*
+    The changes of one commit, against its first parent (a merge) or
+    nothing (a root commit).
+
+------------------------------------------------------------------------------
+LOG                                                              *gg-git-log*
+
+Commits are `{ sha, short_sha, parents, author, authored_at, committer,
+committed_at, refs, subject, body }`; `author` and `committer` are
+`{ name, email }`, times are unix seconds, and `refs` lists the branches,
+remote branches and tags at the commit as `{ kind, name, ref, current? }`.
+{opts}: `rev` (default HEAD; ranges like "main..topic" work), `paths`,
+`all` (every ref), `first_parent`.
+
+gg.git.log.list({root}, {opts})                            *gg.git.log.list()*
+    One page, newest first: `{ items, next }`. Pass `next` as `opts.skip`
+    for the following page; it is nil on the last one. `opts.per_page` is
+    1 to 500 (default 100). A branch without commits has an empty history.
+gg.git.log.list_all({root}, {opts})                    *gg.git.log.list_all()*
+    Up to `opts.limit` (required) commits, streamed from git;
+    `opts.on_page(items)` sees each batch as it arrives.
+gg.git.log.get({root}, {rev})                               *gg.git.log.get()*
+    One commit (default HEAD).
+
+------------------------------------------------------------------------------
+BRANCHES AND TAGS                                               *gg-git-refs*
+
+gg.git.refs.list({root}, {opts})                          *gg.git.refs.list()*
+    Branches, remote branches and tags (`opts.kinds`, default all three;
+    `opts.sort`, a `for-each-ref --sort` key, default "refname"). Each is
+    `{ ref, name, kind, sha, commit, current, upstream, ahead, behind,
+    gone, remote, symref, subject, date }`. Remote HEAD aliases are left
+    out.
+gg.git.refs.current({root})                            *gg.git.refs.current()*
+    The current branch, or false when HEAD is detached.
+gg.git.refs.create({root}, {name}, {opts})              *gg.git.refs.create()*
+    At `opts.start` (default HEAD); `opts.switch` also switches to it.
+    An existing name fails with `conflict`.
+gg.git.refs.delete({root}, {name}, {opts})              *gg.git.refs.delete()*
+    A local branch; one that is not merged needs `opts.force`.
+gg.git.refs.rename({root}, {old}, {new})                *gg.git.refs.rename()*
+gg.git.refs.switch({root}, {name}, {opts})              *gg.git.refs.switch()*
+    `git switch`. `opts.track` with a remote branch ("origin/topic")
+    creates the local branch that tracks it; `opts.detach` checks out any
+    revision without a branch. Local changes that would be overwritten fail
+    with `conflict`.
+gg.git.refs.set_upstream({root}, {branch}, {upstream})
+                                                  *gg.git.refs.set_upstream()*
+    Set the upstream of a local branch, or unset it when {upstream} is nil.
+
+------------------------------------------------------------------------------
+STAGING                                                        *gg-git-stage*
+
+gg.git.stage.add({root}, {paths})                        *gg.git.stage.add()*
+    Stage paths (deletions too); everything when {paths} is nil.
+gg.git.stage.intent({root}, {paths})                  *gg.git.stage.intent()*
+    `git add -N`: an untracked file shows in the worktree diff, so its
+    lines can be staged in parts.
+gg.git.stage.reset({root}, {paths})                    *gg.git.stage.reset()*
+    Unstage paths; everything when {paths} is nil. Works before the first
+    commit.
+gg.git.stage.discard({root}, {paths})                *gg.git.stage.discard()*
+    Throw away the unstaged changes of tracked {paths} (required).
+gg.git.stage.clean({root}, {paths})                    *gg.git.stage.clean()*
+    Delete untracked {paths} (files or directories; required).
+gg.git.stage.apply({root}, {patch}, {opts})            *gg.git.stage.apply()*
+    Apply a patch to the index (`opts.cached`) or the working tree, in
+    reverse with `opts.reverse`. One that no longer applies fails with
+    `conflict`.
+gg.git.stage.hunks({root}, {section}, {parts}, {action})
+                                                       *gg.git.stage.hunks()*
+    Stage, unstage or discard hunks or single lines of one file. {action}
+    is "stage" or "discard" with a {section} from
+    |gg.git.diff.worktree()|, or "unstage" with one from
+    |gg.git.diff.index()|. {parts} are `{ hunk, first?, last? }`: a hunk of
+    the section, and optionally the indexes into `hunk.lines` that are
+    selected. Resolves with false when nothing is selected.
+>lua
+    local sections = git.diff.worktree(root, { paths = { "a.lua" } }):await()
+    local hunks = gg.diff.parse(sections[1].diff)
+    git.stage.hunks(root, sections[1], { { hunk = hunks[1], first = 3, last = 4 } }, "stage")
+<
+gg.git.patch.build({section}, {parts}, {reverse})       *gg.git.patch.build()*
+    The patch |gg.git.stage.hunks()| applies (pure), or nil when {parts}
+    select no added or deleted line.
+
+------------------------------------------------------------------------------
+COMMITS                                                       *gg-git-commit*
+
+gg.git.commit.create({root}, {message}, {opts})        *gg.git.commit.create()*
+    Commit the index; the message goes to git on stdin. Resolves with the
+    new commit. {opts}: `amend`, `allow_empty`, `no_verify`, `signoff`,
+    `all`, `cleanup` ("whitespace" (default; "#" lines are kept), "strip"
+    or "verbatim"). An empty message is a `validation` error; nothing to
+    commit or a failing hook is a `git` error with git's output.
+gg.git.commit.message({root}, {rev})                  *gg.git.commit.message()*
+    The full message of a commit (default HEAD).
+
+------------------------------------------------------------------------------
+REMOTES                                                       *gg-git-remote*
+
+{opts} for all three: `remote` and `on_progress(line)` (git's progress
+lines while it runs).
+
+gg.git.remote.fetch({root}, {opts})                    *gg.git.remote.fetch()*
+    `opts.all` fetches every remote; `opts.prune` removes deleted branches.
+gg.git.remote.pull({root}, {opts})                      *gg.git.remote.pull()*
+    Fast-forward only, unless `opts.rebase` or `opts.merge`. `opts.branch`
+    (with `opts.remote`) pulls another branch. A pull that cannot
+    fast-forward fails with `conflict`.
+gg.git.remote.push({root}, {opts})                      *gg.git.remote.push()*
+    Push `opts.branch` (default the current one) to `opts.remote` (default
+    "origin"). `opts.set_upstream` tracks it (`-u`);
+    `opts.force_with_lease` overwrites only what this repository last saw.
+    A rejected push fails with `conflict`.
+gg.git.remote.delete_branch({root}, {branch}, {opts})
+                                               *gg.git.remote.delete_branch()*
+    Delete a branch on the remote.
+
+------------------------------------------------------------------------------
+STASHES                                                        *gg-git-stash*
+
+gg.git.stash.list({root})                                *gg.git.stash.list()*
+    `{ index, ref, sha, date, branch, message }[]`, newest first.
+gg.git.stash.push({root}, {opts})                        *gg.git.stash.push()*
+    `opts.message`, `include_untracked`, `keep_index`, `paths`. Resolves
+    with false when there was nothing to stash.
+gg.git.stash.apply({root}, {index}, {opts})             *gg.git.stash.apply()*
+gg.git.stash.pop({root}, {index}, {opts})                 *gg.git.stash.pop()*
+    Apply stash {index} (0 = the newest); `pop` also drops it.
+    `opts.restore_index` stages the staged changes again. Conflicts fail
+    with `conflict` and stay in the working tree.
+gg.git.stash.drop({root}, {index})                       *gg.git.stash.drop()*
+
+------------------------------------------------------------------------------
+BLAME AND FILE CONTENT                                         *gg-git-blame*
+
+gg.git.blame.file({root}, {path}, {opts})                *gg.git.blame.file()*
+    `{ lines, commits }`: each line is `{ line, orig_line, sha, text }` and
+    `commits[sha]` is `{ sha, author, authored_at, author_tz, committer,
+    committed_at, summary, previous_sha, previous_path, filename,
+    boundary, uncommitted }`. {opts}: `rev`, `first` and `last` (a line
+    range), `contents` (blame this text, e.g. an unsaved buffer).
+
+gg.git.show.file({root}, {path}, {rev})                   *gg.git.show.file()*
+    The bytes of {path} at {rev}, or in the index when {rev} is nil;
+    `not_found` when it does not exist there.
 
 ==============================================================================
 12. UI                                                                 *gg-ui*

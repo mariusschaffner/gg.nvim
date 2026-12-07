@@ -228,61 +228,71 @@ LuaLS types, facade-only access from the UI.
 
 ### Runner
 
-- [ ] `runner.lua`: `run(root, args, opts) -> Task<{ stdout, stderr, code }>`
+- [x] `runner.lua`: `run(root, args, opts) -> Task<{ stdout, stderr, code }>`
       via `vim.system`, cancellable (kills the process). Always passes
       `--no-pager`, `-c core.quotepath=false`, `-c color.ui=never`; env
       `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `GIT_OPTIONAL_LOCKS=0` for reads.
-- [ ] Streaming variant for large output (log, blame of big files) that feeds
+- [x] Streaming variant for large output (log, blame of big files) that feeds
       lines to a callback instead of buffering.
-- [ ] Error mapping (D4): exit code + stderr -> `git` / `not_a_repo` /
+- [x] Error mapping (D4): exit code + stderr -> `git` / `not_a_repo` /
       `conflict` / `not_found`; stderr redacted (URLs with credentials).
-- [ ] Commands that need credentials (push, pull, fetch) never prompt; an auth
+- [x] Commands that need credentials (push, pull, fetch) never prompt; an auth
       failure maps to `auth` with a hint to configure a credential helper.
 
 ### Parsers (pure, `git/parse/`) and models
 
-- [ ] status: `status --porcelain=v2 -z --branch` -> branch, upstream,
+- [x] status: `status --porcelain=v2 -z --branch` -> branch, upstream,
       ahead/behind, entries (staged/unstaged/untracked/conflicted, renames).
-- [ ] log: `log -z --format=<fields separated by %x1f>` -> commits (sha,
+- [x] log: `log -z --format=<fields separated by %x1f>` -> commits (sha,
       parents, author, dates, refs, subject, body).
-- [ ] refs: `for-each-ref --format=...` -> branches, remote branches, tags, upstreams.
-- [ ] diff: reuse `gg.diff.parse` (`--no-color --no-ext-diff -U3`); add a
+- [x] refs: `for-each-ref --format=...` -> branches, remote branches, tags, upstreams.
+- [x] diff: reuse `gg.diff.parse` (`--no-color --no-ext-diff -U3`); add a
       multi-file splitter for `git diff` output.
-- [ ] blame: `blame --porcelain` -> line -> commit.
-- [ ] stash: `stash list -z --format=...`.
-- [ ] Recorded outputs in `tests/fixtures/git/<command>/<name>.txt`.
+- [x] blame: `blame --porcelain` -> line -> commit.
+- [x] stash: `stash list -z --format=...`.
+- [x] Recorded outputs in `tests/fixtures/git/<command>/<name>.txt`.
 
 ### Resources (`gg.git.*`)
 
-- [ ] `repo`: `root(path)`, `git_dir`, `head`, `remotes`, `remote_url(name)`.
-- [ ] `status`
-- [ ] `diff`: worktree vs index, index vs HEAD, between two revs, one file.
-- [ ] `log`: single page (`skip` + `limit`) and iterator with a required limit,
+- [x] `repo`: `root(path)`, `git_dir`, `head`, `remotes`, `remote_url(name)`.
+- [x] `status`
+- [x] `diff`: worktree vs index, index vs HEAD, between two revs, one file.
+- [x] `log`: single page (`skip` + `limit`) and iterator with a required limit,
       same pagination rule as the GitLab layer.
-- [ ] `refs`: list, current branch, create, delete, rename, checkout/switch.
-- [ ] `stage`: add/remove paths; stage/unstage/discard **hunks and lines**
+- [x] `refs`: list, current branch, create, delete, rename, checkout/switch.
+- [x] `stage`: add/remove paths; stage/unstage/discard **hunks and lines**
       through `apply --cached` (and `apply -R`) with a patch built from
       `gg.diff` hunks.
-- [ ] `commit`: create, amend, with message from a buffer (`-F -` via stdin).
-- [ ] `remote`: fetch, pull (ff-only by default), push (with `-u`), progress
+- [x] `commit`: create, amend, with message from a buffer (`-F -` via stdin).
+- [x] `remote`: fetch, pull (ff-only by default), push (with `-u`), progress
       reported through a callback.
-- [ ] `stash`: list, push, apply, pop, drop.
-- [ ] `blame`
-- [ ] `show`: file content at a rev (for diff gap expansion).
+- [x] `stash`: list, push, apply, pop, drop.
+- [x] `blame`
+- [x] `show`: file content at a rev (for diff gap expansion).
 
 ### Wiring
 
-- [ ] `gg.git` facade + `gg.git.config` (D2: e.g. `git = { binary = "git", timeout = ... }`).
-- [ ] `ui/project.lua`: replace its own `vim.system` calls with `gg.git.repo` /
+- [x] `gg.git` facade + `gg.git.config` (D2: e.g. `git = { binary = "git", timeout = ... }`).
+- [x] `ui/project.lua`: replace its own `vim.system` calls with `gg.git.repo` /
       `gg.git.refs` / `gg.git.remote`; it stops being the exception in `CLAUDE.md`.
-- [ ] `:checkhealth gg`: git section (binary, version >= D5, inside a repo?).
-- [ ] Tests (D6): parser tests on fixtures; integration tests in temp repos
+- [x] `:checkhealth gg`: git section (binary, version >= D5, inside a repo?).
+- [x] Tests (D6): parser tests on fixtures; integration tests in temp repos
       (init, commit, branch, stage hunk, conflict, stash), each test creating
       and removing its own repo; architecture test: only `gg.git.runner`
       calls `vim.system`, nothing outside `gg.git` runs `git`.
-- [ ] `doc/gg.txt` `gg-git` section; `CLAUDE.md` git layer conventions.
+- [x] `doc/gg.txt` `gg-git` section; `CLAUDE.md` git layer conventions.
 
 **Exit:** `make test` green; `gg.ui.project` uses `gg.git`; no other module runs git.
+
+Notes from the implementation: the config keys are `cmd`, `timeout` and
+`remote_timeout` (seconds, 0 = no limit); commit and switch run hooks and
+use `remote_timeout`. Hunk and line staging is one call,
+`stage.hunks(root, section, parts, action)`, over the pure `gg.git.patch`.
+`log.list_all` streams through `runner.stream`; blame is buffered (one file).
+Added beyond the list: `refs.set_upstream`, `remote.delete_branch`,
+`stage.intent` (`add -N`), `gg.git.run`/`stream` for any other command.
+Local writes are queued per repository so rapid staging never hits
+`index.lock`.
 
 ---
 

@@ -117,6 +117,90 @@ function H.fake(files, opts)
   return fake
 end
 
+-- git in tests: no system or global configuration, a fixed identity
+local git_env_done = false
+local function git_env()
+  if git_env_done then
+    return
+  end
+  git_env_done = true
+  local global = vim.fn.tempname()
+  vim.fn.writefile({}, global)
+  vim.env.GIT_CONFIG_NOSYSTEM = "1"
+  vim.env.GIT_CONFIG_GLOBAL = global
+  vim.env.GIT_AUTHOR_NAME = "Test User"
+  vim.env.GIT_AUTHOR_EMAIL = "test@example.com"
+  vim.env.GIT_COMMITTER_NAME = "Test User"
+  vim.env.GIT_COMMITTER_EMAIL = "test@example.com"
+end
+
+--- Run git synchronously in `root` (tests only). Raises when it fails unless
+--- `opts.ok` is set; returns stdout and the result.
+---@param root string
+---@param args string[]
+---@param opts? { ok?: boolean, stdin?: string, env?: table }
+---@return string stdout
+---@return vim.SystemCompleted
+function H.git(root, args, opts)
+  opts = opts or {}
+  git_env()
+  local argv = { "git" }
+  vim.list_extend(argv, args)
+  local res = vim.system(argv, { cwd = root, text = true, stdin = opts.stdin, env = opts.env }):wait()
+  if res.code ~= 0 and not opts.ok then
+    error(("git %s failed (%d): %s"):format(table.concat(args, " "), res.code, res.stderr), 2)
+  end
+  return res.stdout, res
+end
+
+--- A new temporary git repository on branch "main" (tests only; remove it
+--- with `H.rmrf`). With `opts.bare` a bare repository.
+---@param opts? { bare?: boolean }
+---@return string root normalized path
+function H.git_repo(opts)
+  git_env()
+  local root = vim.fs.normalize(vim.fn.tempname())
+  vim.fn.mkdir(root, "p")
+  -- resolve symlinks (macOS /var -> /private/var) so it matches rev-parse
+  root = vim.fs.normalize(vim.uv.fs_realpath(root) or root)
+  H.git(root, { "init", "-q", "-b", "main", (opts and opts.bare) and "--bare" or nil })
+  return root
+end
+
+--- Write a file inside `root` (creating directories); `content` is a list
+--- of lines or the exact text.
+---@param root string
+---@param rel string
+---@param content string|string[]
+function H.write(root, rel, content)
+  local path = root .. "/" .. rel
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  if type(content) == "table" then
+    content = table.concat(content, "\n") .. "\n"
+  end
+  local f = assert(io.open(path, "wb"))
+  f:write(content)
+  f:close()
+end
+
+--- Commit everything in `root` with `message` (tests only); returns the sha.
+---@param root string
+---@param message string
+---@return string sha
+function H.commit_all(root, message)
+  H.git(root, { "add", "-A" })
+  H.git(root, { "commit", "-q", "--allow-empty", "-m", message })
+  return vim.trim((H.git(root, { "rev-parse", "HEAD" })))
+end
+
+--- Remove a directory tree (tests only).
+---@param path string
+function H.rmrf(path)
+  if path and path ~= "" and path ~= "/" then
+    vim.fn.delete(path, "rf")
+  end
+end
+
 --- Reset gg's configuration to the defaults with logging off.
 function H.reset()
   require("gg").setup({ log = { level = "off" } })

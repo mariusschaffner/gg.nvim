@@ -1,0 +1,41 @@
+d59490cb7a3f274c79f4d62c4b89458b623267c3 1 1 1
+author Test User
+author-mail <test@example.com>
+author-time 1704276000
+author-tz +0000
+committer Test User
+committer-mail <test@example.com>
+committer-time 1704276000
+committer-tz +0000
+summary add f
+boundary
+filename f.txt
+	line one
+1dc8d112c5e64cb14d841344b3a4d745c30ea908 2 2 1
+author Test User
+author-mail <test@example.com>
+author-time 1704362400
+author-tz +0000
+committer Test User
+committer-mail <test@example.com>
+committer-time 1704362400
+committer-tz +0000
+summary change two
+previous d59490cb7a3f274c79f4d62c4b89458b623267c3 f.txt
+filename f.txt
+	line 2
+0000000000000000000000000000000000000000 3 3 1
+author External file (--contents)
+author-mail <external.file>
+author-time 1796671549
+author-tz +0000
+committer External file (--contents)
+committer-mail <external.file>
+committer-time 1796671549
+committer-tz +0000
+summary Version of f.txt from standard input
+previous 1dc8d112c5e64cb14d841344b3a4d745c30ea908 f.txt
+filename f.txt
+	new
+d59490cb7a3f274c79f4d62c4b89458b623267c3 3 4 1
+	line three

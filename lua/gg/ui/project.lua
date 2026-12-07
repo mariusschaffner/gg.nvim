@@ -1,10 +1,10 @@
 --- Which GitLab project a picker shows.
 ---
 --- `[host/]group/project` or a remote URL from the user, else the `origin`
---- remote of the working directory. This is the only module in gg that runs
---- `git` (asynchronously); the API layer never does. Besides the remote it
---- reads the current branch and pushes a branch, both for the creation
---- popups (`gg.ui.create`).
+--- remote of the working directory (read through `gg.git`). Besides the
+--- remote it reads the current branch and pushes a branch, both for the
+--- creation popups (`gg.ui.create`).
+local git = require("gg.git")
 local gg = require("gg.gitlab")
 
 local M = {}
@@ -81,8 +81,8 @@ function M.parse(arg, hosts)
   return nil, invalid(("several hosts are configured (%s): use host/group/project"):format(table.concat(names, ", ")))
 end
 
---- Resolve the target: from `opts.arg` when given, else from
---- `git remote get-url origin` in `opts.cwd` (default: the current directory).
+--- Resolve the target: from `opts.arg` when given, else from the `origin`
+--- remote of the repository at `opts.cwd` (default: the current directory).
 ---@param opts? { arg?: string, cwd?: string }
 ---@return gg.Task resolves with gg.ui.Target
 function M.resolve(opts)
@@ -92,68 +92,32 @@ function M.resolve(opts)
     return target and gg.task.resolved(target) or gg.task.failed(err)
   end
   local cwd = opts.cwd or vim.fn.getcwd()
-  return gg.task.new(function(resolve, reject, on_cancel)
-    local ok, proc = pcall(vim.system, { "git", "remote", "get-url", "origin" }, { cwd = cwd, text = true }, function(res)
-      vim.schedule(function()
-        if res.code ~= 0 then
-          reject(invalid(("no project given and no git remote \"origin\" in %s: use :Gitlab group/project"):format(cwd)))
-          return
-        end
-        local target, err = from_url(vim.trim(res.stdout or ""), gg.config.hosts())
-        if target then
-          resolve(target)
-        else
-          reject(err)
-        end
-      end)
-    end)
-    if not ok then
-      reject(invalid("could not run git: " .. tostring(proc) .. " (use :Gitlab group/project)"))
-      return
+  return gg.task.run(function()
+    local root = git.repo.root(cwd):await()
+    local url = root and git.repo.remote_url(root, "origin"):await()
+    if not url then
+      return nil, invalid(("no project given and no git remote \"origin\" in %s: use :Gitlab group/project"):format(cwd))
     end
-    on_cancel(function()
-      pcall(proc.kill, proc, 15)
-    end)
+    return from_url(url, gg.config.hosts())
   end)
 end
 
--- run git asynchronously; resolves with { code, stdout, stderr } (trimmed)
-local function git(args, cwd)
-  cwd = cwd or vim.fn.getcwd()
-  return gg.task.new(function(resolve, reject, on_cancel)
-    local argv = { "git" }
-    vim.list_extend(argv, args)
-    local ok, proc = pcall(vim.system, argv, { cwd = cwd, text = true }, function(res)
-      vim.schedule(function()
-        resolve({ code = res.code, stdout = vim.trim(res.stdout or ""), stderr = vim.trim(res.stderr or "") })
-      end)
-    end)
-    if not ok then
-      reject(invalid("could not run git: " .. tostring(proc)))
-      return
-    end
-    on_cancel(function()
-      pcall(proc.kill, proc, 15)
-    end)
-  end)
-end
-
---- The branch checked out in `cwd` (default: the current directory):
---- `git branch --show-current`. Resolves with its name, or `false` outside a
---- repository and on a detached HEAD. Never fails for those.
+--- The branch checked out in `cwd` (default: the current directory).
+--- Resolves with its name, or `false` outside a repository and on a
+--- detached HEAD. Never fails for those.
 ---@param cwd? string
 ---@return gg.Task resolves with string|false
 function M.current_branch(cwd)
   return gg.task.run(function()
-    local res = git({ "branch", "--show-current" }, cwd):await()
-    if not res or res.code ~= 0 or res.stdout == "" then
+    local root = git.repo.root(cwd or vim.fn.getcwd()):await()
+    if not root then
       return false
     end
-    return res.stdout
+    return git.refs.current(root):await() or false
   end)
 end
 
---- Push `branch` to `origin` and track it: `git push -u origin <branch>`.
+--- Push `branch` to `origin` and track it (`git push -u origin <branch>`).
 --- Resolves with true; fails with git's message.
 ---@param branch string
 ---@param cwd? string
@@ -163,13 +127,13 @@ function M.push(branch, cwd)
     return gg.task.failed(invalid("not a branch name: " .. tostring(branch)))
   end
   return gg.task.run(function()
-    local res, err = git({ "push", "-u", "origin", branch }, cwd):await()
-    if not res then
-      return nil, err
+    local root, err = git.repo.root(cwd or vim.fn.getcwd()):await()
+    if root then
+      local _, perr = git.remote.push(root, { branch = branch, set_upstream = true }):await()
+      err = perr
     end
-    if res.code ~= 0 then
-      local msg = res.stderr ~= "" and res.stderr or ("git push exited with code %d"):format(res.code)
-      return nil, gg.errors.new("unknown", "git push failed: " .. msg)
+    if err then
+      return nil, gg.errors.new(err.kind, "git push failed: " .. err.message:gsub("^git %S+: ", ""), { details = err.details })
     end
     return true
   end)

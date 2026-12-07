@@ -13,7 +13,10 @@ T["new: fields"] = function()
 end
 
 T["new: every CLAUDE.md kind is accepted"] = function()
-  local expected = { "auth", "forbidden", "not_found", "validation", "rate_limited", "timeout", "network", "graphql", "unknown" }
+  local expected = {
+    "auth", "forbidden", "not_found", "validation", "rate_limited", "timeout", "network", "graphql", "unknown",
+    "git", "not_a_repo", "conflict",
+  }
   eq(errors.KINDS, expected)
   for _, k in ipairs(expected) do
     eq(errors.new(k, "x").kind, k)
@@ -21,9 +24,9 @@ T["new: every CLAUDE.md kind is accepted"] = function()
 end
 
 T["new: an invalid kind becomes unknown"] = function()
-  local err = errors.new("conflict", "x")
+  local err = errors.new("nope", "x")
   eq(err.kind, "unknown")
-  eq(err.details.invalid_kind, "conflict")
+  eq(err.details.invalid_kind, "nope")
 end
 
 T["new: a non-numeric status is dropped"] = function()

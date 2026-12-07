@@ -23,7 +23,7 @@ local function classify(mod)
   if top == "gitlab" or top == "git" then
     if rest == "" then return { layer = 6, client = top } end -- the facade
     local sub = rest:match("^([%w_]+)")
-    if sub == "context" or sub == "models" or sub == "parse" then return { pure = top .. "." .. sub, client = top } end
+    if sub == "context" or sub == "models" or sub == "parse" or sub == "patch" then return { pure = top .. "." .. sub, client = top } end
     local layer = (top == "gitlab" and GITLAB or GIT)[sub]
     if layer then return { layer = layer, client = top } end
     return { unknown = true }
@@ -105,15 +105,21 @@ T["no blocking calls, shell-outs or git"] = function()
     { "vim%.fn%.systemlist%s*%(", "vim.fn.systemlist" },
     { "io%.popen", "io.popen" },
     { "os%.execute", "os.execute" },
+    { "vim%.fn%.jobstart", "vim.fn.jobstart" },
     { "{%s*[\"']git[\"']", "git argv" },
+    { "vim%.system", "vim.system" },
   }
-  -- the UI resolves the project from the git remote (async), only here
-  local git_allowed = { ["lua/gg/ui/project.lua"] = true }
+  -- processes start in two places only: git in gg.git.runner, curl in the
+  -- curl backend
+  local system_allowed = {
+    ["lua/gg/git/runner.lua"] = true,
+    ["lua/gg/gitlab/transport/backends/curl.lua"] = true,
+  }
   local bad = {}
   for _, file in ipairs(sources()) do
     local src = code_only(H.read(file))
     for _, b in ipairs(banned) do
-      if src:find(b[1]) and not (b[2] == "git argv" and git_allowed[file]) then
+      if src:find(b[1]) and not (b[2] == "vim.system" and system_allowed[file]) then
         table.insert(bad, file .. ": " .. b[2])
       end
     end

@@ -1,21 +1,25 @@
 --- Normalized errors. Every failure that crosses the public API is a `gg.Error`.
 ---
 --- Kinds (CLAUDE.md): auth, forbidden, not_found, validation, rate_limited,
---- timeout, network, graphql, unknown.
+--- timeout, network, graphql, unknown; and from the git layer: git (a git
+--- command failed), not_a_repo, conflict.
 local redact = require("gg.core.redact")
 
 local M = {}
 
----@alias gg.ErrorKind "auth"|"forbidden"|"not_found"|"validation"|"rate_limited"|"timeout"|"network"|"graphql"|"unknown"
+---@alias gg.ErrorKind "auth"|"forbidden"|"not_found"|"validation"|"rate_limited"|"timeout"|"network"|"graphql"|"unknown"|"git"|"not_a_repo"|"conflict"
 
 ---@class gg.Error
 ---@field kind gg.ErrorKind
----@field status integer|nil HTTP status, when there was a response
+---@field status integer|nil HTTP status, when there was a response (git errors carry the exit code in details.code)
 ---@field message string human readable, already redacted
 ---@field details table|nil extra context, already redacted
 
 ---@type gg.ErrorKind[]
-M.KINDS = { "auth", "forbidden", "not_found", "validation", "rate_limited", "timeout", "network", "graphql", "unknown" }
+M.KINDS = {
+  "auth", "forbidden", "not_found", "validation", "rate_limited", "timeout", "network", "graphql", "unknown",
+  "git", "not_a_repo", "conflict",
+}
 
 local KIND_SET = {}
 for _, k in ipairs(M.KINDS) do

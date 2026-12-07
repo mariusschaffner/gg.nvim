@@ -3,6 +3,7 @@
 --- Runs synchronously, so it makes no network calls and waits for no
 --- process (no blocking). Each layer reports its own section.
 local config = require("gg.config")
+local git = require("gg.git.health")
 local gitlab = require("gg.gitlab.health")
 local log = require("gg.core.log")
 
@@ -30,6 +31,7 @@ function M.check()
   local h = vim.health
   report_requirements(h)
   gitlab.report(h)
+  git.report(h)
 end
 
 return M

@@ -48,6 +48,14 @@ lua/gg/
   git/                the local git layer (see "Git layer" below)
     init.lua          facade; the ONLY stable surface of the layer
     config.lua        defaults, schema, validation (the `git` part)
+    health.lua        its :checkhealth section
+    runner.lua        the ONLY module that starts git (vim.system): flags, env,
+                      error mapping, timeouts, cancel, streaming, write queue
+    version.lua       `git version`, MIN = 2.30
+    parse/            pure parsers: status, log, refs, stash, blame, remotes
+    patch.lua         pure: patches that stage/unstage/discard hunks and lines
+    resources/        repo, status, diff, log, refs, stage, commit, remote,
+                      stash, blame, show
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,
@@ -74,6 +82,7 @@ plugin/gg.lua         registers :Gitlab (lazy; loads gg.ui only when run)
 tests/
   fixtures/rest/      recorded, sanitized responses
   fixtures/graphql/
+  fixtures/git/       recorded git output, one directory per command
   unit/
 docs/v2/              PLAN.md (the 2.0 checklist), MIGRATION.md
 ```
@@ -84,13 +93,38 @@ docs/v2/              PLAN.md (the 2.0 checklist), MIGRATION.md
 gg (init, config, health) -> gg.gitlab.*, gg.git.*, gg.core
 gg.gitlab: init -> resources -> (graphql | rest) -> transport -> config -> core
            resources -> models     models and context are pure (+ gg.diff)
+gg.git:    init -> resources -> (runner | version) -> config -> core
+           resources -> parse, patch   parse and patch are pure (+ gg.diff)
 gg.gitlab.* and gg.git.* never require each other; both may use gg.core, gg.diff
 gg.diff is pure and depends on nothing
 ```
 
 Nothing may require a module above it. The `init.lua` files only re-export.
 `gg.gitlab` never shells out to `git`; consumers pass in remote URLs.
-`gg.git` never talks HTTP. `tests/unit/test_architecture.lua` enforces this.
+`gg.git` never talks HTTP. Processes start in two places only: git in
+`gg.git.runner`, curl in the curl backend. `tests/unit/test_architecture.lua`
+enforces this.
+
+### Git layer
+
+- Every call takes the repository root first (`gg.git.repo.root(path)`) and
+  returns a Task; errors are normalized like the GitLab layer's.
+- `runner.lua` runs every command with `--no-pager -c core.quotepath=false
+  -c color.ui=never`, `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0` and
+  `GIT_EDITOR=false`; reads add `GIT_OPTIONAL_LOCKS=0`. Local writes
+  (`write = true`) are queued per repository. Remote commands (`remote =
+  true`) run without a terminal, so they never prompt: missing credentials
+  are an `auth` error. Timeouts come from `git.timeout` and, for remote
+  commands and commands that run hooks, `git.remote_timeout`.
+- Error kinds from git's output: `not_a_repo`, `not_found`, `conflict`,
+  `auth`, `network`, `timeout`, else `git`; `details` = args, code, stderr,
+  stdout (redacted).
+- Output is parsed from machine formats only (`status --porcelain=v2 -z`,
+  `log -z` with `%x1f` fields, `for-each-ref` with `%00`, `blame
+  --porcelain`), never from human output. Diffs go through `gg.diff.split`.
+- Names that look like options are rejected; paths always follow `--`.
+- `log` has `list` (one page: skip + per_page) and `list_all` (streamed,
+  required limit), like the GitLab pagination rule.
 
 ### UI layer
 
@@ -104,10 +138,9 @@ nothing outside gg.ui requires gg.ui
   mapped models.
 - Its options live in `require("gg.ui").setup()`, separate from
   `require("gg").setup()`.
-- `lua/gg/ui/project.lua` is the one module allowed to run `git` (async via
-  `vim.system`): `git remote get-url origin` to find the project, and for the
-  creation popups `git branch --show-current` and, after the user confirms,
-  `git push -u origin <branch>`.
+- The UI never runs git itself: `lua/gg/ui/project.lua` finds the project
+  from the `origin` remote, reads the current branch and pushes a branch
+  (after the user confirms) through `gg.git`.
 - `ui/lib`, the pure parts of `ui/issues` (filter, model, paginate, columns,
   render), `ui/components/tabs.lua`, `model`, `render`, `intraline` and
   `files` under `ui/diff`, and everything under `ui/detail` except
@@ -152,7 +185,7 @@ nothing outside gg.ui requires gg.ui
 - **Errors.** Never throw across the public API. Return a normalized error with
   `kind`, `status`, `message` and `details`. Kinds: `auth`, `forbidden`,
   `not_found`, `validation`, `rate_limited`, `timeout`, `network`, `graphql`,
-  `unknown`.
+  `unknown`, and for git `git`, `not_a_repo`, `conflict`.
 - **GraphQL errors.** An HTTP 200 with an `errors` array is an error.
   Partial data plus errors must be handled explicitly, not silently dropped.
 - **Pagination.** Resources expose a single-page call (returns items + cursor)
@@ -164,7 +197,9 @@ nothing outside gg.ui requires gg.ui
   Never buffer them whole in Lua.
 - **Secrets.** Tokens never appear in logs, error messages, fixtures or test
   output. Redact them.
-- **State.** No global mutable state beyond configured defaults.
+- **State.** No global mutable state beyond configured defaults. (Runtime
+  bookkeeping is allowed: the task owners table, the git write queue, the
+  git version last seen.)
 - **Models.** Consumers only ever see mapped models, never raw API JSON.
 
 ## Testing
@@ -173,6 +208,9 @@ nothing outside gg.ui requires gg.ui
 - Fixtures come from real API responses and are sanitized: tokens, emails,
   internal hostnames and personal names are replaced.
 - Every resource has tests for success, pagination and error mapping.
+- Git: parsers are tested on recorded output (`tests/fixtures/git`), and
+  resources against real git in temporary repositories (`H.git_repo()`;
+  each test creates and removes its own; no system or global git config).
 - Run `make test` after every change. A task isn't done until the suite is green.
 
 ## Working rules

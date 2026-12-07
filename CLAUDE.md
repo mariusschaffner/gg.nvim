@@ -78,7 +78,12 @@ lua/gg/
                       editing: edit.lua (runner), editing.lua + fields.lua (glue),
                       edits.lua (pure payloads); components text_edit, field_edit,
                       composer, confirm
-plugin/gg.lua         registers :Gitlab (lazy; loads gg.ui only when run)
+    git/              the local repository screens (:GG): init (entry points,
+                      :GG subcommands), act (run a change, notices), remote
+                      (fetch/pull/push), source (git as a gg.ui.diff source),
+                      status/, log/, branches/, blame/ (pure model/render +
+                      view each), format (pure)
+plugin/gg.lua         registers :GG and :Gitlab (lazy; loads gg.ui only when run)
 tests/
   fixtures/rest/      recorded, sanitized responses
   fixtures/graphql/
@@ -138,15 +143,17 @@ nothing outside gg.ui requires gg.ui
   mapped models.
 - Its options live in `require("gg.ui").setup()`, separate from
   `require("gg").setup()`.
-- The UI never runs git itself: `lua/gg/ui/project.lua` finds the project
-  from the `origin` remote, reads the current branch and pushes a branch
-  (after the user confirms) through `gg.git`.
+- The UI never runs git itself: everything goes through `gg.git`
+  (`lua/gg/ui/project.lua` finds the GitLab project from the `origin`
+  remote, reads the current branch and pushes a branch after the user
+  confirms; `ui/git` is the local repository's screens).
 - `ui/lib`, the pure parts of `ui/issues` (filter, model, paginate, columns,
   render), `ui/components/tabs.lua`, `model`, `render`, `intraline` and
   `files` under `ui/diff`, and everything under `ui/detail` except
   `view.lua`, `host.lua`, `init.lua`, `edit.lua`,
   `editing.lua` and `fields.lua`, and `layout`, `model`, `placeholders`,
-  `variables` and `mr` under `ui/create` do not touch `vim.api`;
+  `variables` and `mr` under `ui/create`, and `format` and the `model` /
+  `render` modules under `ui/git` do not touch `vim.api`;
   they are tested headless without windows.
 - Every change to GitLab from a detail view goes through `ui/detail/edit.lua`
   (`edit.run`: notice, request, apply or roll back, redraw) and then
@@ -170,6 +177,11 @@ nothing outside gg.ui requires gg.ui
   comment positions match; unchanged lines come from `gg.gitlab.files.raw`
   at the head SHA. Comments are draft notes (`gg.gitlab.reviews.*`) until
   the review is submitted.
+- The git screens (`gg.ui.git`) are a stack of their own with the status
+  at the bottom (`:GG`). Changes run through `ui/git/act.lua` (`act.run`:
+  the task, a notice only when there is something to say, git's message on
+  failure) and then `stack:changed("git")`; the status reloads whenever it
+  is on top again, after a write and on focus.
 - Screens stack: the picker is the bottom of a `ui/components/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its

@@ -26,6 +26,7 @@ M.MAX_HEIGHT = 10
 ---@field labels? { submit?: string, resolve?: string } footer texts (default "Post", "Post & resolve")
 ---@field alt? { key: gg.ui.Keymap, desc: string } a second way to submit (`on_submit` gets `alt = true`)
 ---@field allow_empty? boolean an empty text may be submitted
+---@field empty? string the warning for an empty text (default "the comment is empty")
 ---@field mentions? fun(): gg.ui.Candidate[] usernames to complete after "@"
 ---@field on_submit fun(text: string, resolve: boolean, done: fun(ok: boolean), alt: boolean)
 ---@field on_close fun(posted: boolean)
@@ -240,7 +241,7 @@ function Composer:submit(resolve, alt)
   end
   local text = vim.trim(self:text())
   if text == "" and not self.opts.allow_empty then
-    vim.notify("gg.ui: the comment is empty", vim.log.levels.WARN)
+    vim.notify("gg.ui: " .. (self.opts.empty or "the comment is empty"), vim.log.levels.WARN)
     return
   end
   self.saving = true

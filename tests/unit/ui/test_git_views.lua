@@ -1,0 +1,531 @@
+-- The git screens against real temporary repositories: status (stage,
+-- unstage, discard, inline hunks, commit, stash), the diff viewer source,
+-- log, branches, blame and `:GG`.
+local H = require("tests.helpers")
+local config = require("gg.ui.config")
+local stack = require("gg.ui.components.stack")
+local eq = MiniTest.expect.equality
+
+local root, s
+local saved = {}
+local notices
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      H.reset()
+      saved = { columns = vim.o.columns, lines = vim.o.lines, notify = vim.notify, input = vim.ui.input }
+      vim.o.columns, vim.o.lines = 140, 40
+      notices = {}
+      vim.notify = function(msg, level)
+        table.insert(notices, { msg = msg, level = level })
+      end
+      root = H.git_repo()
+      H.write(root, "a.txt", { "one", "two", "three" })
+      H.write(root, "keep.txt", { "k" })
+      H.commit_all(root, "first commit")
+    end,
+    post_case = function()
+      if s and not s:is_closed() then
+        s:close()
+      end
+      s = nil
+      vim.o.columns, vim.o.lines = saved.columns, saved.lines
+      vim.notify, vim.ui.input = saved.notify, saved.input
+      H.rmrf(root)
+      config.setup()
+    end,
+  },
+})
+
+local function keys(k)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(k, true, false, true), "x", false)
+end
+
+local function lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+end
+
+local function porcelain()
+  return vim.trim((H.git(root, { "status", "--porcelain" })))
+end
+
+local function answer(text)
+  vim.ui.input = function(_, cb)
+    cb(text)
+  end
+end
+
+local function last_notice()
+  return notices[#notices] and notices[#notices].msg or ""
+end
+
+-- a screen on a new stack
+local function open(module, ...)
+  local args = { ... }
+  s = stack.new()
+  local view
+  s:push(function(st)
+    view = require(module).open({ stack = st, cfg = config.get(), root = root }, unpack(args))
+    return view.screen
+  end)
+  return view
+end
+
+local function content(view)
+  return lines(view.h:buf("main"))
+end
+
+local function row_of(view, pat)
+  for i, l in ipairs(content(view)) do
+    if l:find(pat, 1, true) then
+      return i
+    end
+  end
+  return nil
+end
+
+local function has(view, pat)
+  return row_of(view, pat) ~= nil
+end
+
+local function status()
+  local v = open("gg.ui.git.status.view")
+  H.wait_for(function()
+    return v.data.status ~= nil
+  end)
+  return v
+end
+
+local function on(view, pat)
+  local at = row_of(view, pat)
+  assert(at, "no row " .. pat .. " in\n" .. table.concat(content(view), "\n"))
+  view.h:set_cursor(at)
+  return at
+end
+
+-- the status after the next reload that satisfies `cond`
+local function reloaded(view, cond)
+  H.wait_for(function()
+    return not view.tasks.load and cond()
+  end, 4000)
+end
+
+T["status: header, sections and the first file under the cursor"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.write(root, "new.txt", "n\n")
+  H.write(root, "b.txt", "b\n")
+  H.git(root, { "add", "b.txt" })
+  local v = status()
+  local header = lines(v.h.header_float.buf)
+  eq(header[1], " ⎇ main  no upstream")
+  eq(header[2]:find("first commit · just now", 1, true) ~= nil or header[2]:find("first commit · ", 1, true) ~= nil, true)
+  local c = content(v)
+  eq(c[1], "")
+  eq(c[2], " ▾ Untracked 1")
+  eq(c[3], "   ?   new.txt")
+  eq(has(v, " ▾ Unstaged 1"), true)
+  eq(has(v, "   M   a.txt"), true)
+  eq(has(v, " ▾ Staged 1"), true)
+  eq(has(v, "   A   b.txt"), true)
+  eq(has(v, " ▾ Recent commits 1"), true)
+  -- the cursor starts on the first file
+  local info = v.h:current()
+  eq(info.item.key, "untracked:new.txt")
+  local footer = vim.api.nvim_win_get_config(v.h.content_float.win).footer
+  local ft = table.concat(vim.tbl_map(function(x)
+    return x[1]
+  end, footer))
+  eq(ft:find("[s] Stage", 1, true) ~= nil, true)
+  eq(ft:find("[P] Push", 1, true) ~= nil, true)
+end
+
+T["status: clean tree"] = function()
+  local v = status()
+  eq(has(v, " Nothing to commit, working tree clean"), true)
+end
+
+T["status: s stages, u unstages, the cursor keeps its line"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.write(root, "keep.txt", { "K" })
+  local v = status()
+  on(v, "   M   a.txt")
+  keys("s")
+  reloaded(v, function()
+    return porcelain():find("M  a.txt", 1, true) ~= nil and has(v, " ▾ Staged 1")
+  end)
+  eq(porcelain(), "M  a.txt\n M keep.txt")
+  -- the cursor is on the next unstaged file now (same line)
+  eq(v.h:current().item.key, "unstaged:keep.txt")
+  on(v, "   M   a.txt")
+  eq(v.h:current().item.section, "staged")
+  keys("u")
+  reloaded(v, function()
+    return porcelain() == "M a.txt\n M keep.txt" and has(v, " ▾ Unstaged 2")
+  end)
+  -- a section header stages every file in it
+  on(v, " ▾ Unstaged 2")
+  keys("s")
+  reloaded(v, function()
+    return porcelain() == "M  a.txt\nM  keep.txt" and has(v, " ▾ Staged 2")
+  end)
+  keys("U")
+  reloaded(v, function()
+    return porcelain() == "M a.txt\n M keep.txt" and has(v, " ▾ Unstaged 2")
+  end)
+  keys("S")
+  reloaded(v, function()
+    return porcelain() == "M  a.txt\nM  keep.txt" and has(v, " ▾ Staged 2")
+  end)
+end
+
+T["status: keys that do not apply say why"] = function()
+  H.write(root, "b.txt", "b\n")
+  H.git(root, { "add", "b.txt" })
+  local v = status()
+  on(v, "   A   b.txt")
+  keys("x")
+  eq(last_notice(), "gg.ui: Unstage it first ([u])")
+  keys("s")
+  eq(last_notice(), "gg.ui: Already staged")
+  on(v, " ▾ Recent commits")
+  keys("u")
+  eq(last_notice(), "gg.ui: Nothing to unstage here")
+end
+
+T["status: x discards after asking, deletes untracked files"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.write(root, "new.txt", "n\n")
+  local v = status()
+  on(v, "   M   a.txt")
+  answer("n")
+  keys("x")
+  H.flush(50)
+  eq(porcelain(), "M a.txt\n?? new.txt")
+  answer("y")
+  keys("x")
+  reloaded(v, function()
+    return porcelain() == "?? new.txt"
+  end)
+  eq(H.read(root .. "/a.txt"), "one\ntwo\nthree\n")
+  on(v, "   ?   new.txt")
+  keys("x")
+  reloaded(v, function()
+    return porcelain() == ""
+  end)
+  eq(vim.uv.fs_stat(root .. "/new.txt"), nil)
+end
+
+T["status: inline diff, stage one hunk and selected lines"] = function()
+  local many = {}
+  for i = 1, 30 do
+    table.insert(many, "l" .. i)
+  end
+  H.write(root, "a.txt", many)
+  H.commit_all(root, "thirty lines")
+  local changed = vim.deepcopy(many)
+  changed[2] = "L2"
+  changed[25] = "L25"
+  changed[26] = "L26"
+  H.write(root, "a.txt", changed)
+  local v = status()
+  on(v, "   M   a.txt")
+  keys("=")
+  H.wait_for(function()
+    return has(v, "      @@ -1,5 +1,5 @@")
+  end)
+  eq(has(v, "      -l2"), true)
+  eq(has(v, "      +L2"), true)
+  -- the first hunk only
+  on(v, "      +L2")
+  keys("s")
+  reloaded(v, function()
+    return (H.git(root, { "diff", "--cached" })):find("+L2", 1, true) ~= nil and has(v, " ▾ Staged 1")
+  end)
+  local cached = H.git(root, { "diff", "--cached" })
+  eq(cached:find("L25", 1, true), nil)
+  -- the inline diff stays open and follows the file
+  H.wait_for(function()
+    return has(v, "      -l25") and not has(v, "      -l2\n")
+  end)
+  -- one line of the second hunk, in visual mode
+  local first = row_of(v, "      -l25")
+  local last = row_of(v, "      +L25")
+  v.h:set_cursor(first)
+  keys("V" .. (last - first) .. "js")
+  reloaded(v, function()
+    return (H.git(root, { "diff", "--cached" })):find("+L25", 1, true) ~= nil
+  end)
+  local wt = H.git(root, { "diff" })
+  eq(wt:find("+L26", 1, true) ~= nil, true)
+  eq(wt:find("+L25", 1, true), nil)
+  -- = hides it again
+  on(v, "   M   a.txt")
+  keys("=")
+  eq(has(v, "      @@"), false)
+end
+
+T["status: c commits in the composer, C amends"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  local v = status()
+  keys("c")
+  eq(last_notice(), "gg.ui: Nothing staged · [s] stages the file under the cursor")
+  on(v, "   M   a.txt")
+  keys("s")
+  reloaded(v, function()
+    return has(v, " ▾ Staged 1")
+  end)
+  keys("c")
+  H.wait_for(function()
+    return vim.api.nvim_win_get_config(vim.api.nvim_get_current_win()).zindex == 150
+  end)
+  local cw = vim.api.nvim_get_current_win()
+  eq(vim.bo[vim.api.nvim_win_get_buf(cw)].filetype, "gitcommit")
+  eq(vim.api.nvim_win_get_config(cw).title[1][1], " Commit · 1 file staged ")
+  -- the staged file's diff is shown meanwhile
+  H.wait_for(function()
+    return has(v, "      +TWO")
+  end)
+  vim.cmd("stopinsert")
+  vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(cw), 0, -1, false, { "feat: second", "", "the body" })
+  keys("<C-s>")
+  H.wait_for(function()
+    return (H.git(root, { "log", "-1", "--format=%s" })):find("feat: second", 1, true) ~= nil
+  end, 4000)
+  H.wait_for(function()
+    return not vim.api.nvim_win_is_valid(cw)
+  end)
+  eq(last_notice():find("^gg.ui: Committed %x+ feat: second") ~= nil, true)
+  reloaded(v, function()
+    return has(v, "feat: second") and not has(v, "Staged")
+  end)
+  eq(has(v, "      +TWO"), false)
+  -- amend: seeded with the message
+  keys("C")
+  H.wait_for(function()
+    return vim.api.nvim_win_get_config(vim.api.nvim_get_current_win()).zindex == 150
+  end)
+  cw = vim.api.nvim_get_current_win()
+  eq(lines(vim.api.nvim_win_get_buf(cw)), { "feat: second", "", "the body" })
+  vim.cmd("stopinsert")
+  vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(cw), 0, 1, false, { "feat: reworded" })
+  keys("<C-s>")
+  H.wait_for(function()
+    return (H.git(root, { "log", "-1", "--format=%s" })):find("feat: reworded", 1, true) ~= nil
+  end, 4000)
+  eq(vim.trim((H.git(root, { "rev-list", "--count", "HEAD" }))), "2")
+end
+
+T["status: stash, apply, pop and drop"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  local v = status()
+  answer("my wip")
+  keys("Z")
+  reloaded(v, function()
+    return has(v, " ▾ Stashes 1")
+  end)
+  eq(porcelain(), "")
+  eq(has(v, "On main: my wip"), true)
+  on(v, "On main: my wip")
+  keys("a")
+  reloaded(v, function()
+    return porcelain() == "M a.txt"
+  end)
+  eq(has(v, " ▾ Stashes 1"), true)
+  H.git(root, { "checkout", "--", "a.txt" })
+  v:load()
+  reloaded(v, function()
+    return not has(v, "Unstaged")
+  end)
+  on(v, "On main: my wip")
+  keys("A")
+  reloaded(v, function()
+    return porcelain() == "M a.txt" and not has(v, "Stashes")
+  end)
+  answer("")
+  keys("Z")
+  reloaded(v, function()
+    return has(v, " ▾ Stashes 1")
+  end)
+  on(v, "stash@{0}")
+  answer("y")
+  keys("x")
+  reloaded(v, function()
+    return not has(v, "Stashes")
+  end)
+  eq(vim.trim((H.git(root, { "stash", "list" }))), "")
+end
+
+T["status: refreshes after a write while on top"] = function()
+  local v = status()
+  eq(has(v, "Nothing to commit"), true)
+  H.write(root, "a.txt", { "changed" })
+  vim.api.nvim_exec_autocmds("BufWritePost", { pattern = "*" })
+  H.wait_for(function()
+    return has(v, "   M   a.txt")
+  end, 3000)
+end
+
+T["status: <CR> opens the diff viewer; s there stages a hunk"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.write(root, "new.txt", { "n1", "n2" })
+  local v = status()
+  on(v, "   M   a.txt")
+  keys("<CR>")
+  local top = s:top()
+  H.wait_for(function()
+    return top ~= v.screen
+  end)
+  local dvbuf = vim.api.nvim_get_current_buf()
+  H.wait_for(function()
+    return table.concat(lines(dvbuf), "\n"):find("TWO", 1, true) ~= nil
+  end)
+  local text = lines(dvbuf)
+  local at
+  for i, l in ipairs(text) do
+    if l:find("+ TWO", 1, true) then
+      at = i
+    end
+  end
+  assert(at, table.concat(text, "\n"))
+  vim.api.nvim_win_set_cursor(0, { at, 0 })
+  keys("s")
+  H.wait_for(function()
+    return porcelain():find("M  a.txt", 1, true) ~= nil
+  end)
+  -- back: the status refreshed
+  keys("q")
+  reloaded(v, function()
+    return has(v, " ▾ Staged 1")
+  end)
+  -- the untracked file is shown whole in the worktree diff
+  on(v, "   ?   new.txt")
+  keys("<CR>")
+  H.wait_for(function()
+    return table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("+ n2", 1, true) ~= nil
+  end)
+end
+
+T["log: commits, more, <CR> opens a commit"] = function()
+  for i = 1, 3 do
+    H.write(root, "a.txt", { "v" .. i })
+    H.commit_all(root, "commit " .. i)
+  end
+  local logv = require("gg.ui.git.log.view")
+  local per = logv.PER_PAGE
+  logv.PER_PAGE = 2
+  local ok, err = pcall(function()
+    local v = open("gg.ui.git.log.view")
+    H.wait_for(function()
+      return v.data.status == "ready"
+    end)
+    local c = content(v)
+    eq(c[2]:find("commit 3", 1, true) ~= nil, true)
+    eq(c[2]:find("HEAD → main", 1, true) ~= nil, true)
+    eq(c[4], " [P] more")
+    keys("P")
+    H.wait_for(function()
+      return #v.data.commits == 4
+    end)
+    eq(has(v, "first commit"), true)
+    eq(has(v, "[P] more"), false)
+    on(v, "commit 2")
+    keys("y")
+    eq(#vim.fn.getreg('"'), 40)
+    keys("<CR>")
+    H.wait_for(function()
+      return table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("+ v2", 1, true) ~= nil
+    end)
+  end)
+  logv.PER_PAGE = per
+  assert(ok, err)
+end
+
+T["branches: create, switch, rename, delete"] = function()
+  local v = open("gg.ui.git.branches.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  eq(content(v)[2], " ▾ Local 1")
+  eq(vim.startswith(content(v)[3], " ● main"), true)
+  answer("topic")
+  keys("n")
+  H.wait_for(function()
+    return vim.trim((H.git(root, { "branch", "--show-current" }))) == "topic"
+  end)
+  H.wait_for(function()
+    return has(v, " ● topic")
+  end)
+  on(v, "  main")
+  keys("<CR>")
+  H.wait_for(function()
+    return vim.trim((H.git(root, { "branch", "--show-current" }))) == "main"
+  end)
+  H.wait_for(function()
+    return has(v, " ● main")
+  end)
+  on(v, "  topic")
+  answer("renamed")
+  keys("r")
+  H.wait_for(function()
+    return has(v, "  renamed")
+  end)
+  on(v, "  renamed")
+  answer("y")
+  keys("x")
+  H.wait_for(function()
+    return not has(v, "renamed")
+  end)
+  eq(vim.trim((H.git(root, { "branch", "--list", "renamed" }))), "")
+  on(v, " ● main")
+  keys("x")
+  eq(last_notice(), "gg.ui: Switch to another branch first")
+end
+
+T["blame: lines with their commits, unsaved text"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.commit_all(root, "second")
+  local v = open("gg.ui.git.blame.view", { path = "a.txt", lnum = 2, contents = "one\nTWO\nthree\nfour\n" })
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  local c = content(v)
+  eq(#c, 5)
+  eq(c[2]:find("Test User", 1, true) ~= nil, true)
+  eq(vim.endswith(c[2], "│ one"), true)
+  eq(c[5]:find("Not committed yet", 1, true) ~= nil, true)
+  -- the cursor starts on line 2; the header shows its commit
+  eq(v.h:current().line.line, 2)
+  eq(lines(v.h.header_float.buf)[2]:find("second", 1, true) ~= nil, true)
+  v.h:set_cursor(5)
+  keys("<CR>")
+  eq(last_notice(), "gg.ui: The line is not committed yet")
+  v.h:set_cursor(3)
+  keys("<CR>")
+  H.wait_for(function()
+    return table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("+ TWO", 1, true) ~= nil
+  end)
+end
+
+T[":GG opens the status of the current buffer's repository"] = function()
+  vim.cmd("runtime plugin/gg.lua")
+  H.write(root, "a.txt", { "changed" })
+  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/keep.txt"))
+  vim.cmd("GG")
+  H.wait_for(function()
+    return vim.bo[vim.api.nvim_get_current_buf()].filetype == "gg_ui_detail_git_status"
+      and table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("a.txt", 1, true) ~= nil
+  end)
+  keys("Q")
+  eq(vim.api.nvim_buf_get_name(0), root .. "/keep.txt")
+  local complete = require("gg.ui.git").complete
+  eq(complete("b", "GG b"), { "branches", "blame" })
+  eq(complete("", "GG diff "), { "--staged" })
+  vim.cmd("GG nope")
+  H.wait_for(function()
+    return last_notice():find("unknown subcommand", 1, true) ~= nil
+  end)
+  vim.cmd("bwipeout!")
+end
+
+return T

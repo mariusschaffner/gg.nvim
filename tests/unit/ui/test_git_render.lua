@@ -1,0 +1,328 @@
+-- The pure parts of the git screens: status model and render, log,
+-- branches and blame renderers, the diff source's file specs.
+local H = require("tests.helpers")
+local blame_render = require("gg.ui.git.blame.render")
+local branches_render = require("gg.ui.git.branches.render")
+local format = require("gg.ui.git.format")
+local gdiff = require("gg.diff")
+local log_render = require("gg.ui.git.log.render")
+local model = require("gg.ui.git.status.model")
+local render = require("gg.ui.git.status.render")
+local source = require("gg.ui.git.source")
+local text = require("gg.ui.lib.text")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local NOW = 1767225600 -- 2026-01-01T00:00:00Z
+
+local function entry(xy, path, kind, extra)
+  local x, y = xy:sub(1, 1), xy:sub(2, 2)
+  local e = {
+    path = path,
+    kind = kind or "changed",
+    index = x,
+    worktree = y,
+    staged = kind ~= "unmerged" and x ~= "." and x ~= "?",
+    unstaged = kind ~= "unmerged" and y ~= "." and y ~= "?",
+    conflicted = kind == "unmerged",
+    submodule = false,
+  }
+  return vim.tbl_extend("force", e, extra or {})
+end
+
+local function commit(sha, subject, extra)
+  return vim.tbl_extend("force", {
+    sha = sha .. string.rep("0", 40 - #sha),
+    short_sha = sha:sub(1, 7),
+    parents = { "p" },
+    author = { name = "Test User", email = "test@example.com" },
+    authored_at = NOW - 7200,
+    committer = { name = "Test User", email = "test@example.com" },
+    committed_at = NOW - 7200,
+    refs = {},
+    subject = subject,
+    body = "",
+  }, extra or {})
+end
+
+local STATUS = {
+  branch = { oid = "abc", head = "main", detached = false, upstream = "origin/main", ahead = 2, behind = 1 },
+  entries = {
+    entry("UU", "c.txt", "unmerged"),
+    entry("??", "new.txt", "untracked"),
+    entry(".M", "a.txt"),
+    entry("MM", "both.txt"),
+    entry("R.", "renamed.txt", "renamed", { orig_path = "old.txt", score = 100 }),
+    entry("A.", "b.txt"),
+    entry("!!", "ignored.txt", "ignored"),
+  },
+}
+
+local function keys_of(sections)
+  local out = {}
+  for _, s in ipairs(sections) do
+    local items = {}
+    for _, it in ipairs(s.items) do
+      table.insert(items, it.key .. " " .. (it.letter or ""))
+    end
+    out[s.key] = items
+  end
+  return out
+end
+
+T["model: sections in order, a file in each section it belongs to"] = function()
+  local stashes = { { index = 0, ref = "stash@{0}", sha = "s1", date = NOW, message = "On main: wip" } }
+  local sections = model.sections(STATUS, stashes, { commit("1234567", "one") })
+  eq(vim.tbl_map(function(s)
+    return s.key
+  end, sections), { "conflicts", "untracked", "unstaged", "staged", "stashes", "commits" })
+  eq(keys_of(sections), {
+    conflicts = { "conflicts:c.txt UU" },
+    untracked = { "untracked:new.txt ?" },
+    unstaged = { "unstaged:a.txt M", "unstaged:both.txt M" },
+    staged = { "staged:both.txt M", "staged:renamed.txt R", "staged:b.txt A" },
+    stashes = { "stashes:s1 " },
+    commits = { "commits:1234567000000000000000000000000000000000 " },
+  })
+  eq(sections[4].items[2].orig_path, "old.txt")
+  eq(model.staged_count(sections), 3)
+  eq(model.paths(sections[4]), { "both.txt", "renamed.txt", "b.txt" })
+  eq(model.clean(sections), false)
+  eq(model.clean(model.sections({ branch = STATUS.branch, entries = {} }, stashes, {})), true)
+  eq(model.staged_count({}), 0)
+end
+
+T["model: parts from selected lines, line_index, operation"] = function()
+  local hunks = gdiff.parse("@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n@@ -10,2 +10,3 @@\n x\n+y\n z\n")
+  local parts = model.parts(hunks, { { hunk = 2, line = 2 }, { hunk = 1, line = 3 }, { hunk = 1, line = 2 } })
+  eq(#parts, 2)
+  eq(parts[1].hunk, hunks[1])
+  eq({ parts[1].first, parts[1].last }, { 2, 3 })
+  eq({ parts[2].first, parts[2].last }, { 2, 2 })
+  eq(model.line_index(hunks[1], { type = "add", new_line = 2 }), 3)
+  eq(model.line_index(hunks[1], { type = "delete", old_line = 2 }), 2)
+  eq(model.line_index(hunks[1], { type = "add", new_line = 9 }), nil)
+  eq(model.operation({ MERGE_HEAD = true }), "merging")
+  eq(model.operation({ ["rebase-merge"] = true, MERGE_HEAD = true }), "rebasing")
+  eq(model.operation({ CHERRY_PICK_HEAD = true }), "cherry-picking")
+  eq(model.operation({ REVERT_HEAD = true }), "reverting")
+  eq(model.operation({}), nil)
+end
+
+local function seg_text(segs)
+  return table.concat(vim.tbl_map(function(s)
+    return s[1]
+  end, segs))
+end
+
+T["format: branch line, decorations, letters, ages"] = function()
+  eq(seg_text(format.branch(STATUS.branch)), "⎇ main → origin/main  ↑2  ↓1")
+  eq(seg_text(format.branch({ oid = "a", head = "main", upstream = "origin/main", ahead = 0, behind = 0 })), "⎇ main → origin/main  ✓ up to date")
+  eq(seg_text(format.branch({ oid = "a", head = "main", upstream = "origin/main" })), "⎇ main → origin/main  gone")
+  eq(seg_text(format.branch({ oid = "a", head = "topic" })), "⎇ topic  no upstream")
+  eq(seg_text(format.branch({ head = "main" })), "⎇ main  no commits yet")
+  eq(seg_text(format.branch({ oid = "1234567890", detached = true })), "⎇ detached at 1234567")
+  local refs = {
+    { kind = "head", name = "HEAD", ref = "HEAD" },
+    { kind = "branch", name = "main", ref = "refs/heads/main", current = true },
+    { kind = "remote", name = "origin/main", ref = "refs/remotes/origin/main" },
+    { kind = "tag", name = "v1.0", ref = "refs/tags/v1.0" },
+  }
+  eq(seg_text(format.decorations(refs)), "HEAD → main origin/main v1.0 ")
+  eq(seg_text(format.decorations({ { kind = "head", name = "HEAD", ref = "HEAD" }, refs[4] })), "HEAD v1.0 ")
+  eq(format.letter_hl("A"), "GitlabGitAdded")
+  eq(format.letter_hl("UU"), "GitlabGitConflict")
+  eq(format.letter_hl("?"), "GitlabGitUntracked")
+  eq(format.letter_hl("X"), "GitlabDetailMuted")
+  eq(format.age(NOW - 7200, NOW), "2h")
+  eq(format.ago(NOW - 7200, NOW), "2h ago")
+  eq(format.ago(NOW, NOW), "just now")
+  eq(format.ago(nil, NOW), "")
+  eq(format.home("/home/u/src/x", "/home/u"), "~/src/x")
+  eq(format.home("/srv/x", "/home/u"), "/srv/x")
+end
+
+local function data(extra)
+  local sections = model.sections(STATUS, {}, { commit("1234567", "first commit") })
+  return vim.tbl_extend("force", {
+    root = "/home/u/src/proj",
+    status = STATUS,
+    head = commit("1234567", "first commit"),
+    sections = sections,
+    folded = {},
+    expanded = {},
+    now = NOW,
+  }, extra or {})
+end
+
+T["render: header with the branch, HEAD and the operation"] = function()
+  local d, title = render.header(data({ operation = "merging" }), 80)
+  eq(d.lines[1], " ⎇ main → origin/main  ↑2  ↓1")
+  eq(d.lines[2], " 1234567 first commit · 2h ago · merging")
+  local t = table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, title))
+  eq(t:find("git › proj", 1, true) ~= nil, true)
+  eq(t:find("/home/u/src/proj", 1, true) ~= nil or t:find("~", 1, true) ~= nil, true)
+  eq(text.width(t), 80)
+  local loading = render.header({ root = "/r", sections = {}, folded = {}, expanded = {}, now = NOW }, 40)
+  eq(loading.lines[1], " Loading…")
+end
+
+T["render: sections, rows and their metadata"] = function()
+  local d = render.content(data(), 70)
+  eq(d.lines[1], " ▾ Conflicts 1")
+  eq(d.rows[1], { kind = "section", section = "conflicts" })
+  eq(d.lines[2], "   UU  c.txt")
+  eq(d.rows[2].kind, "item")
+  eq(d.rows[2].item.key, "conflicts:c.txt")
+  local all = table.concat(d.lines, "\n")
+  eq(all:find("   R   old.txt → renamed.txt", 1, true) ~= nil, true)
+  eq(all:find(" ▾ Recent commits 1", 1, true) ~= nil, true)
+  -- the commit row: sha, subject, age on the right
+  local last = d.lines[#d.lines]
+  eq(vim.startswith(last, "   1234567  first commit"), true)
+  eq(vim.endswith(last, "2h"), true)
+  -- folded sections show only their header
+  local f = render.content(data({ folded = { unstaged = true } }), 70)
+  local s = table.concat(f.lines, "\n")
+  eq(s:find(" ▸ Unstaged 2", 1, true) ~= nil, true)
+  eq(s:find("a.txt", 1, true), nil)
+  -- clean tree
+  local clean = render.content(data({ sections = model.sections({ branch = STATUS.branch, entries = {} }, {}, {}) }), 70)
+  eq(clean.lines[1], " Nothing to commit, working tree clean")
+  -- loading and errors
+  eq(render.content({ root = "/r", sections = {}, folded = {}, expanded = {}, now = NOW }, 40).lines, { " Loading…" })
+  eq(render.content({ root = "/r", err = "boom", sections = {}, folded = {}, expanded = {}, now = NOW }, 40).lines, { " boom" })
+end
+
+T["render: an inline diff under its file"] = function()
+  local hunks = gdiff.parse("@@ -1,2 +1,2 @@\n a\n-b\n+B\n")
+  local d = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = hunks } } }), 70)
+  local at
+  for i, l in ipairs(d.lines) do
+    if l == "   M   a.txt" then
+      at = i
+    end
+  end
+  eq(d.lines[at + 1], "      @@ -1,2 +1,2 @@")
+  eq(d.rows[at + 1].kind, "hunk")
+  eq(d.lines[at + 2], "       a")
+  eq(d.lines[at + 3], "      -b")
+  eq(d.lines[at + 4], "      +B")
+  eq({ d.rows[at + 4].kind, d.rows[at + 4].hunk, d.rows[at + 4].line }, { "diff", 1, 3 })
+  local loading = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "loading" } } }), 70)
+  eq(table.concat(loading.lines, "\n"):find("      Loading…", 1, true) ~= nil, true)
+  local bin = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = {}, section = { binary = true } } } }), 70)
+  eq(table.concat(bin.lines, "\n"):find("binary file", 1, true) ~= nil, true)
+end
+
+T["log render: rows, more, empty"] = function()
+  local c = commit("abcdef1", "a subject", { refs = { { kind = "branch", name = "main", ref = "refs/heads/main" } } })
+  local row = log_render.row(c, 80, NOW)
+  local s = row:result()
+  eq(vim.startswith(s, " abcdef1  main a subject"), true)
+  eq(vim.endswith(s, "Test User          2h"), true)
+  eq(text.width(s), 80)
+  local d = log_render.content({ root = "/r", commits = { c }, status = "ready", more = true, loading_more = false, now = NOW, more_key = "P" }, 80)
+  eq(#d.lines, 2)
+  eq(d.rows[1], { kind = "commit", commit = c })
+  eq(d.lines[2], " [P] more")
+  eq(d.rows[2], { kind = "more" })
+  eq(log_render.content({ root = "/r", commits = {}, status = "ready", more = false, now = NOW }, 80).lines, { " No commits yet" })
+  eq(log_render.content({ root = "/r", commits = {}, status = "loading", more = false, now = NOW }, 80).lines, { " Loading…" })
+  local _, title = log_render.header({ root = "/x/proj", rev = "topic", commits = {}, now = NOW }, 60)
+  local t = table.concat(vim.tbl_map(function(ch)
+    return ch[1]
+  end, title))
+  eq(t:find("git › proj › log", 1, true) ~= nil, true)
+  eq(t:find("topic", 1, true) ~= nil, true)
+end
+
+T["branches render: sections, current first, upstream state"] = function()
+  local refs = {
+    { kind = "branch", name = "zeta", ref = "refs/heads/zeta", current = false, subject = "z", date = NOW - 60 },
+    { kind = "branch", name = "main", ref = "refs/heads/main", current = true, upstream = "origin/main", ahead = 1, behind = 0, subject = "m", date = NOW - 3600 },
+    { kind = "branch", name = "gone", ref = "refs/heads/gone", current = false, upstream = "origin/gone", gone = true, subject = "g" },
+    { kind = "remote", name = "origin/main", ref = "refs/remotes/origin/main", remote = "origin", subject = "m" },
+    { kind = "tag", name = "v1", ref = "refs/tags/v1", subject = "t1", date = NOW - 100 },
+    { kind = "tag", name = "v2", ref = "refs/tags/v2", subject = "t2", date = NOW - 10 },
+  }
+  local sections = branches_render.sections(refs)
+  eq(vim.tbl_map(function(s)
+    return s.key
+  end, sections), { "local", "remote", "tags" })
+  eq(vim.tbl_map(function(r)
+    return r.name
+  end, sections[1].refs), { "main", "gone", "zeta" })
+  eq(vim.tbl_map(function(r)
+    return r.name
+  end, sections[3].refs), { "v2", "v1" })
+  local d = branches_render.content({ root = "/r", sections = sections, folded = {}, status = "ready", now = NOW }, 90)
+  eq(d.lines[1], " ▾ Local 3")
+  eq(vim.startswith(d.lines[2], " ● main"), true)
+  eq(d.lines[2]:find("→ origin/main ↑1", 1, true) ~= nil, true)
+  eq(d.lines[3]:find("→ origin/gone gone", 1, true) ~= nil, true)
+  eq(d.rows[2].kind, "ref")
+  eq(d.rows[2].ref.name, "main")
+  local folded = branches_render.content({ root = "/r", sections = sections, folded = { ["local"] = true }, status = "ready", now = NOW }, 90)
+  eq(folded.lines[1], " ▸ Local 3")
+  eq(folded.lines[2], "")
+  eq(folded.lines[3], " ▾ Remote 1")
+end
+
+T["blame render: the commit on the first line of each run"] = function()
+  local b = {
+    lines = {
+      { line = 1, orig_line = 1, sha = "aaaaaaa111", text = "one" },
+      { line = 2, orig_line = 2, sha = "aaaaaaa111", text = "two" },
+      { line = 3, orig_line = 3, sha = "0000000000", text = "three\t!" },
+    },
+    commits = {
+      aaaaaaa111 = { sha = "aaaaaaa111", author = { name = "Test User" }, committed_at = NOW - 7200, summary = "first" },
+      ["0000000000"] = { sha = "0000000000", uncommitted = true, author = { name = "Not Committed Yet" } },
+    },
+  }
+  local d = blame_render.content({ root = "/r", path = "f.txt", blame = b, status = "ready", now = NOW }, 80)
+  eq(d.lines[1], " aaaaaaa Test User        2h │ one")
+  eq(d.lines[2], "                             │ two")
+  eq(vim.startswith(d.lines[3], " Not committed yet"), true)
+  eq(vim.endswith(d.lines[3], "│ three\t!"), true)
+  eq(d.rows[1].commit.summary, "first")
+  local hd = blame_render.header({ root = "/r", path = "f.txt", now = NOW }, 60, b.commits.aaaaaaa111)
+  eq(hd.lines[1], " f.txt")
+  eq(vim.startswith(hd.lines[2], " aaaaaaa  first"), true)
+  eq(vim.endswith(hd.lines[2], "Test User · 2h ago"), true)
+end
+
+T["source: file specs and the diff of an untracked file"] = function()
+  local sections = gdiff.split(table.concat({
+    "diff --git a/a.txt b/a.txt",
+    "index 1..2 100644",
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1 +1 @@",
+    "-a",
+    "+b",
+    "",
+  }, "\n"))
+  local specs = source.specs(sections, { { path = "new.txt", diff = "@@ -0,0 +1 @@\n+x\n" }, { path = "img.bin" } })
+  eq(#specs, 3)
+  eq({ specs[1].new_path, specs[1].status, specs[1].raw == sections[1] }, { "a.txt", "M", true })
+  eq({ specs[2].new_path, specs[2].status, specs[2].raw.untracked }, { "new.txt", "A", true })
+  eq(specs[3].unavailable, "binary or too large")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  H.write(dir, "t.txt", "one\ntwo\n")
+  H.write(dir, "b.bin", "a\0b")
+  H.write(dir, "e.txt", "")
+  eq(source.added_diff(dir .. "/t.txt"), "@@ -0,0 +1,2 @@\n+one\n+two\n")
+  eq(source.added_diff(dir .. "/b.bin"), nil)
+  eq(source.added_diff(dir .. "/e.txt"), "")
+  eq(source.added_diff(dir .. "/missing"), nil)
+  eq(source.untracked({ entries = { entry("??", "u", "untracked"), entry(".M", "m") } }), { "u" })
+  H.rmrf(dir)
+end
+
+return T

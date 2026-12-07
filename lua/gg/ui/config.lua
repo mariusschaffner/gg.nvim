@@ -105,6 +105,29 @@ local M = {}
 ---@field open_file gg.ui.Keymap Artifacts: open the file in a read-only buffer (default "o")
 ---@field yank_path gg.ui.Keymap Artifacts: copy the path inside the artifact (default "y")
 ---@field yank_url gg.ui.Keymap Artifacts: copy the GitLab web URL (default "Y")
+---@field git_stage gg.ui.Keymap Git status: stage the file, section, hunk or selected lines (default "s")
+---@field git_unstage gg.ui.Keymap Git status: unstage the file, section, hunk or selected lines (default "u")
+---@field git_discard gg.ui.Keymap Git status: discard the change (asks first); drop a stash (default "x")
+---@field git_stage_all gg.ui.Keymap Git status: stage everything (default "S")
+---@field git_unstage_all gg.ui.Keymap Git status: unstage everything (default "U")
+---@field git_inline_diff gg.ui.Keymap Git status: show or hide the file's diff under its row (default "=")
+---@field git_commit gg.ui.Keymap Git status: commit the staged changes (default "c")
+---@field git_amend gg.ui.Keymap Git status: amend the last commit (default "C")
+---@field git_stash gg.ui.Keymap Git status: stash every change (default "Z")
+---@field git_stash_apply gg.ui.Keymap Git status: apply the stash under the cursor (default "a")
+---@field git_stash_pop gg.ui.Keymap Git status: pop the stash under the cursor (default "A")
+---@field git_branches gg.ui.Keymap Git status: the branches screen (default "b")
+---@field git_log gg.ui.Keymap Git status and branches: the log (default "l")
+---@field git_blame gg.ui.Keymap Git status: blame the file under the cursor (default "B")
+---@field git_fetch gg.ui.Keymap Git: fetch (default "f")
+---@field git_pull gg.ui.Keymap Git: pull, fast-forward only (default "p")
+---@field git_push gg.ui.Keymap Git: push the current branch (default "P")
+---@field git_yank gg.ui.Keymap Git log and blame: copy the commit's sha (default "y")
+---@field git_switch gg.ui.Keymap Git branches: switch to the branch (default "<CR>")
+---@field git_new_branch gg.ui.Keymap Git branches: create a branch from the one under the cursor (default "n")
+---@field git_rename_branch gg.ui.Keymap Git branches: rename the branch (default "r")
+---@field git_delete_branch gg.ui.Keymap Git branches: delete the branch (asks first) (default "x")
+---@field git_upstream gg.ui.Keymap Git branches: set the branch's upstream (default "u")
 
 ---@class gg.ui.ArtifactsConfig
 ---@field show_expired boolean show expired artifacts (dimmed, not browsable)
@@ -234,6 +257,29 @@ local function defaults()
       open_file = "o",
       yank_path = "y",
       yank_url = "Y",
+      git_stage = "s",
+      git_unstage = "u",
+      git_discard = "x",
+      git_stage_all = "S",
+      git_unstage_all = "U",
+      git_inline_diff = "=",
+      git_commit = "c",
+      git_amend = "C",
+      git_stash = "Z",
+      git_stash_apply = "a",
+      git_stash_pop = "A",
+      git_branches = "b",
+      git_log = "l",
+      git_blame = "B",
+      git_fetch = "f",
+      git_pull = "p",
+      git_push = "P",
+      git_yank = "y",
+      git_switch = "<CR>",
+      git_new_branch = "n",
+      git_rename_branch = "r",
+      git_delete_branch = "x",
+      git_upstream = "u",
     },
     order = {},
     pipeline_refresh_ms = 10000,

@@ -1060,16 +1060,36 @@ gg.git.show.file({root}, {path}, {rev})                   *gg.git.show.file()*
 facades: `require("gg")`, `require("gg.gitlab")` and `require("gg.git")`).
 It needs the hosts from |gg-setup|; its own options are separate.
 
+                                                                         *:GG*
+:GG [subcommand] [args]
+    The local repository (|gg-ui-git|): the repository of the current
+    buffer's file, else of the current directory.
+      `:GG`, `:GG status`   the status screen |gg-ui-git-status|
+      `:GG commit`          the status screen with the commit composer open
+      `:GG log [rev]`       the log of HEAD, or of [rev] |gg-ui-git-log|
+      `:GG branches`        local and remote branches, tags
+                            |gg-ui-git-branches|
+      `:GG blame`           blame of the current buffer (its unsaved text
+                            counts as "Not committed yet") |gg-ui-git-blame|
+      `:GG diff`            the unstaged changes in the diff viewer;
+                            `--staged` the staged ones; `<rev>` the working
+                            tree against <rev>; `<a>..<b>` two revisions
+      `:GG fetch [--all]`, `:GG pull`, `:GG push`
+                            without a screen: a notice when they start,
+                            git's progress, the result
+      `:GG stash [message]` stash every change (untracked files included)
+      `:GG gitlab [project]` the GitLab picker, as |:Gitlab|
+    Subcommands complete with `<Tab>`.
+
                                                                      *:Gitlab*
 :Gitlab [project]
     Open the picker over the whole editor, on the issues view (`<Tab>`
     switches to merge requests, pipelines and artifacts, see |gg-ui-mrs|,
     |gg-ui-pipelines| and |gg-ui-artifacts|). [project] is
     `group/project`, `host/group/project` or a remote URL. Without it, the
-    `origin` remote of the current directory is used (`git remote get-url
-    origin`, run asynchronously). gg runs git only for this and for the
-    creation popups (the current branch, and a push you confirm). With several
-    configured hosts, name the host.
+    `origin` remote of the current directory is used (read through
+    |gg-git|, asynchronously). With several configured hosts, name the
+    host.
 
 gg.ui.open({opts})                                              *gg.ui.open()*
     Open the picker from Lua. `{ project?, host?, cwd?, view? }`: `project`
@@ -1131,6 +1151,15 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         fold_open = "zo", fold_close = "zc",
         fold_close_all = "zM", fold_open_all = "zR",
         download = "d", open_file = "o", yank_path = "y", yank_url = "Y",
+        -- the git screens (|gg-ui-git|); `o` is open_file, `<CR>` open_item
+        git_stage = "s", git_unstage = "u", git_discard = "x",
+        git_stage_all = "S", git_unstage_all = "U", git_inline_diff = "=",
+        git_commit = "c", git_amend = "C",
+        git_stash = "Z", git_stash_apply = "a", git_stash_pop = "A",
+        git_branches = "b", git_log = "l", git_blame = "B",
+        git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
+        git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
+        git_delete_branch = "x", git_upstream = "u",
       },
       order = {},            -- { top?, milestones?, issues? } comparators
       pipeline_refresh_ms = 10000,    -- live refresh of active pipelines in
@@ -1527,6 +1556,84 @@ Creating                                                        *gg-ui-create*
     `_`, not starting with a digit) and appear once; other lines get a
     diagnostic and block the run. `<C-s>` runs the pipeline and opens it.
 
+Git screens                                                      *gg-ui-git*
+    |:GG| opens the status of a repository. Every other git screen (the
+    diff viewer, log, branches, blame) is pushed on top of it: `q` goes
+    back, `Q` closes them all. Changes run through |gg-git| (nothing runs
+    in a terminal, nothing prompts); a failure shows git's own message.
+    Keys that do not apply where the cursor is say why.
+
+    Status                                                *gg-ui-git-status*
+    The header has the branch (`⎇ main → origin/main  ↑2  ↓1`, `no
+    upstream`, `gone`, `detached at 1a2b3c4`, `no commits yet`) and HEAD's
+    commit, with `· merging` (rebasing, cherry-picking, reverting) during
+    such an operation. Below, each when it has entries: Conflicts,
+    Untracked, Unstaged, Staged, Stashes and the 10 most recent commits.
+    A file in both the index and the working tree is in both sections.
+      `s` / `u`     stage / unstage the file, every file of a section (on
+                    its header), the hunk under the cursor in an inline
+                    diff, or, in visual mode, the selected lines of one
+                    inline diff or the selected files of one section
+      `x`           discard (asks first): unstaged changes are checked
+                    out, untracked files deleted; on a stash: drop it
+      `S` / `U`     stage everything / unstage everything
+      `=`           the file's diff under its row (worktree for unstaged
+                    files, index for staged ones); again to hide it
+      `<CR>`, `i`   the diff viewer on the file's section (at that file),
+                    on a stash or on a commit
+      `o`           edit the file (closes the screens; on a diff line, at
+                    that line)
+      `c` / `C`     commit / amend (|gg-ui-git-commit|)
+      `Z`           stash every change, untracked files included (asks
+                    for a message); `a` / `A` on a stash: apply / pop
+      `b` `l` `B`   branches, log, blame of the file under the cursor
+      `f` `p` `P`   fetch, pull (fast-forward only), push; a branch
+                    without an upstream is pushed with `-u` to `origin`
+      `za`          fold a section (on an inline diff: hide it)
+    The screen reloads after each change, when a buffer is written, when
+    Neovim gets the focus back and whenever it is on top again. The cursor
+    stays on its file.
+
+    Commit                                                *gg-ui-git-commit*
+    `c` opens a composer at the bottom of the status (refused with nothing
+    staged); the staged files' diffs open meanwhile. `C` amends: the
+    composer starts with HEAD's message (nothing needs to be staged).
+    `<C-s>` commits (the message goes to git on stdin, cleaned with
+    `--cleanup=whitespace`), `<Esc>` cancels. When git refuses (a hook,
+    nothing to commit) the composer stays open with the text.
+
+    Diff viewer                                              *gg-ui-git-diff*
+    The viewer of |gg-ui-review| without the GitLab parts: unstaged changes
+    (untracked files shown whole), staged changes, a commit, a stash or two
+    revisions. On unstaged changes `s` stages and `x` discards the hunk
+    under the cursor or the lines selected in visual mode; on staged
+    changes `u` unstages them; `o` edits the file at the line. A commit's
+    or stash's `y` copies its sha.
+
+    Log                                                       *gg-ui-git-log*
+    One row per commit: short sha, decorations (`HEAD → main`, remote
+    branches, tags), subject (merges dimmed), author, age. 100 at a time;
+    `P` (or `<CR>` on the last row) loads more. `<CR>` / `i` opens the
+    commit in the diff viewer, `y` copies its sha, `b` the branches.
+
+    Branches                                             *gg-ui-git-branches*
+    Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
+    or `gone`), Remote and Tags.
+      `<CR>`  switch; a remote branch: to its local branch, or a new one
+              that tracks it; a tag: detached (asks first)
+      `n`     a new branch from the row (or HEAD), then switch to it
+      `r`     rename a local branch
+      `x`     delete (asks; an unmerged branch asks again to force; a
+              remote branch is deleted on its remote)
+      `u`     choose the upstream of a local branch (or none)
+      `l`     the log of the row
+
+    Blame                                                   *gg-ui-git-blame*
+    One row per line: the commit (on the first line of each run of the same
+    commit, coloured per commit), author, age, then the line. The header
+    shows the commit of the line under the cursor. `<CR>` / `i` opens that
+    commit in the diff viewer (at the file), `y` copies its sha.
+
 Highlights                                                  *gg-ui-highlights*
     All groups are defined with `default = true` and link to standard
     groups, so colourschemes can override them:
@@ -1566,6 +1673,12 @@ Highlights                                                  *gg-ui-highlights*
     xml json yml yaml) `GitlabFileSecurity` (DiagnosticError: sarif)
     `GitlabFileArchive` (Statement: gz tgz zip tar) `GitlabFileCode`
     (Special: tf hcl) `GitlabFileEnv` (Type: env); other files are plain.
+    Git: `GitlabGitAdded` (DiagnosticOk) `GitlabGitDeleted`
+    (DiagnosticError) `GitlabGitModified` (DiagnosticWarn) `GitlabGitRenamed`
+    (Function) `GitlabGitConflict` (DiagnosticError) `GitlabGitUntracked`
+    `GitlabGitSection` (Title) `GitlabGitHead` (Function) `GitlabGitRemote`
+    (Comment) `GitlabGitAhead` (DiagnosticWarn) `GitlabGitBehind`
+    (DiagnosticInfo) `GitlabGitAuthor` (Special).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),
     `GitlabPill*` (state pills: the linked group's colour as background),
     `GitlabChip_<hex>` (label chips in the label's colour),

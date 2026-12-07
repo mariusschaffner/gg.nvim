@@ -1,0 +1,237 @@
+--- gg.ui.git: the screens of the local repository, and `:GG`.
+---
+--- `:GG` opens the status of the repository of the current buffer (else of
+--- the current directory) as the bottom of a screen stack; the log,
+--- branches, blame and diff screens are pushed on top of it, or start their
+--- own stack from `:GG log`, `:GG branches`, `:GG blame`, `:GG diff`.
+--- `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash` run without a
+--- screen. `:GG gitlab [project]` opens the GitLab picker (as `:Gitlab`).
+local act = require("gg.ui.git.act")
+local git = require("gg.git")
+
+local M = {}
+
+--- The subcommands of `:GG`, in completion order.
+M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "fetch", "pull", "push", "stash", "gitlab" }
+
+local function notify(msg, level)
+  vim.notify("gg.ui: " .. msg, level or vim.log.levels.INFO)
+end
+
+--- The file of buffer `buf` (0: current) when it is a file on disk, else nil.
+---@param buf? integer
+---@return string|nil
+function M.buf_file(buf)
+  local name = vim.api.nvim_buf_get_name(buf or 0)
+  if name == "" or name:match("^%a[%w+.-]*://") or vim.bo[buf or 0].buftype ~= "" then
+    return nil
+  end
+  local real = vim.uv.fs_realpath(name)
+  return real and vim.fs.normalize(real) or nil
+end
+
+--- Resolve the repository of `path` (default: the current buffer's file,
+--- else the current directory); `cb(root)` only when there is one.
+---@param path? string
+---@param cb fun(root: string)
+function M.resolve(path, cb)
+  local from = path
+  if not from then
+    local file = M.buf_file(0)
+    from = file and vim.fs.dirname(file) or vim.uv.cwd()
+  end
+  git.repo.root(from):on_done(function(root, err)
+    if err then
+      local msg = err.kind == "not_a_repo" and ("not a git repository: " .. tostring(from)) or (err.message or tostring(err))
+      return notify(msg, vim.log.levels.ERROR)
+    end
+    cb(root)
+  end)
+end
+
+local function cfg()
+  return require("gg.ui.config").get()
+end
+
+-- a new stack with `open(ctx)`'s screen at the bottom
+local function start(root, open)
+  require("gg.ui.highlights").setup()
+  local stack = require("gg.ui.components.stack").new()
+  local ctx = { stack = stack, cfg = cfg(), root = root }
+  return stack:push(function(s)
+    ctx.stack = s
+    return open(ctx).screen
+  end)
+end
+
+-- `open(ctx)`'s screen on top of `ctx.stack`
+local function push(ctx, open)
+  return ctx.stack:push(function(stack)
+    local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
+    return open(c).screen
+  end)
+end
+
+--- Open the status screen (a new stack).
+---@param opts? { path?: string, commit?: boolean } `commit`: open the commit composer at once
+function M.status(opts)
+  opts = opts or {}
+  M.resolve(opts.path, function(root)
+    local view
+    start(root, function(ctx)
+      view = require("gg.ui.git.status.view").open(ctx)
+      return view
+    end)
+    if view and opts.commit then
+      view.after_load = function()
+        view:commit(false)
+      end
+    end
+  end)
+end
+
+--- Push the log screen on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@param opts? gg.ui.git.LogOpts
+---@return gg.ui.Screen|nil
+function M.log(ctx, opts)
+  return push(ctx, function(c)
+    return require("gg.ui.git.log.view").open(c, opts)
+  end)
+end
+
+--- Push the branches screen on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@return gg.ui.Screen|nil
+function M.branches(ctx)
+  return push(ctx, function(c)
+    return require("gg.ui.git.branches.view").open(c)
+  end)
+end
+
+--- Push the blame screen of `path` on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@param path string relative to the root
+---@param opts? { rev?: string, contents?: string, lnum?: integer }
+---@return gg.ui.Screen|nil
+function M.blame(ctx, path, opts)
+  return push(ctx, function(c)
+    return require("gg.ui.git.blame.view").open(c, vim.tbl_extend("force", {}, opts or {}, { path = path }))
+  end)
+end
+
+--- Push the diff viewer on a git diff on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@param opts gg.ui.git.DiffOpts
+---@return gg.ui.Screen|nil
+function M.diff(ctx, opts)
+  return require("gg.ui.git.source").open(ctx, opts)
+end
+
+-- the arguments of `:GG diff`: none (unstaged), --staged, a rev, a..b
+local function diff_opts(root, args)
+  local a = args[1]
+  if not a then
+    return { root = root, kind = "worktree" }
+  end
+  if a == "--staged" or a == "--cached" then
+    return { root = root, kind = "index" }
+  end
+  local from, to = a:match("^(.-)%.%.%.?(.*)$")
+  if from then
+    return { root = root, kind = "revs", from = from ~= "" and from or "HEAD", to = to ~= "" and to or "HEAD" }
+  end
+  return { root = root, kind = "revs", from = a }
+end
+
+--- Run `:GG <args>`.
+---@param args string[] the words after `:GG`
+function M.command(args)
+  local sub = args[1] or "status"
+  local rest = { unpack(args, 2) }
+  if sub == "gitlab" then
+    return require("gg.ui").open({ project = rest[1] })
+  end
+  if sub == "status" then
+    return M.status()
+  end
+  if sub == "commit" then
+    return M.status({ commit = true })
+  end
+  local file = M.buf_file(0)
+  local lnum = vim.api.nvim_win_get_cursor(0)[1]
+  local modified = vim.bo.modified
+  local lines = modified and vim.api.nvim_buf_get_lines(0, 0, -1, false) or nil
+  M.resolve(nil, function(root)
+    if sub == "log" then
+      start(root, function(ctx)
+        return require("gg.ui.git.log.view").open(ctx, { rev = rest[1] })
+      end)
+    elseif sub == "branches" then
+      start(root, function(ctx)
+        return require("gg.ui.git.branches.view").open(ctx)
+      end)
+    elseif sub == "blame" then
+      if not file or file:sub(1, #root + 1) ~= root .. "/" then
+        return act.refuse("The current buffer is not a file of the repository")
+      end
+      start(root, function(ctx)
+        return require("gg.ui.git.blame.view").open(ctx, {
+          path = file:sub(#root + 2),
+          lnum = lnum,
+          contents = lines and (table.concat(lines, "\n") .. "\n") or nil,
+        })
+      end)
+    elseif sub == "diff" then
+      local opts = diff_opts(root, rest)
+      start(root, function(ctx)
+        return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, opts))
+      end)
+    elseif sub == "fetch" then
+      require("gg.ui.git.remote").fetch({ root = root }, { all = rest[1] == "--all" })
+    elseif sub == "pull" then
+      require("gg.ui.git.remote").pull({ root = root })
+    elseif sub == "push" then
+      require("gg.ui.git.remote").push({ root = root }, nil)
+    elseif sub == "stash" then
+      local message = #rest > 0 and table.concat(rest, " ") or nil
+      act.run({
+        what = "Stash",
+        task = function()
+          return git.stash.push(root, { message = message, include_untracked = true })
+        end,
+        success = function(ok)
+          return ok and "Stashed the changes" or "Nothing to stash"
+        end,
+      })
+    else
+      notify(("unknown subcommand %q (%s)"):format(sub, table.concat(M.SUBCOMMANDS, ", ")), vim.log.levels.ERROR)
+    end
+  end)
+end
+
+--- Completion of `:GG`: the subcommands, then branch names for `log`.
+---@param arglead string
+---@param cmdline string
+---@return string[]
+function M.complete(arglead, cmdline)
+  local words = vim.split(vim.trim(cmdline), "%s+")
+  local n = #words - (cmdline:match("%s$") and 0 or 1)
+  local out = {}
+  if n <= 1 then
+    for _, s in ipairs(M.SUBCOMMANDS) do
+      if s:sub(1, #arglead) == arglead then
+        table.insert(out, s)
+      end
+    end
+  elseif words[2] == "diff" and n == 2 then
+    for _, s in ipairs({ "--staged" }) do
+      if s:sub(1, #arglead) == arglead then
+        table.insert(out, s)
+      end
+    end
+  end
+  return out
+end
+
+return M

@@ -1,0 +1,382 @@
+--- The git branches screen (`b` in the status view, `:GG branches`): switch
+--- (`<CR>`), create (`n`), rename (`r`), delete (`x`), set the upstream
+--- (`u`) and the log of a branch (`l`). See `docs/git_log_design_spec.md`.
+local act = require("gg.ui.git.act")
+local confirm = require("gg.ui.components.confirm")
+local git = require("gg.git")
+local highlights = require("gg.ui.highlights")
+local host = require("gg.ui.detail.host")
+local picker = require("gg.ui.components.picker")
+local render = require("gg.ui.git.branches.render")
+
+local M = {}
+
+M.TAB = "main"
+
+---@class gg.ui.git.BranchesView
+---@field ctx gg.ui.git.Ctx
+---@field h gg.ui.DetailHost
+---@field screen gg.ui.Screen
+---@field data gg.ui.git.BranchesData
+local View = {}
+View.__index = View
+M.View = View
+
+local function fk(k)
+  return picker.first_key(k)
+end
+
+--- Open the branches screen on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@return gg.ui.git.BranchesView
+function M.open(ctx)
+  highlights.setup()
+  local self = setmetatable({
+    ctx = ctx,
+    root = ctx.root,
+    tasks = {},
+    data = { root = ctx.root, sections = {}, folded = {}, status = "loading", now = os.time() },
+  }, View)
+  self.h = host.new({
+    stack = ctx.stack,
+    cfg = ctx.cfg,
+    name = "git_branches",
+    on_render = function()
+      self:render()
+    end,
+    on_refresh = function()
+      self:load()
+    end,
+  })
+  self.screen = self.h.screen
+  self.screen.teardown = function()
+    for _, t in pairs(self.tasks) do
+      t:cancel()
+    end
+    self.tasks = {}
+  end
+  self:_maps()
+  self:render()
+  self:load()
+  return self
+end
+
+---@private
+function View:_run(name, t, done)
+  if self.tasks[name] then
+    self.tasks[name]:cancel()
+  end
+  self.tasks[name] = t
+  t:on_done(function(v, err)
+    if self.h.closed or self.tasks[name] ~= t then
+      return
+    end
+    self.tasks[name] = nil
+    done(v, err)
+  end)
+end
+
+--- (Re)load the refs and the branch line.
+function View:load()
+  local d = self.data
+  local root = self.root
+  self:_run(
+    "load",
+    git.task.all({ git.refs.list(root), git.status.get(root, { untracked = "no" }) }),
+    function(res, err)
+      if err then
+        d.status, d.err = "error", err.message or tostring(err)
+        return self:render()
+      end
+      d.status, d.err = "ready", nil
+      d.sections = render.sections(res[1])
+      d.branch = res[2].branch
+      self:render()
+      if not self.placed then
+        self.placed = true
+        self:_first()
+      end
+    end
+  )
+end
+
+---@private
+function View:_first()
+  local h = self.h
+  local doc = h.docs[h:buf(M.TAB)]
+  for lnum = 1, doc and #doc.lines or 0 do
+    if doc.rows[lnum] and doc.rows[lnum].kind == "ref" then
+      return h:set_cursor(lnum)
+    end
+  end
+end
+
+--- Redraw; the cursor stays on its ref.
+function View:render()
+  local h = self.h
+  if h.closed then
+    return
+  end
+  local k = h.keys
+  self.data.now = self.ctx.now and self.ctx.now() or os.time()
+  local info, lnum = h:current()
+  local body, title = render.header(self.data, h:header_width())
+  h:set_header(body, title)
+  h:set_content(M.TAB, render.content(self.data, h:content_width()))
+  local doc = h.docs[h:buf(M.TAB)]
+  local want = info and info.ref and info.ref.ref
+  local found
+  for l = 1, want and doc and #doc.lines or 0 do
+    local r = doc.rows[l]
+    if r and r.ref and r.ref.ref == want then
+      found = l
+    end
+  end
+  if found or lnum then
+    h:set_cursor(found or lnum)
+  end
+  h:set_hints(M.TAB, {
+    { key = fk(k.git_switch), desc = "Switch" },
+    { key = fk(k.git_new_branch), desc = "New" },
+    { key = fk(k.git_rename_branch), desc = "Rename" },
+    { key = fk(k.git_delete_branch), desc = "Delete" },
+    { key = fk(k.git_upstream), desc = "Upstream" },
+    { key = fk(k.git_log), desc = "Log" },
+  })
+end
+
+--- The ref under the cursor, or nil (says why).
+---@param kinds? table<string, boolean> the kinds allowed (default all)
+---@param why? string
+---@return gg.git.Ref|nil
+function View:ref(kinds, why)
+  local info = self.h:current()
+  local r = info and info.ref
+  if not r or (kinds and not kinds[r.kind]) then
+    act.refuse(why or "Put the cursor on a branch")
+    return nil
+  end
+  return r
+end
+
+---@private
+function View:_change(what, start, success, done)
+  return act.run({
+    what = what,
+    task = start,
+    stack = self.ctx.stack,
+    alive = function()
+      return not self.h.closed
+    end,
+    success = success,
+    done = function(res, err)
+      self:load()
+      if done then
+        done(res, err)
+      end
+    end,
+  })
+end
+
+-- the local branch named `name`, if any
+---@private
+function View:_local(name)
+  for _, s in ipairs(self.data.sections) do
+    if s.key == "local" then
+      for _, r in ipairs(s.refs) do
+        if r.name == name then
+          return r
+        end
+      end
+    end
+  end
+  return nil
+end
+
+--- `<CR>`: switch to the branch; a remote branch gets a local tracking
+--- branch (or its local branch of the same name); a tag is checked out
+--- detached (asks first).
+function View:switch()
+  local r = self:ref()
+  if not r then
+    return
+  end
+  local root = self.root
+  if r.current then
+    return act.refuse("Already on " .. r.name)
+  end
+  if r.kind == "branch" then
+    return self:_change("Switch", function()
+      return git.refs.switch(root, r.name)
+    end, "Switched to " .. r.name)
+  end
+  if r.kind == "remote" then
+    local short = r.name:sub(#(r.remote or "") + 2)
+    if self:_local(short) then
+      return self:_change("Switch", function()
+        return git.refs.switch(root, short)
+      end, "Switched to " .. short)
+    end
+    return self:_change("Switch", function()
+      return git.refs.switch(root, r.name, { track = true })
+    end, ("Switched to a new branch %s tracking %s"):format(short, r.name))
+  end
+  confirm.ask(("Check out %s without a branch (detached HEAD)?"):format(r.name), function()
+    self:_change("Checkout", function()
+      return git.refs.switch(root, r.name, { detach = true })
+    end, "HEAD is now at " .. r.name)
+  end)
+end
+
+--- `n`: a new branch from the ref under the cursor (or HEAD), then switch.
+function View:create()
+  local info = self.h:current()
+  local start = info and info.ref and info.ref.name or nil
+  local prompt = start and ("New branch from %s: "):format(start) or "New branch: "
+  confirm.input({ prompt = prompt }, function(name)
+    name = name and vim.trim(name) or ""
+    if name == "" then
+      return
+    end
+    self:_change("Create", function()
+      return git.refs.create(self.root, name, { start = start, switch = true })
+    end, "Switched to a new branch " .. name)
+  end)
+end
+
+--- `r`: rename the local branch under the cursor.
+function View:rename()
+  local r = self:ref({ branch = true }, "Put the cursor on a local branch")
+  if not r then
+    return
+  end
+  confirm.input({ prompt = ("Rename %s to: "):format(r.name), default = r.name }, function(name)
+    name = name and vim.trim(name) or ""
+    if name == "" or name == r.name then
+      return
+    end
+    self:_change("Rename", function()
+      return git.refs.rename(self.root, r.name, name)
+    end, ("Renamed %s to %s"):format(r.name, name))
+  end)
+end
+
+--- `x`: delete the branch under the cursor (asks; an unmerged one asks
+--- again to force). A remote branch is deleted on its remote.
+function View:delete()
+  local r = self:ref({ branch = true, remote = true }, "Put the cursor on a branch")
+  if not r then
+    return
+  end
+  local root = self.root
+  if r.current then
+    return act.refuse("Switch to another branch first")
+  end
+  if r.kind == "remote" then
+    local short = r.name:sub(#(r.remote or "") + 2)
+    return confirm.ask(("Delete %s on the remote %s?"):format(short, r.remote), function()
+      self:_change("Delete", function()
+        return git.remote.delete_branch(root, short, { remote = r.remote })
+      end, "Deleted " .. r.name)
+    end)
+  end
+  confirm.ask(("Delete the branch %s?"):format(r.name), function()
+    act.run({
+      what = "Delete",
+      task = function()
+        return git.refs.delete(root, r.name)
+      end,
+      alive = function()
+        return not self.h.closed
+      end,
+      stack = self.ctx.stack,
+      success = "Deleted " .. r.name,
+      done = function(_, err)
+        local msg = err and ((err.message or "") .. " " .. ((err.details or {}).stderr or "")) or ""
+        if err and msg:find("not fully merged", 1, true) then
+          return confirm.ask(("%s is not fully merged. Delete it anyway?"):format(r.name), function()
+            self:_change("Delete", function()
+              return git.refs.delete(root, r.name, { force = true })
+            end, "Deleted " .. r.name)
+          end)
+        end
+        self:load()
+      end,
+    })
+  end)
+end
+
+--- `u`: choose the upstream of the local branch under the cursor (or none).
+function View:upstream()
+  local r = self:ref({ branch = true }, "Put the cursor on a local branch")
+  if not r then
+    return
+  end
+  local choices = {}
+  for _, s in ipairs(self.data.sections) do
+    if s.key == "remote" then
+      for _, rr in ipairs(s.refs) do
+        table.insert(choices, rr.name)
+      end
+    end
+  end
+  if r.upstream then
+    table.insert(choices, 1, "(none)")
+  end
+  if #choices == 0 then
+    return act.refuse("No remote branches: fetch first")
+  end
+  confirm.select(choices, { prompt = ("Upstream of %s"):format(r.name) }, function(choice)
+    if not choice then
+      return
+    end
+    local up = choice ~= "(none)" and choice or nil
+    self:_change("Upstream", function()
+      return git.refs.set_upstream(self.root, r.name, up)
+    end, up and ("%s now tracks %s"):format(r.name, up) or ("%s has no upstream now"):format(r.name))
+  end)
+end
+
+--- `za`: fold the section under the cursor.
+function View:toggle_fold()
+  local info = self.h:current()
+  local key = info and info.section
+  if not key then
+    return
+  end
+  self.data.folded[key] = not self.data.folded[key] or nil
+  self:render()
+end
+
+---@private
+function View:_maps()
+  local h, k = self.h, self.h.keys
+  local function m(key, fn, desc)
+    h:map_all(key, fn, desc)
+  end
+  m(k.git_switch, function()
+    self:switch()
+  end, "Switch")
+  m(k.git_new_branch, function()
+    self:create()
+  end, "New branch")
+  m(k.git_rename_branch, function()
+    self:rename()
+  end, "Rename")
+  m(k.git_delete_branch, function()
+    self:delete()
+  end, "Delete")
+  m(k.git_upstream, function()
+    self:upstream()
+  end, "Set the upstream")
+  m(k.toggle_fold, function()
+    self:toggle_fold()
+  end, "Fold the section")
+  m(k.git_log, function()
+    local info = h:current()
+    local rev = info and info.ref and info.ref.name or nil
+    require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { rev = rev })
+  end, "Log")
+end
+
+return M

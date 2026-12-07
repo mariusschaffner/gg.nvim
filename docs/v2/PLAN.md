@@ -301,31 +301,42 @@ Local writes are queued per repository so rapid staging never hits
 Screens use the existing components (stack, layout, float, select, list,
 tabs, hints, highlight groups with `default = true`).
 
-- [ ] **Diff source for git** (`ui/git/source.lua`): `gg.ui.diff.Source` over
-      `gg.git.diff` + `gg.git.show`; ids `git:<root>:worktree`,
-      `git:<root>:index`, `git:<root>:<a>..<b>`.
-- [ ] **Status view** (`:GG`): head/upstream/ahead-behind header; sections
-      untracked, unstaged, staged, conflicted, stashes, recent commits;
+- [x] **Diff source for git** (`ui/git/source.lua`): a `gg.ui.diff.Spec` over
+      `gg.git.diff` + `gg.git.show` for the worktree (untracked files shown
+      whole), the index, a commit, a stash and two revisions. (No ids: the
+      git source keeps no viewed marks, `viewed = false`.)
+- [x] **Status view** (`:GG`): head/upstream/ahead-behind header; sections
+      conflicts, untracked, unstaged, staged, stashes, recent commits;
       `[s]` stage, `[u]` unstage, `[x]` discard (with confirm), `[<CR>]` open
-      the diff viewer on the file, `[=]` inline diff; refresh on `BufWritePost`
-      and `FocusGained` (debounced, timers suspended when covered).
-- [ ] **Hunk/line staging in the diff viewer**: actions on the git source
-      (`[s]`/`[u]` on a hunk or visual selection).
-- [ ] **Commit composer**: message buffer (reuses `components/composer`),
-      shows the staged diff; commit, amend, `[<C-c>]` abort.
-- [ ] **Log view**: paginated list (graph optional, later); `[<CR>]` commit
-      detail -> diff viewer on `<sha>^..<sha>`.
-- [ ] **Branches**: picker (`select`) to switch, create, delete, rename,
-      set upstream.
-- [ ] **Remote**: fetch / pull / push with progress in a notice; push sets
-      upstream when there is none.
-- [ ] **Stash**: list, apply, pop, drop, show (diff viewer).
-- [ ] **Blame**: blame view for the current buffer; `[<CR>]` opens the commit.
-- [ ] `plugin/gg.lua`: `:GG` with subcommands + completion (D7); `:Gitlab` alias.
-- [ ] Tests: pure parts (status model, sections, render) headless; views
-      smoke-tested with temp repos.
-- [ ] Design specs in `docs/` for status, log and commit screens before
-      building each (same format as the existing `*_design_spec.md`).
+      the diff viewer on the file, `[=]` inline diff (`s`/`u`/`x` on its
+      hunks and visual lines too); refresh on `BufWritePost` and
+      `FocusGained` (debounced; not while covered: it reloads whenever it is
+      on top again).
+- [x] **Hunk/line staging in the diff viewer**: actions on the git source
+      (`[s]`/`[x]` on unstaged, `[u]` on staged; a hunk or a visual selection).
+- [x] **Commit composer**: `components/composer` docked in the status,
+      `filetype=gitcommit`, opens the staged diffs; commit, amend (seeded with
+      HEAD's message); cancel is the composers' `cancel_edit` (`<Esc>`), not
+      `<C-c>`, like every other composer.
+- [x] **Log view**: paginated list (100, `P` more; no graph);
+      `[<CR>]` commit -> diff viewer (`gg.git.diff.commit`: against the first
+      parent, root commits included); `[y]` copies the sha.
+- [x] **Branches**: a screen of its own (Local/Remote/Tags sections) rather
+      than a bare `select`, with switch, create, delete (force on a second
+      ask), rename, set upstream (chosen in `select`), log of a branch.
+- [x] **Remote**: fetch / pull / push with progress (echoed, throttled) and a
+      notice; push sets upstream (`-u origin`) when there is none.
+- [x] **Stash**: list (status section), apply, pop, drop, show (diff viewer).
+- [x] **Blame**: blame screen for the current buffer (unsaved text counts as
+      not committed); `[<CR>]` opens the commit.
+- [x] `plugin/gg.lua`: `:GG` with subcommands + completion (D7); `:Gitlab`
+      stays; `:GG gitlab [project]` is the same picker.
+- [x] Tests: pure parts (status model, sections, render, log/branches/blame
+      render, source specs) headless; views tested with temp repos
+      (`tests/unit/ui/test_git_render.lua`, `test_git_views.lua`).
+- [x] Design specs in `docs/` for status, log and commit screens
+      (`git_status_design_spec.md`, `git_log_design_spec.md`,
+      `git_commit_design_spec.md`).
 
 **Exit:** `make test` green; daily workflow (stage, commit, push, branch,
 stash, log) possible without leaving gg.

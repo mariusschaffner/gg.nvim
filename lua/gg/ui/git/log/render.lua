@@ -1,0 +1,97 @@
+--- The git log screen: one row per commit. Pure.
+---
+---   1a2b3c4  HEAD → main origin/main  Subject of the commit   Test User   2h
+local doc = require("gg.ui.lib.doc")
+local format = require("gg.ui.git.format")
+local header = require("gg.ui.detail.header")
+local line = require("gg.ui.lib.line")
+local text = require("gg.ui.lib.text")
+
+local M = {}
+
+M.AUTHOR_WIDTH = 16
+M.AGE_WIDTH = 4
+
+---@class gg.ui.git.LogData
+---@field root string
+---@field rev string|nil the revision shown (nil: HEAD)
+---@field paths string[]|nil only commits that touch these
+---@field branch gg.git.StatusBranch|nil for the header
+---@field commits gg.git.Commit[]
+---@field status "loading"|"ready"|"error"
+---@field more boolean another page can be loaded
+---@field loading_more boolean
+---@field err string|nil
+---@field now integer
+---@field more_key? string the key that loads more, for the last row
+
+--- One commit's row, exactly `width` cells (author and age on the right).
+---@param c gg.git.Commit
+---@param width integer
+---@param now integer
+---@return gg.ui.Line
+function M.row(c, width, now)
+  local l = line.new():add(" "):add(c.short_sha, "GitlabSha"):add("  ")
+  local room = math.max(1, width - l.cells - (2 + M.AUTHOR_WIDTH + 1 + M.AGE_WIDTH))
+  format.subject(l, c, room)
+  l:add("  ")
+  l:cell(c.author.name, M.AUTHOR_WIDTH, "GitlabGitAuthor")
+  l:add(" ")
+  local age = format.age(c.committed_at, now)
+  l:add(string.rep(" ", math.max(0, M.AGE_WIDTH - text.width(age))))
+  l:add(age, "GitlabDetailMuted")
+  return l
+end
+
+--- The header: the branch line, and the paths when the log is of files.
+---@param data gg.ui.git.LogData
+---@param width integer
+---@return gg.ui.Doc
+---@return gg.ui.Chunk[] title
+function M.header(data, width)
+  local d = doc.new()
+  if data.branch then
+    d:segments(vim.list_extend({ { " " } }, format.branch(data.branch)))
+  else
+    d:text(" ", nil)
+  end
+  if data.paths and #data.paths > 0 then
+    d:text(" " .. text.truncate(table.concat(data.paths, ", "), math.max(1, width - 2)), "GitlabDetailMuted")
+  end
+  local name = data.root:match("([^/]+)/*$") or data.root
+  local title = header.border_title(width, "git › " .. name .. " › ", "log", { { data.rev or "HEAD" } })
+  return d, title
+end
+
+--- The rows: `{ kind = "commit", commit }` per commit, `{ kind = "more" }`
+--- for the last row while there are more.
+---@param data gg.ui.git.LogData
+---@param width integer
+---@return gg.ui.Doc
+function M.content(data, width)
+  local d = doc.new()
+  if data.status == "error" and #data.commits == 0 then
+    d:text(" " .. (data.err or "error"), "GitlabDetailError")
+    return d
+  end
+  if data.status == "loading" and #data.commits == 0 then
+    d:text(" Loading…", "GitlabDetailMuted")
+    return d
+  end
+  if #data.commits == 0 then
+    d:text(" No commits yet", "GitlabDetailMuted")
+    return d
+  end
+  for _, c in ipairs(data.commits) do
+    d:line(M.row(c, width, data.now), { kind = "commit", commit = c })
+  end
+  if data.loading_more then
+    d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })
+  elseif data.more then
+    local k = data.more_key and ("[" .. data.more_key .. "] more") or "more"
+    d:text(" " .. k, "GitlabDetailMuted", { kind = "more" })
+  end
+  return d
+end
+
+return M

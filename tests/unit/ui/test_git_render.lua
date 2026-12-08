@@ -174,15 +174,15 @@ T["render: sections, rows and their metadata"] = function()
   local d = render.content(data(), 70)
   eq(d.lines[1], " ▾ Conflicts 1")
   eq(d.rows[1], { kind = "section", section = "conflicts" })
-  eq(d.lines[2], "   UU  c.txt")
+  eq(d.lines[2], "  ▸ UU  c.txt")
   eq(d.rows[2].kind, "item")
   eq(d.rows[2].item.key, "conflicts:c.txt")
   local all = table.concat(d.lines, "\n")
-  eq(all:find("   R   old.txt → renamed.txt", 1, true) ~= nil, true)
+  eq(all:find("  ▸ R   old.txt → renamed.txt", 1, true) ~= nil, true)
   eq(all:find(" ▾ Recent commits 1", 1, true) ~= nil, true)
-  -- the commit row: sha, subject, age on the right
+  -- the commit row: its graph, sha, subject, age on the right
   local last = d.lines[#d.lines]
-  eq(vim.startswith(last, "   1234567  first commit"), true)
+  eq(vim.startswith(last, "    ● 1234567  first commit"), true)
   eq(vim.endswith(last, "2h"), true)
   -- folded sections show only their header
   local f = render.content(data({ folded = { unstaged = true } }), 70)
@@ -198,22 +198,49 @@ T["render: sections, rows and their metadata"] = function()
 end
 
 T["render: an inline diff under its file"] = function()
-  local hunks = gdiff.parse("@@ -1,2 +1,2 @@\n a\n-b\n+B\n")
+  local hunks = gdiff.parse("@@ -9,3 +9,3 @@ function foo()\n a\n-local b = 1\n+local b = 2\n c\n")
   local d = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = hunks } } }), 70)
   local at
   for i, l in ipairs(d.lines) do
-    if l == "   M   a.txt" then
+    if vim.startswith(l, "  ▾ M   a.txt") then
       at = i
     end
   end
-  eq(d.lines[at + 1], "      @@ -1,2 +1,2 @@")
+  -- the file's row: open, with the lines added and removed on the right
+  eq(vim.endswith(d.lines[at], "  +1 −1"), true)
+  eq(text.width(d.lines[at]), 70)
+  -- the hunk: its range, the function, a rule to the edge
+  eq(vim.startswith(d.lines[at + 1], "    @@ -9,3 +9,3 @@ function foo() ───"), true)
+  eq(text.width(d.lines[at + 1]), 70)
   eq(d.rows[at + 1].kind, "hunk")
-  eq(d.lines[at + 2], "       a")
-  eq(d.lines[at + 3], "      -b")
-  eq(d.lines[at + 4], "      +B")
+  -- old and new line numbers, the sign, the text
+  eq(d.lines[at + 2], "     9  9   a")
+  eq(d.lines[at + 3], "    10    - local b = 1")
+  eq(d.lines[at + 4], "       10 + local b = 2")
+  eq(d.lines[at + 5], "    11 11   c")
   eq({ d.rows[at + 4].kind, d.rows[at + 4].hunk, d.rows[at + 4].line }, { "diff", 1, 3 })
+  -- removed and added lines are tinted, the changed characters marked
+  local tints, words = {}, {}
+  for _, m in ipairs(d.marks) do
+    if m.hl_eol then
+      tints[m.row + 1] = m.hl
+    elseif m.hl == "GitlabDiffAddText" or m.hl == "GitlabDiffDeleteText" then
+      table.insert(words, { m.row + 1, d.lines[m.row + 1]:sub(m.col + 1, m.end_col) })
+    end
+  end
+  eq(tints[at + 3], "GitlabDiffDeleteLine")
+  eq(tints[at + 4], "GitlabDiffAddLine")
+  eq(tints[at + 2], nil)
+  eq(words, { { at + 3, "1" }, { at + 4, "2" } })
+  -- a closed file: no stats
+  local closed = render.content(data(), 70)
+  for _, l in ipairs(closed.lines) do
+    if vim.startswith(l, "  ▸ M   a.txt") then
+      eq(l, "  ▸ M   a.txt")
+    end
+  end
   local loading = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "loading" } } }), 70)
-  eq(table.concat(loading.lines, "\n"):find("      Loading…", 1, true) ~= nil, true)
+  eq(table.concat(loading.lines, "\n"):find("    Loading…", 1, true) ~= nil, true)
   local bin = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = {}, section = { binary = true } } } }), 70)
   eq(table.concat(bin.lines, "\n"):find("binary file", 1, true) ~= nil, true)
 end

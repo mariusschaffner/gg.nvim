@@ -1,0 +1,85 @@
+-- The commit graph layout (pure): lanes, merges, fork points, colours.
+local graph = require("gg.ui.git.graph")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local function c(sha, ...)
+  return { sha = sha, parents = { ... } }
+end
+
+-- the rows as text, trailing blanks dropped
+local function draw(commits)
+  local out = {}
+  for _, r in ipairs(graph.layout(commits).rows) do
+    local s = table.concat(vim.tbl_map(function(seg)
+      return seg[1]
+    end, r.segs))
+    table.insert(out, (s:gsub("%s+$", "")))
+  end
+  return out
+end
+
+T["a straight history is one lane"] = function()
+  eq(draw({ c("c", "b"), c("b", "a"), c("a") }), { "●", "●", "●" })
+end
+
+T["a merge opens a lane for its second parent; the fork point closes it"] = function()
+  -- D - M(C, B); B and C both from A (the repository of git's own example)
+  eq(draw({ c("d", "m"), c("m", "c", "b"), c("b", "a"), c("c", "a"), c("a") }), {
+    "●",
+    "○─╮",
+    "│ ●",
+    "● │",
+    "●─╯",
+  })
+end
+
+T["two branch heads (a log of every branch) and their fork point"] = function()
+  eq(draw({ c("x", "a"), c("y", "a"), c("a") }), {
+    "●",
+    "│ ●",
+    "●─╯",
+  })
+end
+
+T["a merge whose second parent already has a lane joins it"] = function()
+  -- y waits for b in lane 2; the merge m (b as second parent) joins that lane
+  eq(draw({ c("y", "b"), c("m", "a", "b"), c("b", "a"), c("a") }), {
+    "●",
+    "├─○",
+    "● │",
+    "●─╯",
+  })
+end
+
+T["a lane crossing a merge line"] = function()
+  eq(draw({ c("a", "m"), c("b", "s"), c("m", "x", "z") })[3], "○─┼─╮")
+end
+
+T["lanes whose commits are not listed go on to the end"] = function()
+  eq(draw({ c("m", "a", "b"), c("a", "o") }), { "○─╮", "● │" })
+end
+
+T["colours: one per lane, cycling; rows know their width and lane"] = function()
+  local g = graph.layout({ c("m", "a", "b"), c("b", "a"), c("a") })
+  eq(g.lanes, 2)
+  eq(g.rows[1].segs[1][2], "GitlabGitGraph1")
+  eq(g.rows[1].segs[3][2], "GitlabGitGraph2")
+  eq(g.rows[2].col, 2)
+  eq(g.rows[2].width, 3)
+  -- the joining line has the colour of the lane that ends
+  eq(g.rows[3].segs[3], { "╯", "GitlabGitGraph2" })
+  eq(g.rows[3].segs[2], { "─", "GitlabGitGraph2" })
+end
+
+T["more lanes than drawn end with an ellipsis"] = function()
+  local saved = graph.MAX_LANES
+  graph.MAX_LANES = 2
+  local rows = draw({ c("a", "x"), c("b", "x"), c("d", "x") })
+  graph.MAX_LANES = saved
+  eq(rows[2], "│ ●")
+  eq(rows[3], "│ │…●")
+end
+
+return T

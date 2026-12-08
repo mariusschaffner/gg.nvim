@@ -16,6 +16,7 @@ local M = {}
 ---@field paths string[]|nil only commits that touch these paths
 ---@field all boolean|nil every ref instead of `rev`
 ---@field first_parent boolean|nil follow only first parents
+---@field graph boolean|nil for drawing a graph: topological order (children before parents, a branch's commits together) and, with `paths`, parents rewritten to the nearest listed ancestors
 
 ---@class gg.git.LogPage
 ---@field items gg.git.Commit[]
@@ -25,6 +26,10 @@ local function args_for(opts)
   local args = { "log", "-z", "--decorate=full", "--no-show-signature", "--no-color", "--format=" .. parse.FORMAT }
   if opts.first_parent then
     table.insert(args, "--first-parent")
+  end
+  if opts.graph then
+    table.insert(args, "--topo-order")
+    table.insert(args, "--parents")
   end
   if opts.all then
     table.insert(args, "--all")

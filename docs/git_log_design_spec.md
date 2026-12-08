@@ -3,25 +3,45 @@
 All three are screens pushed on the git stack (`q` back). They use the
 detail host: a header float and one content box.
 
-## Log (`l` in the status view, `:GG log [rev]`)
+## Log (`l` in the status view, `:GG log [rev]`, `:GG log --all`)
 
-- **Border:** `git › log` on the left; the revision (`HEAD`, `main..topic`)
-  on the right.
+- **Border:** `git › log` on the left; the revision (`HEAD`, `main..topic`,
+  `all branches`) on the right.
 - **Header:** the branch line of the status view.
 - **Rows:**
 
   ```
-   1a2b3c4  ● HEAD → main  origin/main  Subject of the commit      Test User   2h
+   ○─╮ 1a2b3c4  HEAD → main  origin/main  Merge branch 'topic'  Test User   2h
+   │ ● 5d6e7f8  topic  The topic's commit                       Test User   3h
+   ● │ 9a0b1c2  A commit on main                                Test User   4h
+   ●─╯ 3d4e5f6  Where the topic started                         Test User   5h
   ```
 
-  short sha (yellow), the decorations (current branch and `HEAD` in the
-  accent colour, remote branches dim, tags in the tag colour), the subject,
-  the author and the age on the right. Merge commits are dim.
+  the commit graph, short sha (yellow), the decorations (current branch
+  and `HEAD` in the accent colour, remote branches dim, tags in the tag
+  colour), the subject, the author and the age on the right. Merge commits
+  are dim.
+- **Graph** (`gg.ui.git.graph`, pure): commits in topological order
+  (`git log --topo-order --parents`; for a log of paths the parents are
+  rewritten to the listed commits). Each lane is a column waiting for a
+  commit; lanes keep their column, so a branch is a straight line. `●` a
+  commit, `○` a merge; a merge's other parent opens a lane (`╮`/`╭`) or
+  joins the lane already waiting for it (`┤`/`├`); children of one commit
+  join it (`╯`/`╰`); lines crossing a join cross (`┼`). Each lane has a
+  colour (`GitlabGitGraph1..6`, in turn); the joining lines take the colour
+  of the lane they come from. At most 12 lanes; a wider row ends with `…`.
+  The graph is padded so the shas line up. A lane whose commit is not
+  loaded yet goes on to the last row; the next page continues it.
 - **Paging:** 100 commits at a time; the last row says `[P] more` while there
   are more; `P` loads the next page below.
 - **Keys:** `<CR>` / `i` the diff viewer on the commit (its own changes,
-  against its first parent); `y` copies the full sha; `b` branches; `R`
-  reload.
+  against its first parent); `y` copies the full sha; `a` every branch
+  (`--all`: local and remote branches, tags), again only the revision shown
+  before; `b` branches; `gm` / `gx` the commit's merge request; `R` reload.
+- **Footer hints** follow the row: on a commit `[i] Diff • [y] Copy the sha`
+  (`• [gm] Merge request` with a GitLab project), on the last row `[i] More`,
+  then `[P] More` while there are more, `[a] All branches` (`Current
+  branch`), `[b] Branches`. The cursor starts on the first commit.
 
 ## Branches (`b`, `:GG branches`)
 
@@ -38,6 +58,12 @@ detail host: a header float and one content box.
   | `x` | delete (local, asks first; an unmerged one asks again to force) |
   | `u` | set the upstream (a choice of remote branches) |
   | `l` | log of the row |
+
+- **Footer hints** follow the row: the current branch `[n] New from here •
+  [r] Rename • [u] Upstream • [l] Log`; another local branch adds `[<CR>]
+  Switch` and `[x] Delete`; a remote branch `[<CR>] Switch • [n] New from
+  here • [x] Delete • [l] Log`; a tag `[<CR>] Check out • [n] New from here
+  • [l] Log`; a section header `[n] New branch • [za] Fold`.
 
 ## Blame (`:GG blame`)
 

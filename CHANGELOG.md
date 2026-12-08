@@ -1,6 +1,33 @@
 # Changelog
 
-## 2.0.0 (unreleased: on the `v2.0` branch, not merged or tagged yet)
+## Unreleased
+
+### Added
+
+- The git status: `<Tab>` shows or hides a file's diff under its row (as `=`,
+  which still works; the `git_inline_diff` default is now `{ "<Tab>", "=" }`),
+  also from any line of that diff; on a section's title it folds the section.
+- The inline diff is easier to read: a header per hunk with the function it
+  is in and a rule, old and new line numbers, tinted added and removed lines
+  with the changed characters marked, and `+N −M` on the file's row. File
+  rows start with `▸` / `▾`.
+- A commit graph in the log and in the status's recent commits: topological
+  order, one coloured line per branch, `●` commits, `○` merges, forks and
+  joins drawn with box characters (`gg.ui.git.graph`, pure). New highlight
+  groups `GitlabGitGraph1` … `GitlabGitGraph6`, `GitlabGitHunkSection`,
+  `GitlabGitHunkRule`.
+- The log: `a` (`git_log_all`) shows every branch, remote branch and tag,
+  again only the current one; `:GG log --all`.
+- `gg.git.log.list` / `list_all`: `graph = true` (topological order; with
+  `paths`, parents rewritten to the listed commits).
+
+### Changed
+
+- The key hints of the git status, log and branches follow the cursor: only
+  the keys that do something on the row under it (no stage / unstage on a
+  commit, no rename on a tag). The log's cursor starts on the first commit.
+
+## 2.0.0 (unreleased: merged, not tagged yet)
 
 gg becomes a git and GitLab client. See [docs/v2/MIGRATION.md](docs/v2/MIGRATION.md)
 for what changes for existing users.

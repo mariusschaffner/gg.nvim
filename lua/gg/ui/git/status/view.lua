@@ -140,9 +140,19 @@ function View:_run(name, t, done)
   end)
 end
 
--- refresh on writes and focus, debounced; not while covered
+-- refresh on writes and focus, debounced; not while covered. The hints
+-- follow the cursor.
 ---@private
 function View:_watch()
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = self.h.augroup,
+    buffer = self.h:buf(M.TAB),
+    callback = function()
+      if not self.h.closed then
+        self:_hints()
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd({ "BufWritePost", "FocusGained" }, {
     group = self.h.augroup,
     callback = function()
@@ -172,7 +182,7 @@ function View:load()
       local res, err = task.all({
         git.status.get(root),
         git.stash.list(root),
-        git.log.list(root, { per_page = M.COMMITS }),
+        git.log.list(root, { per_page = M.COMMITS, graph = true }),
         git.repo.git_dir(root),
       }):await()
       if not res then
@@ -319,20 +329,107 @@ end
 
 -- ---------------------------------------------------------------- drawing
 
+-- what the row under the cursor is, for the hints: "section:<key>",
+-- "item:<section>", "open:<section>" (a file with its diff shown),
+-- "diff:<section>" (a line of an inline diff), "none"
 ---@private
-function View:_hints()
+function View:_context()
+  local info = self.h:current()
+  if not info then
+    return "none"
+  end
+  if info.kind == "section" then
+    return "section:" .. info.section
+  end
+  local item = info.item
+  if not item then
+    return "none"
+  end
+  if info.kind == "item" then
+    return (self.data.expanded[item.key] and "open:" or "item:") .. item.section
+  end
+  return "diff:" .. item.section
+end
+
+--- The key hints of the row under the cursor: only the keys that do
+--- something there, then commit (with something staged) and push.
+---@param context? string default: the row under the cursor (`View:_context`)
+---@return { key: string|nil, desc: string }[]
+function View:hints(context)
   local k = self.h.keys
-  self.h:set_hints(M.TAB, {
-    { key = fk(k.git_stage), desc = "Stage" },
-    { key = fk(k.git_unstage), desc = "Unstage" },
-    { key = fk(k.git_discard), desc = "Discard" },
-    { key = fk(k.git_inline_diff), desc = "Diff" },
-    { key = fk(k.git_commit), desc = "Commit" },
-    { key = fk(k.git_branches), desc = "Branches" },
-    { key = fk(k.git_log), desc = "Log" },
-    { key = fk(k.git_push), desc = "Push" },
-    self.target and { key = fk(k.git_mr), desc = "Merge request" } or nil,
-  })
+  context = context or self:_context()
+  local kind, section = context:match("^(%w+):?(%w*)$")
+  local list = {}
+  local function add(key, desc)
+    table.insert(list, { key = fk(key), desc = desc })
+  end
+  local files = section == "untracked" or section == "unstaged" or section == "staged"
+  if kind == "section" then
+    if section == "untracked" or section == "unstaged" then
+      add(k.git_stage, "Stage all")
+      add(k.git_discard, section == "untracked" and "Delete all" or "Discard all")
+    elseif section == "staged" then
+      add(k.git_unstage, "Unstage all")
+    elseif section == "stashes" then
+      add(k.git_stash, "Stash")
+    elseif section == "commits" then
+      add(k.git_log, "Log")
+    end
+    add(k.git_inline_diff, "Fold")
+  elseif section == "conflicts" then
+    add(k.open_file, "Resolve")
+    add(k.git_stage, "Mark resolved")
+  elseif section == "stashes" then
+    add(k.open_item, "Diff")
+    add(k.git_stash_apply, "Apply")
+    add(k.git_stash_pop, "Pop")
+    add(k.git_discard, "Drop")
+  elseif section == "commits" then
+    add(k.open_item, "Diff")
+    add(k.git_log, "Log")
+    if self.target then
+      add(k.git_mr, "Merge request")
+    end
+  elseif files and (kind == "item" or kind == "open") then
+    if section == "staged" then
+      add(k.git_unstage, "Unstage")
+    else
+      add(k.git_stage, "Stage")
+      add(k.git_discard, section == "untracked" and "Delete" or "Discard")
+    end
+    add(k.git_inline_diff, kind == "open" and "Hide diff" or "Diff")
+    add(k.open_item, "Diff view")
+  elseif files and kind == "diff" then
+    if section == "staged" then
+      add(k.git_unstage, "Unstage hunk")
+    elseif section == "untracked" then
+      add(k.git_stage, "Stage")
+    else
+      add(k.git_stage, "Stage hunk")
+      add(k.git_discard, "Discard hunk")
+    end
+    if section ~= "untracked" then
+      table.insert(list, { key = "V", desc = "Select lines" })
+    end
+    add(k.git_inline_diff, "Hide diff")
+    add(k.open_file, "Edit here")
+  end
+  if model.staged_count(self.data.sections) > 0 then
+    add(k.git_commit, "Commit")
+  end
+  add(k.git_push, "Push")
+  return list
+end
+
+-- the footer's hints; on a cursor move only when the kind of row changed
+---@private
+function View:_hints(force)
+  local context = self:_context()
+  if context == self.hint_context and not force then
+    return
+  end
+  self.hint_context = context
+  self.h:set_hints(M.TAB, self:hints(context))
 end
 
 -- the place of the cursor, to find it again after a redraw
@@ -385,7 +482,6 @@ function View:render()
   local body, title = render.header(self.data, h:header_width())
   h:set_header(body, title)
   h:set_content(M.TAB, render.content(self.data, h:content_width()))
-  self:_hints()
   local d = h.docs[h:buf(M.TAB)]
   local at = d and find(d.rows, #d.lines, a)
   if at then
@@ -393,6 +489,7 @@ function View:render()
   elseif lnum then
     h:set_cursor(lnum)
   end
+  self:_hints(true)
 end
 
 -- the cursor on the first file (or stash, or commit)
@@ -403,7 +500,8 @@ function View:_first_item()
   for lnum = 1, d and #d.lines or 0 do
     local r = d.rows[lnum]
     if r and r.kind == "item" then
-      return h:set_cursor(lnum)
+      h:set_cursor(lnum)
+      return self:_hints()
     end
   end
 end
@@ -660,10 +758,24 @@ function View:toggle_inline()
     if at then
       self.h:set_cursor(at)
     end
-    return
+    return self:_hints()
   end
   self:_load_inline(item)
   self:render()
+end
+
+--- `<Tab>` / `=`: on a file or its diff, show or hide the diff under the
+--- file; on a section's title, fold the section.
+function View:tab()
+  local info = self.h:current()
+  if info and info.kind == "section" then
+    return self:toggle_fold()
+  end
+  local item = info and info.item
+  if item and (item.stash or item.commit) then
+    return act.refuse(("Open it with [%s]"):format(fk(self.h.keys.open_item)))
+  end
+  self:toggle_inline()
 end
 
 --- `za`: fold the section under the cursor (on an inline diff: hide it).
@@ -683,6 +795,7 @@ function View:toggle_fold()
   if at then
     self.h:set_cursor(at)
   end
+  self:_hints()
 end
 
 --- `<CR>`: the diff viewer on the file's section, the stash or the commit.
@@ -997,8 +1110,8 @@ function View:_maps()
     self:unstage_all()
   end, "Unstage everything")
   m(k.git_inline_diff, function()
-    self:toggle_inline()
-  end, "Diff under the file")
+    self:tab()
+  end, "Show or hide the diff; fold a section")
   m(k.toggle_fold, function()
     self:toggle_fold()
   end, "Fold the section")

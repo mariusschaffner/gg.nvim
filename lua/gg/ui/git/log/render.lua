@@ -1,8 +1,11 @@
---- The git log screen: one row per commit. Pure.
+--- The git log screen: one row per commit, with the commit graph. Pure.
 ---
----   1a2b3c4  HEAD → main origin/main  Subject of the commit   Test User   2h
+---   ●   1a2b3c4  HEAD → main origin/main  Subject of the commit   Test User   2h
+---   ○─╮ 5d6e7f8  Merge branch 'topic'                             Test User   3h
+---   │ ● 9a0b1c2  The topic's commit                               Test User   4h
 local doc = require("gg.ui.lib.doc")
 local format = require("gg.ui.git.format")
+local graph = require("gg.ui.git.graph")
 local header = require("gg.ui.detail.header")
 local line = require("gg.ui.lib.line")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
@@ -16,6 +19,7 @@ M.AGE_WIDTH = 4
 ---@class gg.ui.git.LogData
 ---@field root string
 ---@field rev string|nil the revision shown (nil: HEAD)
+---@field all boolean|nil every branch (and tag and remote branch), not only `rev`
 ---@field paths string[]|nil only commits that touch these
 ---@field branch gg.git.StatusBranch|nil for the header
 ---@field commits gg.git.Commit[]
@@ -29,14 +33,24 @@ M.AGE_WIDTH = 4
 
 --- One commit's row, exactly `width` cells (author and age on the right).
 --- With `pipelines`, the commit's pipeline icon follows the sha (a blank
---- when it has none).
+--- when it has none). With `graph`, its row of the graph comes first,
+--- padded to `graph_cells` so the shas line up.
 ---@param c gg.git.Commit
 ---@param width integer
 ---@param now integer
 ---@param pipelines? table<string, gg.Pipeline>
+---@param graph_row? gg.ui.git.GraphRow
+---@param graph_cells? integer
 ---@return gg.ui.Line
-function M.row(c, width, now, pipelines)
-  local l = line.new():add(" "):add(c.short_sha, "GitlabSha"):add("  ")
+function M.row(c, width, now, pipelines, graph_row, graph_cells)
+  local l = line.new():add(" ")
+  if graph_row then
+    for _, sg in ipairs(graph_row.segs) do
+      l:add(sg[1], sg[2])
+    end
+    l:add(string.rep(" ", (graph_cells or graph_row.width) - graph_row.width + 1))
+  end
+  l:add(c.short_sha, "GitlabSha"):add("  ")
   if pipelines then
     local p = pipelines[c.sha]
     if p then
@@ -74,7 +88,7 @@ function M.header(data, width)
     d:text(" " .. text.truncate(table.concat(data.paths, ", "), math.max(1, width - 2)), "GitlabDetailMuted")
   end
   local name = data.root:match("([^/]+)/*$") or data.root
-  local title = header.border_title(width, "git › " .. name .. " › ", "log", { { data.rev or "HEAD" } })
+  local title = header.border_title(width, "git › " .. name .. " › ", "log", { { data.all and "all branches" or (data.rev or "HEAD") } })
   return d, title
 end
 
@@ -97,8 +111,9 @@ function M.content(data, width)
     d:text(" No commits yet", "GitlabDetailMuted")
     return d
   end
-  for _, c in ipairs(data.commits) do
-    d:line(M.row(c, width, data.now, data.pipelines), { kind = "commit", commit = c })
+  local g = graph.layout(data.commits)
+  for i, c in ipairs(data.commits) do
+    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = c })
   end
   if data.loading_more then
     d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })

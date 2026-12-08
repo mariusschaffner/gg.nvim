@@ -1,5 +1,6 @@
---- The git log screen (`l` in the status view, `:GG log [rev]`): 100
---- commits at a time, `P` loads more; `<CR>` opens a commit in the diff
+--- The git log screen (`l` in the status view, `:GG log [rev]`): the
+--- commit graph, 100 commits at a time, `P` loads more; `a` shows every
+--- branch or only the current one; `<CR>` opens a commit in the diff
 --- viewer, `y` copies its sha, `gm` opens the merge request that contains
 --- it (`gx` in the browser). With `git.log_pipelines` each commit shows its
 --- latest GitLab pipeline (see `docs/git_log_design_spec.md`).
@@ -20,6 +21,7 @@ M.PER_PAGE = 100
 ---@class gg.ui.git.LogOpts
 ---@field rev? string default HEAD
 ---@field paths? string[]
+---@field all? boolean every branch, tag and remote branch
 
 ---@class gg.ui.git.LogView
 ---@field ctx gg.ui.git.Ctx
@@ -49,6 +51,7 @@ function M.open(ctx, opts)
       root = ctx.root,
       rev = opts.rev,
       paths = opts.paths,
+      all = opts.all or nil,
       commits = {},
       status = "loading",
       more = false,
@@ -98,7 +101,8 @@ end
 ---@private
 function View:_page(skip, done)
   local d = self.data
-  self:_run("page", git.log.list(self.root, { rev = d.rev, paths = d.paths, skip = skip, per_page = M.PER_PAGE }), done)
+  local opts = { rev = d.rev, paths = d.paths, all = d.all, graph = true, skip = skip, per_page = M.PER_PAGE }
+  self:_run("page", git.log.list(self.root, opts), done)
 end
 
 --- (Re)load the first page and the branch line.
@@ -112,6 +116,12 @@ function View:load()
       self:render()
     end
   end)
+  if self.target == nil and not self.tasks.target then
+    self:_run("target", gitlab.target(self.root), function(t)
+      self.target = t or false
+      self:_hints(true)
+    end)
+  end
   self:_page(0, function(page, err)
     d.loading_more = false
     if err then
@@ -123,6 +133,10 @@ function View:load()
     self.next = page.next
     d.more = page.next ~= nil
     self:render()
+    if not self.placed then
+      self.placed = true
+      self:_first()
+    end
   end)
   self:_pipelines()
   self:render()
@@ -156,6 +170,27 @@ function View:_pipelines()
       self:render()
     end
   )
+end
+
+-- the cursor on the first commit
+---@private
+function View:_first()
+  local h = self.h
+  local doc = h.docs[h:buf(M.TAB)]
+  for lnum = 1, doc and #doc.lines or 0 do
+    if doc.rows[lnum] and doc.rows[lnum].kind == "commit" then
+      h:set_cursor(lnum)
+      return self:_hints()
+    end
+  end
+end
+
+--- `a`: every branch, or back to the one shown before.
+function View:toggle_all()
+  local d = self.data
+  d.all = not d.all or nil
+  d.commits = {}
+  self:load()
 end
 
 --- `P`: the next page, below the rows already shown.
@@ -195,13 +230,50 @@ function View:render()
   if lnum then
     h:set_cursor(lnum)
   end
-  h:set_hints(M.TAB, {
-    { key = fk(k.open_item), desc = "Diff" },
-    { key = fk(k.git_yank), desc = "Copy the sha" },
-    { key = fk(k.next_page), desc = "More" },
-    { key = fk(k.git_branches), desc = "Branches" },
-    { key = fk(k.git_mr), desc = "Merge request" },
-  })
+  self:_hints(true)
+end
+
+--- The key hints of the row under the cursor.
+---@param kind? "commit"|"more"|"none" default: the row under the cursor
+---@return { key: string|nil, desc: string }[]
+function View:hints(kind)
+  local k = self.h.keys
+  if not kind then
+    local info = self.h:current()
+    kind = info and info.kind or "none"
+  end
+  local list = {}
+  local function add(key, desc)
+    table.insert(list, { key = fk(key), desc = desc })
+  end
+  if kind == "commit" then
+    add(k.open_item, "Diff")
+    add(k.git_yank, "Copy the sha")
+    if self.target then
+      add(k.git_mr, "Merge request")
+    end
+  elseif kind == "more" then
+    add(k.open_item, "More")
+  end
+  if self.data.more and kind ~= "more" then
+    add(k.next_page, "More")
+  end
+  local d = self.data
+  add(k.git_log_all, not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch")
+  add(k.git_branches, "Branches")
+  return list
+end
+
+-- the footer's hints; on a cursor move only when the kind of row changed
+---@private
+function View:_hints(force)
+  local info = self.h:current()
+  local kind = info and info.kind or "none"
+  if kind == self.hint_kind and not force then
+    return
+  end
+  self.hint_kind = kind
+  self.h:set_hints(M.TAB, self:hints(kind))
 end
 
 --- The commit under the cursor, or nil.
@@ -246,6 +318,18 @@ function View:_maps()
   h:map_all(k.git_branches, function()
     require("gg.ui.git").branches({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now })
   end, "Branches")
+  h:map_all(k.git_log_all, function()
+    self:toggle_all()
+  end, "Every branch, or only the current one")
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = h.augroup,
+    buffer = h:buf(M.TAB),
+    callback = function()
+      if not h.closed then
+        self:_hints()
+      end
+    end,
+  })
 end
 
 return M

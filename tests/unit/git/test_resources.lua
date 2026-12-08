@@ -171,6 +171,38 @@ T["log: pages, list_all with a required limit, get, unborn"] = function()
   eq(#H.await(git.log.list(root, { paths = { "missing.txt" } })).items, 0)
 end
 
+T["log: graph order, parents rewritten for paths"] = function()
+  H.write(root, "a", "a")
+  local a = H.commit_all(root, "A")
+  H.git(root, { "switch", "-q", "-c", "f" })
+  H.write(root, "b", "b")
+  local b = H.commit_all(root, "B")
+  H.git(root, { "switch", "-q", "main" })
+  H.write(root, "a", "c")
+  local c = H.commit_all(root, "C")
+  H.git(root, { "merge", "-q", "--no-edit", "f" })
+  local m = vim.trim((H.git(root, { "rev-parse", "HEAD" })))
+  H.write(root, "a", "d")
+  local d = H.commit_all(root, "D")
+  local function shas(items)
+    return vim.tbl_map(function(x)
+      return x.sha
+    end, items)
+  end
+  local page = H.await(git.log.list(root, { graph = true }))
+  -- children before parents, the side branch's commit with its merge
+  eq(shas(page.items)[1], d)
+  eq(shas(page.items)[2], m)
+  eq(page.items[2].parents, { c, b })
+  eq(shas(page.items)[5], a)
+  -- only the commits that touch "a", each pointing at the next one listed
+  local filtered = H.await(git.log.list(root, { graph = true, paths = { "a" } }))
+  eq(shas(filtered.items), { d, c, a })
+  eq(filtered.items[1].parents, { c })
+  local plain = H.await(git.log.list(root, { paths = { "a" } }))
+  eq(plain.items[1].parents, { m })
+end
+
 T["refs: list, current, create, switch, rename, delete, upstream"] = function()
   H.commit_all(root, "one")
   eq(H.await(git.refs.current(root)), "main")

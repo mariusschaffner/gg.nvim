@@ -110,7 +110,7 @@ local M = {}
 ---@field git_discard gg.ui.Keymap Git status: discard the change (asks first); drop a stash (default "x")
 ---@field git_stage_all gg.ui.Keymap Git status: stage everything (default "S")
 ---@field git_unstage_all gg.ui.Keymap Git status: unstage everything (default "U")
----@field git_inline_diff gg.ui.Keymap Git status: show or hide the file's diff under its row (default "=")
+---@field git_inline_diff gg.ui.Keymap Git status: show or hide the file's diff under its row; on a section title, fold the section (default { "<Tab>", "=" })
 ---@field git_commit gg.ui.Keymap Git status: commit the staged changes (default "c")
 ---@field git_amend gg.ui.Keymap Git status: amend the last commit (default "C")
 ---@field git_stash gg.ui.Keymap Git status: stash every change (default "Z")
@@ -122,6 +122,7 @@ local M = {}
 ---@field git_fetch gg.ui.Keymap Git: fetch (default "f")
 ---@field git_pull gg.ui.Keymap Git: pull, fast-forward only (default "p")
 ---@field git_push gg.ui.Keymap Git: push the current branch (default "P")
+---@field git_log_all gg.ui.Keymap Git log: every branch, or only the current one (default "a")
 ---@field git_yank gg.ui.Keymap Git log and blame: copy the commit's sha (default "y")
 ---@field git_switch gg.ui.Keymap Git branches: switch to the branch (default "<CR>")
 ---@field git_new_branch gg.ui.Keymap Git branches: create a branch from the one under the cursor (default "n")
@@ -270,7 +271,7 @@ local function defaults()
       git_discard = "x",
       git_stage_all = "S",
       git_unstage_all = "U",
-      git_inline_diff = "=",
+      git_inline_diff = { "<Tab>", "=" },
       git_commit = "c",
       git_amend = "C",
       git_stash = "Z",
@@ -282,6 +283,7 @@ local function defaults()
       git_fetch = "f",
       git_pull = "p",
       git_push = "P",
+      git_log_all = "a",
       git_yank = "y",
       git_switch = "<CR>",
       git_new_branch = "n",

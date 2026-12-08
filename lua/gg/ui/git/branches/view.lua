@@ -106,7 +106,8 @@ function View:_first()
   local doc = h.docs[h:buf(M.TAB)]
   for lnum = 1, doc and #doc.lines or 0 do
     if doc.rows[lnum] and doc.rows[lnum].kind == "ref" then
-      return h:set_cursor(lnum)
+      h:set_cursor(lnum)
+      return self:_hints()
     end
   end
 end
@@ -117,7 +118,6 @@ function View:render()
   if h.closed then
     return
   end
-  local k = h.keys
   self.data.now = self.ctx.now and self.ctx.now() or os.time()
   local info, lnum = h:current()
   local body, title = render.header(self.data, h:header_width())
@@ -135,14 +135,65 @@ function View:render()
   if found or lnum then
     h:set_cursor(found or lnum)
   end
-  h:set_hints(M.TAB, {
-    { key = fk(k.git_switch), desc = "Switch" },
-    { key = fk(k.git_new_branch), desc = "New" },
-    { key = fk(k.git_rename_branch), desc = "Rename" },
-    { key = fk(k.git_delete_branch), desc = "Delete" },
-    { key = fk(k.git_upstream), desc = "Upstream" },
-    { key = fk(k.git_log), desc = "Log" },
-  })
+  self:_hints(true)
+end
+
+-- what the row under the cursor is: "branch", "current" (the branch
+-- checked out), "remote", "tag", "section" or "none"
+---@private
+function View:_context()
+  local info = self.h:current()
+  local r = info and info.ref
+  if r then
+    return r.current and "current" or r.kind
+  end
+  return info and info.section and "section" or "none"
+end
+
+--- The key hints of the row under the cursor: only the keys that do
+--- something there.
+---@param context? string default: the row under the cursor (see `_context`)
+---@return { key: string|nil, desc: string }[]
+function View:hints(context)
+  local k = self.h.keys
+  context = context or self:_context()
+  local list = {}
+  local function add(key, desc)
+    table.insert(list, { key = fk(key), desc = desc })
+  end
+  local ref = context == "branch" or context == "current" or context == "remote" or context == "tag"
+  if context == "branch" or context == "remote" then
+    add(k.git_switch, "Switch")
+  elseif context == "tag" then
+    add(k.git_switch, "Check out")
+  end
+  add(k.git_new_branch, ref and "New from here" or "New branch")
+  if context == "branch" or context == "current" then
+    add(k.git_rename_branch, "Rename")
+  end
+  if context == "branch" or context == "remote" then
+    add(k.git_delete_branch, "Delete")
+  end
+  if context == "branch" or context == "current" then
+    add(k.git_upstream, "Upstream")
+  end
+  if ref then
+    add(k.git_log, "Log")
+  elseif context == "section" then
+    add(k.toggle_fold, "Fold")
+  end
+  return list
+end
+
+-- the footer's hints; on a cursor move only when the kind of row changed
+---@private
+function View:_hints(force)
+  local context = self:_context()
+  if context == self.hint_context and not force then
+    return
+  end
+  self.hint_context = context
+  self.h:set_hints(M.TAB, self:hints(context))
 end
 
 --- The ref under the cursor, or nil (says why).
@@ -377,6 +428,15 @@ function View:_maps()
     local rev = info and info.ref and info.ref.name or nil
     require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { rev = rev })
   end, "Log")
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = h.augroup,
+    buffer = h:buf(M.TAB),
+    callback = function()
+      if not h.closed then
+        self:_hints()
+      end
+    end,
+  })
 end
 
 return M

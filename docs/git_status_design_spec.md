@@ -37,34 +37,51 @@ screen (diff, log, branches, blame) is pushed on top of it, `q` goes back,
 Sections in this order, each only when it has items, each with its count:
 
 ```
- Conflicts 1
-   UU  c.txt
- Untracked 2
-   ?   new.txt
-   ?   dir/
- Unstaged 2
-   M   a.txt
-   D   gone.txt
- Staged 2
-   A   b.txt
-   R   old.txt → renamed.txt
- Stashes 1
-   stash@{0}  On main: wip
- Recent commits
-   1a2b3c4  subject                                   2h
+ ▾ Conflicts 1
+  ▸ UU  c.txt
+ ▾ Untracked 2
+  ▸ ?   new.txt
+  ▸ ?   dir/
+ ▾ Unstaged 2
+  ▾ M   a.txt                                        +1 −1
+    @@ -8,3 +8,3 @@ function foo() ──────────────────────
+     8  8   a
+     9    - local b = 1
+        9 + local b = 2
+    10 10   c
+  ▸ D   gone.txt
+ ▾ Staged 2
+  ▸ A   b.txt
+  ▸ R   old.txt → renamed.txt
+ ▾ Stashes 1
+    stash@{0}  On main: wip
+ ▾ Recent commits 3
+    ○─╮ 1a2b3c4  Merge branch 'topic'                 2h
+    │ ● 5d6e7f8  The topic's commit                   3h
+    ●─╯ 9a0b1c2  subject                              4h
 ```
 
-- **File rows:** the status letter (git's X for staged, Y for unstaged, both
-  for conflicts, `?` for untracked), coloured (A green, D red, M/T yellow,
-  R/C blue, U red), then the path (`old → new` for renames).
-- **Recent commits:** the last 10 commits of HEAD: short sha (yellow),
-  subject, age on the right. Ref decorations after the subject.
+- **File rows:** `▸` (`▾` while the inline diff is shown, dim), the status
+  letter (git's X for staged, Y for unstaged, both for conflicts, `?` for
+  untracked), coloured (A green, D red, M/T yellow, R/C blue, U red), then
+  the path (`old → new` for renames). With the diff shown, the lines added
+  and removed on the right (`+1` green, `−1` red).
+- **Recent commits:** the last 10 commits of HEAD in topological order,
+  with the commit graph of the log (`docs/git_log_design_spec.md`): short
+  sha (yellow), subject, age on the right. Ref decorations before the
+  subject.
 - **Clean tree:** `Nothing to commit, working tree clean` under the header
   when there are no file sections.
 - **Section headers** fold with `za`; the fold state survives refreshes.
-- **Inline diff** (`=` on a file row): the file's hunks under its row,
-  indented; `+` lines green, `-` lines red, hunk headers dim. Unstaged rows
-  show the worktree diff, staged rows the index diff. `=` again hides it.
+- **Inline diff** (`<Tab>` or `=` on a file row): the file's hunks under its
+  row, starting under the status letter. Each hunk has a header: the range
+  (hunk colour), the function it is in (`GitlabGitHunkSection`) and a rule
+  to the right edge (`GitlabGitHunkRule`). Each line: the old and the new
+  line number (dim, right-aligned, at least 2 digits), the sign, the text;
+  added and removed lines are tinted edge to edge, the characters that
+  changed in a replaced line are marked. Unstaged rows show the worktree
+  diff, staged rows the index diff. `<Tab>` again (on the file or any line
+  of its diff) hides it and puts the cursor back on the file.
 
 ## Keys
 
@@ -74,7 +91,8 @@ Sections in this order, each only when it has items, each with its count:
 | `u` | staged file / Staged header / inline hunk / visual lines | unstage |
 | `x` | unstaged file / untracked file / inline hunk / visual lines / stash | discard (asks first; untracked files are deleted; a stash is dropped) |
 | `S` / `U` | anywhere | stage everything / unstage everything |
-| `=` | file | inline diff |
+| `<Tab>` / `=` | file / inline diff line | show / hide the inline diff |
+| `<Tab>` / `=` | section header | fold the section (as `za`) |
 | `<CR>` / `i` | file | the diff viewer on that section, at the file |
 | `<CR>` / `i` | stash / commit | the diff viewer on the stash / commit |
 | `o` | file | edit the file (closes the screens) |
@@ -93,9 +111,19 @@ Sections in this order, each only when it has items, each with its count:
 A key on a row it does not apply to says why (e.g. `Unstage it first ([u])`
 for `x` on a staged file).
 
-Footer hints: `[s] Stage • [u] Unstage • [x] Discard • [=] Diff • [c] Commit
-• [b] Branches • [l] Log • [P] Push`, `• [gm] Merge request` with a GitLab
-project.
+Footer hints follow the row under the cursor (they change on cursor
+moves, only when the kind of row changes), then `[c] Commit` while
+something is staged and `[P] Push`:
+
+| Row | Hints |
+|---|---|
+| untracked / unstaged file | `[s] Stage • [x] Discard` (`Delete` for untracked) `• [<Tab>] Diff` (`Hide diff` while shown) `• [i] Diff view` |
+| staged file | `[u] Unstage • [<Tab>] Diff • [i] Diff view` |
+| conflicted file | `[o] Resolve • [s] Mark resolved` |
+| inline diff line | `[s] Stage hunk • [x] Discard hunk • [V] Select lines • [<Tab>] Hide diff • [o] Edit here` (staged: `[u] Unstage hunk`) |
+| section header | `[s] Stage all • [x] Discard all` / `[u] Unstage all` / `[Z] Stash` / `[l] Log`, then `[<Tab>] Fold` |
+| stash | `[i] Diff • [a] Apply • [A] Pop • [x] Drop` |
+| commit | `[i] Diff • [l] Log`, `• [gm] Merge request` with a GitLab project |
 
 ## Refresh
 

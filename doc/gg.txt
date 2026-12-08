@@ -927,7 +927,10 @@ committed_at, refs, subject, body }`; `author` and `committer` are
 `{ name, email }`, times are unix seconds, and `refs` lists the branches,
 remote branches and tags at the commit as `{ kind, name, ref, current? }`.
 {opts}: `rev` (default HEAD; ranges like "main..topic" work), `paths`,
-`all` (every ref), `first_parent`.
+`all` (every ref), `first_parent`, `graph` (for drawing a graph:
+topological order, children before their parents and a branch's commits
+together; with `paths` each commit's parents are the nearest commits that
+are listed too).
 
 gg.git.log.list({root}, {opts})                            *gg.git.log.list()*
     One page, newest first: `{ items, next }`. Pass `next` as `opts.skip`
@@ -1078,7 +1081,8 @@ It needs the hosts from |gg-setup|; its own options are separate.
     buffer's file, else of the current directory.
       `:GG`, `:GG status`   the status screen |gg-ui-git-status|
       `:GG commit`          the status screen with the commit composer open
-      `:GG log [rev]`       the log of HEAD, or of [rev] |gg-ui-git-log|
+      `:GG log [rev]`       the log of HEAD, or of [rev]; `--all` every
+                            branch |gg-ui-git-log|
       `:GG branches`        local and remote branches, tags
                             |gg-ui-git-branches|
       `:GG blame`           blame of the current buffer (its unsaved text
@@ -1165,11 +1169,13 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         download = "d", open_file = "o", yank_path = "y", yank_url = "Y",
         -- the git screens (|gg-ui-git|); `o` is open_file, `<CR>` open_item
         git_stage = "s", git_unstage = "u", git_discard = "x",
-        git_stage_all = "S", git_unstage_all = "U", git_inline_diff = "=",
+        git_stage_all = "S", git_unstage_all = "U",
+        git_inline_diff = { "<Tab>", "=" },
         git_commit = "c", git_amend = "C",
         git_stash = "Z", git_stash_apply = "a", git_stash_pop = "A",
         git_branches = "b", git_log = "l", git_blame = "B",
         git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
+        git_log_all = "a",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u",
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
@@ -1583,7 +1589,9 @@ Git screens                                                      *gg-ui-git*
     diff viewer, log, branches, blame) is pushed on top of it: `q` goes
     back, `Q` closes them all. Changes run through |gg-git| (nothing runs
     in a terminal, nothing prompts); a failure shows git's own message.
-    Keys that do not apply where the cursor is say why.
+    Keys that do not apply where the cursor is say why. The key hints at
+    the bottom follow the cursor: they show only the keys that do
+    something on its row (on a commit, nothing about staging).
 
     Status                                                *gg-ui-git-status*
     The header has the branch (`⎇ main → origin/main  ↑2  ↓1`, `no
@@ -1599,8 +1607,9 @@ Git screens                                                      *gg-ui-git*
       `x`           discard (asks first): unstaged changes are checked
                     out, untracked files deleted; on a stash: drop it
       `S` / `U`     stage everything / unstage everything
-      `=`           the file's diff under its row (worktree for unstaged
-                    files, index for staged ones); again to hide it
+      `<Tab>`, `=`  the file's diff under its row (worktree for unstaged
+                    files, index for staged ones); again, or on a line of
+                    the diff, to hide it; on a section's title: fold it
       `<CR>`, `i`   the diff viewer on the file's section (at that file),
                     on a stash or on a commit
       `o`           edit the file (closes the screens; on a diff line, at
@@ -1614,6 +1623,12 @@ Git screens                                                      *gg-ui-git*
       `za`          fold a section (on an inline diff: hide it)
       `gm` `gp` `gx` the branch's merge request, pipeline, merge request in
                     the browser (|gg-ui-git-gitlab|)
+    A file's row starts with `▸` (`▾` while its diff is shown, then with
+    the lines added and removed on the right: `+3 −1`). The diff under it
+    has a header per hunk (its range, the function it is in, a rule), the
+    old and new line numbers, tinted added and removed lines and the
+    changed characters marked. The recent commits are drawn as a graph,
+    like the log (|gg-ui-git-log|).
     The screen reloads after each change, when a buffer is written, when
     Neovim gets the focus back and whenever it is on top again. The cursor
     stays on its file.
@@ -1635,11 +1650,21 @@ Git screens                                                      *gg-ui-git*
     or stash's `y` copies its sha.
 
     Log                                                       *gg-ui-git-log*
-    One row per commit: short sha, decorations (`HEAD → main`, remote
-    branches, tags), subject (merges dimmed), author, age. 100 at a time;
-    `P` (or `<CR>` on the last row) loads more. `<CR>` / `i` opens the
-    commit in the diff viewer, `y` copies its sha, `b` the branches, `gm`
-    / `gx` the commit's merge request (|gg-ui-git-gitlab|).
+    One row per commit: the commit graph, short sha, decorations (`HEAD →
+    main`, remote branches, tags), subject (merges dimmed), author, age.
+    The commits are in topological order (a branch's commits together);
+    each branch is a coloured line, `●` a commit, `○` a merge:
+>
+      ○─╮ 5d6e7f8  Merge branch 'topic'
+      │ ● 9a0b1c2  The topic's commit
+      ● │ 1a2b3c4  A commit on main
+      ●─╯ 3d4e5f6  Where the topic started
+<
+    More than 12 lines side by side end with `…`. 100 commits at a time;
+    `P` (or `<CR>` on the last row) loads more. `a` shows every branch
+    (and remote branch and tag), again only the current one. `<CR>` / `i`
+    opens the commit in the diff viewer, `y` copies its sha, `b` the
+    branches, `gm` / `gx` the commit's merge request (|gg-ui-git-gitlab|).
 
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
@@ -1738,7 +1763,11 @@ Highlights                                                  *gg-ui-highlights*
     (Function) `GitlabGitConflict` (DiagnosticError) `GitlabGitUntracked`
     `GitlabGitSection` (Title) `GitlabGitHead` (Function) `GitlabGitRemote`
     (Comment) `GitlabGitAhead` (DiagnosticWarn) `GitlabGitBehind`
-    (DiagnosticInfo) `GitlabGitAuthor` (Special).
+    (DiagnosticInfo) `GitlabGitAuthor` (Special) `GitlabGitHunkSection`
+    (Function: the function in a hunk's header) `GitlabGitHunkRule`
+    (NonText); the graph's lines `GitlabGitGraph1` … `GitlabGitGraph6`
+    (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
+    DiagnosticInfo).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),
     `GitlabPill*` (state pills: the linked group's colour as background),
     `GitlabChip_<hex>` (label chips in the label's colour),

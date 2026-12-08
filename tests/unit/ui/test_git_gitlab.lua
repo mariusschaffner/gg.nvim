@@ -292,7 +292,7 @@ T["log: each commit's pipeline (opt-in); gm opens the merge request of the commi
     return v.data.pipelines ~= nil and #v.data.commits == 1
   end, 4000)
   local row = lines(v.h:buf("main"))[2]
-  eq(row:find(" " .. sha:sub(1, 7) .. "  ✗ HEAD → ", 1, true), 1)
+  eq(row:find(" ● " .. sha:sub(1, 7) .. "  ✗ HEAD → ", 1, true), 1)
   fake:add(X.mr_responses())
   v.h:set_cursor(2)
   keys("gm")

@@ -166,6 +166,16 @@ M.LINKS = {
   { "GitlabGitAhead", "DiagnosticWarn" },
   { "GitlabGitBehind", "DiagnosticInfo" },
   { "GitlabGitAuthor", "Special" },
+  -- an inline diff in the status: the function a hunk is in, its rule
+  { "GitlabGitHunkSection", "Function" },
+  { "GitlabGitHunkRule", "NonText" },
+  -- the commit graph: one colour per lane, cycling
+  { "GitlabGitGraph1", "Function" },
+  { "GitlabGitGraph2", "DiagnosticWarn" },
+  { "GitlabGitGraph3", "DiagnosticOk" },
+  { "GitlabGitGraph4", "Special" },
+  { "GitlabGitGraph5", "Constant" },
+  { "GitlabGitGraph6", "DiagnosticInfo" },
   -- creation popups: the title float's border per kind, keys, submit label
   { "GitlabCreateIssue", "Function" },
   { "GitlabCreateMR", "Statement" },

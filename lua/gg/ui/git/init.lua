@@ -165,7 +165,11 @@ function M.command(args)
   M.resolve(nil, function(root)
     if sub == "log" then
       start(root, function(ctx)
-        return require("gg.ui.git.log.view").open(ctx, { rev = rest[1] })
+        local all = vim.tbl_contains(rest, "--all")
+        local rev = vim.tbl_filter(function(a)
+          return a ~= "--all"
+        end, rest)[1]
+        return require("gg.ui.git.log.view").open(ctx, { rev = rev, all = all })
       end)
     elseif sub == "branches" then
       start(root, function(ctx)
@@ -224,8 +228,8 @@ function M.complete(arglead, cmdline)
         table.insert(out, s)
       end
     end
-  elseif words[2] == "diff" and n == 2 then
-    for _, s in ipairs({ "--staged" }) do
+  elseif (words[2] == "diff" or words[2] == "log") and n == 2 then
+    for _, s in ipairs(words[2] == "diff" and { "--staged" } or { "--all" }) do
       if s:sub(1, #arglead) == arglead then
         table.insert(out, s)
       end

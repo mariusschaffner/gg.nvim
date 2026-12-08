@@ -389,14 +389,20 @@ backend + a temp repo.
 
 ## Phase 6 — Release
 
-- [ ] `README.md`: positioning (git + GitLab client), setup, screenshots.
-- [ ] `doc/gg.txt` complete (`test_docs` green).
-- [ ] `docs/v2/MIGRATION.md`: config shape (D2), `require("gg")` ->
+- [x] `README.md`: positioning (git + GitLab client), setup, screenshots.
+      *Positioning, setup, the git layer, `:GG` and the GitLab workflows are
+      in. No screenshots: they need captures of a real Neovim session; the
+      design mockups under `docs/` are not screenshots.*
+- [x] `doc/gg.txt` complete (`test_docs` green).
+- [x] `docs/v2/MIGRATION.md`: config shape (D2), `require("gg")` ->
       `require("gg.gitlab")` (D3), new command (D7).
-- [ ] `CHANGELOG.md` entry for 2.0.0.
-- [ ] `CLAUDE.md` final pass against the code.
+      *Also the new error kinds, the health sections and the UI options.*
+- [x] `CHANGELOG.md` entry for 2.0.0. *Marked unreleased until the merge.*
+- [x] `CLAUDE.md` final pass against the code.
 - [ ] Merge `v2.0` into `master` (merge commit, no squash, to keep the phase
       history); tag `v2.0.0` (D8).
+      *Not done: the merge was not approved. Everything is on `v2.0`,
+      waiting for review.*
 
 ---
 

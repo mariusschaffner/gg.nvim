@@ -63,6 +63,8 @@ lua/gg/
     issues/           issues picker: filter, model, paginate, columns, render (pure) + view
     merge_requests/   merge requests picker view (same split)
     pipelines/        pipelines picker view (same split; also mounted in the MR detail view)
+    artifacts/        a pipeline's artifacts: zip, expires, model, filter, columns,
+                      render, paths (pure), fs (async disk helpers) + view
     create/           creation popups: popup (windows), defs/* (one definition per
                       view: issue, merge_request, milestone, pipeline), ref_picker,
                       refs, variables_view; pure: layout, model, placeholders,
@@ -85,13 +87,19 @@ lua/gg/
                       pipeline, MR of a commit, MR after a push, MR checkout),
                       status/, log/, branches/, blame/ (pure model/render +
                       view each), format (pure)
+    init.lua          setup, open (the picker; `:Gitlab`)
+    config.lua        the UI options (`require("gg.ui").setup()`)
+    highlights.lua    every highlight group (`default = true` links)
+    project.lua       which GitLab project a picker shows; current branch, push
 plugin/gg.lua         registers :GG and :Gitlab (lazy; loads gg.ui only when run)
 tests/
   fixtures/rest/      recorded, sanitized responses
   fixtures/graphql/
   fixtures/git/       recorded git output, one directory per command
+  support/            synthetic UI test data and helpers (select, server)
   unit/
 docs/v2/              PLAN.md (the 2.0 checklist), MIGRATION.md
+CHANGELOG.md
 ```
 
 ### Dependency direction
@@ -149,14 +157,17 @@ nothing outside gg.ui requires gg.ui
   (`lua/gg/ui/project.lua` finds the GitLab project from the `origin`
   remote, reads the current branch and pushes a branch after the user
   confirms; `ui/git` is the local repository's screens).
-- `ui/lib`, the pure parts of `ui/issues` (filter, model, paginate, columns,
-  render), `ui/components/tabs.lua`, `model`, `render`, `intraline` and
-  `files` under `ui/diff`, and everything under `ui/detail` except
-  `view.lua`, `host.lua`, `init.lua`, `edit.lua`,
-  `editing.lua` and `fields.lua`, and `layout`, `model`, `placeholders`,
-  `variables` and `mr` under `ui/create`, and `format` and the `model` /
-  `render` modules under `ui/git` do not touch `vim.api`;
-  they are tested headless without windows.
+- `ui/lib`, the pure parts of the pickers (`filter`, `model`, `columns`,
+  `render`, and `paginate` / `cells`) under `ui/issues`,
+  `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid` and
+  `queue` under `ui/components`, `model`, `render`, `intraline` and `files`
+  under `ui/diff`, everything under `ui/detail` except `view.lua`,
+  `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
+  `layout`, `model`, `placeholders`, `variables` and `mr` under
+  `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
+  filter, columns, render, paths), and `format` and the `model` / `render`
+  modules under `ui/git` do not touch `vim.api` (the list is enforced by
+  `test_architecture.lua`); they are tested headless without windows.
 - Every change to GitLab from a detail view goes through `ui/detail/edit.lua`
   (`edit.run`: notice, request, apply or roll back, redraw) and then
   `stack:changed(kind)`, so the screens below refresh when shown again.

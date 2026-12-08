@@ -9,11 +9,13 @@ gg has three layers, each usable on its own:
 - **`gg.git`** runs `git` asynchronously and returns parsed status, diffs, logs and refs.
 - **`gg.ui`** (optional) is the interface on top of both: `:GG` for the local repository (status, staging by hunk
   and line, commit, log, branches, blame; see [below](#local-repository-gg)) and `:Gitlab`, an issues picker grouped
-  by milestone, with merge requests and pipelines views one `<Tab>` away (see [below](#issues-picker-gitlab)).
+  by milestone, with merge requests and pipelines views one `<Tab>` away (see [below](#issues-picker-gitlab)). The
+  two meet where it helps: the branch's merge request and pipeline in the status, a merge request after the first
+  push, the merge request of a commit in the log and blame, checking a merge request out.
 
 - **Async.** Every call returns a Task. Use it with a callback, await it in a coroutine, or cancel it.
 - **Never throws.** Failures are normalized errors with a `kind`: `auth`, `forbidden`, `not_found`, `validation`,
-  `rate_limited`, `timeout`, `network`, `graphql` or `unknown`.
+  `rate_limited`, `timeout`, `network`, `graphql` or `unknown`, and for git `git`, `not_a_repo` or `conflict`.
 - **Multi-host.** Every call names its host, and tokens are configured per host.
 - **Explicit pagination.** Each list has a single-page call (with a cursor) and a collect-all call with a required
   limit. Nothing is cut off silently.
@@ -203,7 +205,7 @@ gitlab.labels.list_all(args, { limit = 500, on_page = function(items) end })
 |---|---|
 | `gg.gitlab.issues` | `list`, `list_all`, `get`, `by_iids`, `create`, `update` |
 | `gg.gitlab.work_items` | `dates`, `update_dates` |
-| `gg.gitlab.merge_requests` | `list`, `list_all`, `get`, `by_iids`, `related_to_issue[_all]`, `create`, `update`, `merge` |
+| `gg.gitlab.merge_requests` | `list`, `list_all`, `get`, `by_iids`, `summaries`, `related_to_issue[_all]`, `for_commit[_all]`, `create`, `update`, `merge` |
 | `gg.gitlab.mr_changes` | `commits[_all]`, `diffs[_all]`, `diffstat`, `versions[_all]`, `latest_version` |
 | `gg.gitlab.mr_checks` | `get` |
 | `gg.gitlab.notes` | `discussions[_all]`, `list`, `list_all`, `add`, `reply`, `edit`, `delete`, `set_resolved` |
@@ -229,7 +231,7 @@ each function's arguments and results; the LuaLS annotations in `lua/gg/gitlab/m
 `gg.git` runs `git` (2.30+) asynchronously and parses its output. Every call takes the repository root first:
 
 ```lua
-local git = require("gg.git")
+local gg, git = require("gg"), require("gg.git")
 git.task.run(function()
   local root, err = git.repo.root(vim.fn.expand("%:p")):await()
   if not root then return nil, err end
@@ -254,7 +256,7 @@ repository run one at a time.
 | `gg.git.refs` | `list`, `current`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
-| `gg.git.remote` | `fetch`, `pull` (fast-forward by default), `push`, `delete_branch` |
+| `gg.git.remote` | `fetch` (also of given refspecs), `pull` (fast-forward by default), `push`, `delete_branch` |
 | `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |
 | `gg.git.blame` | `file` (also of an unsaved buffer) |
 | `gg.git.show` | `file` (at a revision or in the index) |

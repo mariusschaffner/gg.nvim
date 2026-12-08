@@ -328,8 +328,10 @@ T["status: stash, apply, pop and drop"] = function()
   eq(has(v, "On main: my wip"), true)
   on(v, "On main: my wip")
   keys("a")
+  -- the notice comes once `git stash apply` has exited: only then may the
+  -- test write to the repository itself
   reloaded(v, function()
-    return porcelain() == "M a.txt"
+    return last_notice() == "gg.ui: Applied stash@{0}" and porcelain() == "M a.txt"
   end)
   eq(has(v, " ▾ Stashes 1"), true)
   H.git(root, { "checkout", "--", "a.txt" })

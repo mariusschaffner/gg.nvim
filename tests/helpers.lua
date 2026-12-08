@@ -135,7 +135,9 @@ local function git_env()
 end
 
 --- Run git synchronously in `root` (tests only). Raises when it fails unless
---- `opts.ok` is set; returns stdout and the result.
+--- `opts.ok` is set; returns stdout and the result. Without optional locks
+--- (like gg's own reads): a `git status` polled by a test must not hold
+--- `index.lock` while the code under test writes.
 ---@param root string
 ---@param args string[]
 ---@param opts? { ok?: boolean, stdin?: string, env?: table }
@@ -146,7 +148,8 @@ function H.git(root, args, opts)
   git_env()
   local argv = { "git" }
   vim.list_extend(argv, args)
-  local res = vim.system(argv, { cwd = root, text = true, stdin = opts.stdin, env = opts.env }):wait()
+  local env = vim.tbl_extend("force", { GIT_OPTIONAL_LOCKS = "0" }, opts.env or {})
+  local res = vim.system(argv, { cwd = root, text = true, stdin = opts.stdin, env = env }):wait()
   if res.code ~= 0 and not opts.ok then
     error(("git %s failed (%d): %s"):format(table.concat(args, " "), res.code, res.stderr), 2)
   end

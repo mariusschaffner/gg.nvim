@@ -124,8 +124,8 @@ upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged
   section's title it folds the section.
 - `s` / `u` / `x` stage, unstage or discard the file under the cursor, every file of a section (on its header), a hunk
   of a file's inline diff, or the lines selected in visual mode. `S` / `U` stage or unstage everything.
-- `c` commits in a popup like the creation popups: the subject (with its length), the body, and beside them the
-  staged files and their diffs. `C` amends, starting from the last commit's message.
+- `c` commits in a popup like the creation popups: the one-line commit message (with its length) and below it the
+  staged files and their diffs. `C` amends, starting from the last commit's subject (its body is kept).
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
 - `Z` stashes (`a` / `A` apply / pop a stash), `b` the branches, `l` the log, `B` blame, `f` / `p` / `P` fetch, pull

@@ -26,12 +26,13 @@
 
 - Committing (`c` / `C` in the git status, `:GG commit`) happens in a popup in
   the design of the creation popups instead of a composer docked under the
-  status: the subject in its own float with its length (a warning past 50
-  characters, an error past 72), the body below, and beside them (below on a
-  narrow screen) the staged files with their stats and diffs; an amend also
-  shows what the commit already holds and starts from its message, subject
-  and body apart. `<Tab>` goes round the three, `<C-s>` commits, `<Esc><Esc>`
-  cancels. The creation popup can now have such a side pane.
+  status: the one-line commit message on top with its length (a warning past
+  50 characters, an error past 72) and below it the staged files with their
+  stats and diffs. There is no body; an amend starts from the commit's
+  subject, keeps its body and also shows what the commit already holds.
+  `<Tab>` goes between the two, `<C-s>` commits, `<Esc><Esc>` cancels. The
+  creation popup can now have a read-only pane, beside or instead of the
+  body.
 - The recent commits in the git status fill the window (at least 10).
 - The commit graph draws a tee (`┬` / `┴`) where its horizontal line goes on
   past a lane that branches or joins, instead of a corner (`○─┬─╯`, not

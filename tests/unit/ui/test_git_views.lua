@@ -410,7 +410,7 @@ local function label(win, key)
   end, chunks)) or ""
 end
 
-T["status: c commits in the popup beside the staged changes, C amends"] = function()
+T["status: c commits in the popup above the staged changes, C amends"] = function()
   H.write(root, "a.txt", { "one", "TWO", "three" })
   local v = status()
   keys("c")
@@ -425,31 +425,41 @@ T["status: c commits in the popup beside the staged changes, C amends"] = functi
     return commit_popup() ~= nil
   end)
   local p = commit_popup()
-  -- the subject first; the title says where it goes
+  -- the message and the changes, no body
+  eq(p.body, nil)
   eq(vim.api.nvim_get_current_win(), p.title.win)
   local title = label(p.title.win, "title")
   eq(title:find("● Commit ⎇ main", 1, true) ~= nil, true)
   eq(title:find("0/50", 1, true) ~= nil, true)
-  -- what is committed: the staged file and its diff
+  -- the changes below the message, as wide
+  local tc, sc = vim.api.nvim_win_get_config(p.title.win), vim.api.nvim_win_get_config(p.side.win)
+  eq(sc.row > tc.row, true)
+  eq({ sc.col, sc.width }, { tc.col, tc.width })
   H.wait_for(function()
     return popup_text("side"):find("+ TWO", 1, true) ~= nil
   end)
   eq(popup_text("side"):find("Staged · 1 file", 1, true) ~= nil, true)
   eq(label(p.side.win, "title"):find("1 file  +1 −1", 1, true) ~= nil, true)
-  eq(label(p.body.win, "footer"):find("[<C-s>] Commit", 1, true) ~= nil, true)
+  -- the hints and the submit state are on the changes' bottom border
+  eq(label(p.side.win, "footer"):find("[<C-s>] Commit", 1, true) ~= nil, true)
+  eq(label(p.side.win, "footer"):find("Message ⇄ changes", 1, true) ~= nil, true)
   vim.cmd("stopinsert")
-  -- no subject: refused, nothing committed
+  -- <Tab> goes to the changes and back
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), p.side.win)
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), p.title.win)
+  -- no message: refused, nothing committed
   keys("<C-s>")
-  eq(last_notice(), "gg.ui: Write a subject: what the commit does")
+  eq(last_notice(), "gg.ui: Write the commit message")
   vim.api.nvim_buf_set_lines(p.title.buf, 0, -1, false, { "feat: second" })
   vim.api.nvim_exec_autocmds("TextChanged", { buffer = p.title.buf })
   eq(label(p.title.win, "title"):find("12/50", 1, true) ~= nil, true)
-  vim.api.nvim_buf_set_lines(p.body.buf, 0, -1, false, { "the body" })
   keys("<C-s>")
   H.wait_for(function()
     return (H.git(root, { "log", "-1", "--format=%s" })):find("feat: second", 1, true) ~= nil
   end, 4000)
-  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: second\n\nthe body")
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: second")
   H.wait_for(function()
     return commit_popup() == nil
   end)
@@ -457,25 +467,31 @@ T["status: c commits in the popup beside the staged changes, C amends"] = functi
   reloaded(v, function()
     return has(v, "feat: second") and not has(v, "Staged")
   end)
-  -- amend: the message split into subject and body, the commit's changes beside
+  -- amend: the subject to change, the body kept, the commit's changes below
+  H.git(root, { "commit", "-q", "--amend", "-m", "feat: second\n\nthe body\nmore" })
+  v:load()
+  reloaded(v, function()
+    return true
+  end)
   keys("C")
   H.wait_for(function()
     return commit_popup() ~= nil and lines(commit_popup().title.buf)[1] == "feat: second"
   end)
   p = commit_popup()
-  eq(lines(p.body.buf), { "the body" })
   eq(label(p.title.win, "title"):find("● Amend ", 1, true) ~= nil, true)
   H.wait_for(function()
     return popup_text("side"):find("Already in", 1, true) ~= nil and popup_text("side"):find("+ TWO", 1, true) ~= nil
   end)
+  eq(popup_text("side"):find("The message's body (2 lines) stays as it is", 1, true) ~= nil, true)
   eq(popup_text("side"):find("Nothing staged", 1, true) ~= nil, true)
+  vim.cmd("stopinsert")
   vim.api.nvim_buf_set_lines(p.title.buf, 0, -1, false, { "feat: reworded" })
   keys("<C-s>")
   H.wait_for(function()
     return (H.git(root, { "log", "-1", "--format=%s" })):find("feat: reworded", 1, true) ~= nil
   end, 4000)
   eq(vim.trim((H.git(root, { "rev-list", "--count", "HEAD" }))), "2")
-  eq(vim.trim((H.git(root, { "log", "-1", "--format=%b" }))), "the body")
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: reworded\n\nthe body\nmore")
 end
 
 T["status: <Esc><Esc> leaves the commit popup, asking when something was written"] = function()

@@ -12,7 +12,9 @@
 --- show the new item.
 ---
 --- A definition with `side` gets a read-only side pane (the commit's
---- staged changes), filled with `popup:set_side(doc)`.
+--- staged changes), filled with `popup:set_side(doc)`. With `body = false`
+--- as well there is no body: the side pane fills the room below the title
+--- and carries the hints and the submit state.
 local confirm = require("gg.ui.components.confirm")
 local float_group = require("gg.ui.components.float_group")
 local highlights = require("gg.ui.highlights")
@@ -47,7 +49,7 @@ local M = {}
 ---@field entity string the body's right border label ("Issue")
 ---@field title { readonly?: boolean, placeholder?: string }
 ---@field fields gg.ui.CreateField[] the field row, left to right (0 to 2)
----@field body { filetype?: string, placeholder?: string } the placeholder shows while the body is empty
+---@field body { filetype?: string, placeholder?: string }|false the placeholder shows while the body is empty; false: no body (needs `side`)
 ---@field side? { title?: string } a read-only pane beside the others (or below the body), in the focus cycle after the body
 ---@field hints fun(p: gg.ui.CreatePopup): gg.ui.Hint[] the body's bottom-left hints
 ---@field submit_label string "Create"
@@ -69,7 +71,7 @@ local M = {}
 ---@field group gg.ui.FloatGroup
 ---@field screen gg.ui.Screen
 ---@field title_float gg.ui.Float
----@field body_float gg.ui.Float
+---@field body_float gg.ui.Float|nil nil with `body = false`
 ---@field side_float gg.ui.Float|nil
 ---@field state gg.ui.CreateState
 ---@field closed boolean
@@ -178,20 +180,27 @@ function M.open(ctx, def, preset)
     self.field_floats[f.id] = fl
     self.fields[f.id] = {}
   end
-  self.body_float = self.group:add({
-    name = "body",
-    title = model.key_label("i", "Edit"),
-    title_right = self:_entity_label(),
-    footer = model.hints(def.hints(self)),
-    footer_right = self:_submit_label(),
-    filetype = def.body.filetype or "markdown",
-    win_opts = BODY_WIN_OPTS,
-    winhighlight = "CursorLine:GitlabCursorLine",
-  })
+  -- the float whose bottom border has the hints and the submit state
+  self._foot = def.body and "body" or "side"
+  if def.body then
+    self.body_float = self.group:add({
+      name = "body",
+      title = model.key_label("i", "Edit"),
+      title_right = self:_entity_label(),
+      footer = model.hints(def.hints(self)),
+      footer_right = self:_submit_label(),
+      filetype = def.body.filetype or "markdown",
+      win_opts = BODY_WIN_OPTS,
+      winhighlight = "CursorLine:GitlabCursorLine",
+    })
+  end
   if def.side then
+    local foot = not def.body
     self.side_float = self.group:add({
       name = "side",
       title = def.side.title and model.key_label(nil, def.side.title) or nil,
+      footer = foot and model.hints(def.hints(self)) or nil,
+      footer_right = foot and self:_submit_label() or nil,
       filetype = "gg_ui_create_side",
       win_opts = SIDE_WIN_OPTS,
       winhighlight = "CursorLine:GitlabCursorLine",
@@ -213,7 +222,7 @@ function M.open(ctx, def, preset)
   self:_decorate_title()
   self:_decorate_body()
   self:mark_clean()
-  self.group:focus("body")
+  self.group:focus(self.body_float and "body" or "title")
   if def.setup then
     def.setup(self)
   end
@@ -222,7 +231,7 @@ end
 
 ---@private
 function Popup:_rects()
-  local r = create_layout.rects(#self.def.fields, layout.editor(), { side = self.def.side ~= nil })
+  local r = create_layout.rects(#self.def.fields, layout.editor(), { side = self.def.side ~= nil, body = self.def.body ~= false })
   local out = { title = r.title, body = r.body, side = r.side }
   for i, f in ipairs(self.def.fields) do
     out[M.field_member(f.id)] = r.fields[i]
@@ -255,7 +264,7 @@ end
 --- Change the body's right border label ("Variables · 3").
 ---@param text string
 function Popup:set_entity(text)
-  if self.closed or text == self._entity then
+  if self.closed or not self.body_float or text == self._entity then
     return
   end
   self._entity = text
@@ -268,13 +277,13 @@ function Popup:_set_state(state, message)
     return
   end
   self.state, self._error = state, message
-  self.group:set_labels("body", { footer_right = self:_submit_label() })
+  self.group:set_labels(self._foot, { footer_right = self:_submit_label() })
 end
 
 -- every buffer of the popup: name -> buffer
 ---@private
 function Popup:_bufs()
-  local out = { title = self.title_float.buf, body = self.body_float.buf }
+  local out = { title = self.title_float.buf, body = self.body_float and self.body_float.buf or nil }
   for id, f in pairs(self.field_floats) do
     out[M.field_member(id)] = f.buf
   end
@@ -296,7 +305,9 @@ end
 ---@param fn fun()
 ---@param desc string
 function Popup:map_body(k, fn, desc)
-  self:_map(self.body_float.buf, "n", k, fn, desc)
+  if self.body_float then
+    self:_map(self.body_float.buf, "n", k, fn, desc)
+  end
 end
 
 ---@private
@@ -344,14 +355,14 @@ function Popup:_keymaps()
   end, "Previous field")
   self:_map(tb, { "n", "i" }, "<CR>", function()
     vim.cmd("stopinsert")
-    self:focus("body")
-  end, "To the description")
+    self:cycle(1)
+  end, "To the next float")
 end
 
 ---@private
 function Popup:_watch()
-  self.augroup = vim.api.nvim_create_augroup(("gg.ui.create.%d"):format(self.body_float.buf), { clear = true })
-  for name, buf in pairs({ title = self.title_float.buf, body = self.body_float.buf }) do
+  self.augroup = vim.api.nvim_create_augroup(("gg.ui.create.%d"):format(self.title_float.buf), { clear = true })
+  for name, buf in pairs({ title = self.title_float.buf, body = self.body_float and self.body_float.buf or nil }) do
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {
       group = self.augroup,
       buffer = buf,
@@ -412,9 +423,9 @@ end
 
 ---@private
 function Popup:_decorate_body()
-  local buf = self.body_float.buf
-  local ph = self.def.body.placeholder
-  if not ph or not vim.api.nvim_buf_is_valid(buf) then
+  local buf = self.body_float and self.body_float.buf
+  local ph = self.def.body and self.def.body.placeholder
+  if not buf or not ph or not vim.api.nvim_buf_is_valid(buf) then
     return
   end
   local ns = self.body_ns or vim.api.nvim_create_namespace("gg.ui.create.body")
@@ -498,8 +509,8 @@ end
 --- The body's lines.
 ---@return string[]
 function Popup:body_lines()
-  local buf = self.body_float.buf
-  if not vim.api.nvim_buf_is_valid(buf) then
+  local buf = self.body_float and self.body_float.buf
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then
     return {}
   end
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
@@ -532,7 +543,7 @@ end
 --- Set the body (a prefill: it does not count as a change).
 ---@param lines string[]
 function Popup:set_body(lines)
-  if self.closed then
+  if self.closed or not self.body_float then
     return
   end
   self:_prefill(function()
@@ -716,7 +727,9 @@ function Popup:_order()
   for _, f in ipairs(self.def.fields) do
     table.insert(order, M.field_member(f.id))
   end
-  table.insert(order, "body")
+  if self.body_float then
+    table.insert(order, "body")
+  end
   if self.side_float then
     table.insert(order, "side")
   end
@@ -791,7 +804,7 @@ function Popup:start()
   if self.closed then
     return
   end
-  if not self.def.title.readonly and self:title() == "" then
+  if not self.def.title.readonly and (self:title() == "" or not self.body_float) then
     self:focus("title")
     vim.cmd("startinsert!")
     return
@@ -825,7 +838,7 @@ end
 --- Diagnostics in the body (bad lines of the variables editor); `{}` clears.
 ---@param items { lnum: integer, col: integer, end_col?: integer, message: string }[] 0-based lines
 function Popup:diagnose_body(items)
-  if not self.closed then
+  if not self.closed and self.body_float then
     self:_diagnose(self.body_float.buf, items)
   end
 end
@@ -848,7 +861,7 @@ end
 
 ---@private
 function Popup:_lock(locked)
-  if vim.api.nvim_buf_is_valid(self.body_float.buf) then
+  if self.body_float and vim.api.nvim_buf_is_valid(self.body_float.buf) then
     vim.bo[self.body_float.buf].modifiable = not locked
   end
   if vim.api.nvim_buf_is_valid(self.title_float.buf) then

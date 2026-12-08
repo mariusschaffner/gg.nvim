@@ -1,8 +1,9 @@
 --- Geometry of a creation popup: a centred box over 70 % of the editor,
 --- holding the title float, an optional row of field floats and the body
---- float, one empty row apart. A popup with a side pane (the commit's
---- staged changes) takes 84 %: the pane is right of the others when the
---- box is wide enough, else below the body. Pure given `area`.
+--- float, one empty row apart. A popup with a side pane takes 84 %: the
+--- pane is right of the others when the box is wide enough, else below the
+--- body; without a body (the commit popup) it fills the room below the
+--- title. Pure given `area`.
 local M = {}
 
 M.SHARE = 70 -- percent of the editor's width and height
@@ -19,7 +20,7 @@ local BORDER = 2
 ---@class gg.ui.CreateRects
 ---@field title gg.ui.Rect
 ---@field fields gg.ui.Rect[] left to right
----@field body gg.ui.Rect
+---@field body gg.ui.Rect|nil nil without a body
 ---@field side? gg.ui.Rect the side pane (with `opts.side`)
 
 --- The popup's outer box: `share` (default 70) % of the area, at least
@@ -69,13 +70,18 @@ end
 --- `opts.side` the side pane.
 ---@param nfields integer
 ---@param area { columns: integer, lines: integer }
----@param opts? { side?: boolean }
+---@param opts? { side?: boolean, body?: boolean } `body = false`: no body, the side pane takes its place
 ---@return gg.ui.CreateRects
 function M.rects(nfields, area, opts)
   if not (opts and opts.side) then
     return column(M.box(area), nfields)
   end
   local box = M.box(area, M.SIDE_SHARE)
+  if opts.body == false then
+    local out = column(box, nfields)
+    out.side, out.body = out.body, nil
+    return out
+  end
   if box.width >= M.SIDE_BESIDE then
     -- beside: the others on the left, the pane over the whole height
     local left_w = math.floor(box.width * M.LEFT / 100)

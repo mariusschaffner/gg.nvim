@@ -303,6 +303,9 @@ T["commit render: message, subject length, what is committed"] = function()
   end, commit_render.side_label(groups))), " 2 files  +2 −1 ")
   local empty = commit_render.side({ { title = "Staged", status = "ready", files = {}, empty = "Nothing staged" } }, 40)
   eq(empty.lines[2], "   Nothing staged")
+  -- a note first
+  local noted = commit_render.side({ { title = "Staged", status = "ready", files = {} } }, 40, "The body stays")
+  eq({ noted.lines[1], noted.lines[2], noted.lines[3] }, { " The body stays", "", " Staged" })
 end
 
 T["log render: rows, more, empty"] = function()

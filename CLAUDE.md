@@ -87,7 +87,8 @@ lua/gg/
                       pipeline, MR of a commit, MR after a push, MR checkout),
                       status/, log/, branches/, blame/, commit/ (pure
                       model/render + view each; the commit popup is a
-                      ui/create popup with a side pane), format, graph (the
+                      ui/create popup without a body, with a read-only
+                      pane of the changes), format, graph (the
                       commit graph), hunks (the compact diff) (pure)
     init.lua          setup, open (the picker; `:Gitlab`)
     config.lua        the UI options (`require("gg.ui").setup()`)

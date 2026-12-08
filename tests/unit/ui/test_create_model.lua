@@ -42,6 +42,11 @@ T["layout.rects: a side pane beside the others, or below the body when narrow"] 
   eq(r.side.row + r.side.height + 2, 3 + 33)
   -- without a side pane nothing changes
   eq(layout.rects(0, { columns = 200, lines = 50 }).side, nil)
+  -- without a body the pane takes its place, under the title, as wide
+  r = layout.rects(0, { columns = 200, lines = 50 }, { side = true, body = false })
+  eq(r.title, { row = 4, col = 16, width = 166, height = 1 })
+  eq(r.body, nil)
+  eq(r.side, { row = 8, col = 16, width = 166, height = 36 })
 end
 
 T["layout.rects: two fields side by side, two cells apart, equal width"] = function()

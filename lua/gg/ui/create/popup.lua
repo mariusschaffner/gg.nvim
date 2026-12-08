@@ -10,6 +10,9 @@
 --- It is a screen of the picker's stack. After a successful submit it pops
 --- itself, tells the screens below what changed and lets the definition
 --- show the new item.
+---
+--- A definition with `side` gets a read-only side pane (the commit's
+--- staged changes), filled with `popup:set_side(doc)`.
 local confirm = require("gg.ui.components.confirm")
 local float_group = require("gg.ui.components.float_group")
 local highlights = require("gg.ui.highlights")
@@ -44,7 +47,8 @@ local M = {}
 ---@field entity string the body's right border label ("Issue")
 ---@field title { readonly?: boolean, placeholder?: string }
 ---@field fields gg.ui.CreateField[] the field row, left to right (0 to 2)
----@field body { filetype?: string }
+---@field body { filetype?: string, placeholder?: string } the placeholder shows while the body is empty
+---@field side? { title?: string } a read-only pane beside the others (or below the body), in the focus cycle after the body
 ---@field hints fun(p: gg.ui.CreatePopup): gg.ui.Hint[] the body's bottom-left hints
 ---@field submit_label string "Create"
 ---@field busy_label string "creating…"
@@ -55,6 +59,7 @@ local M = {}
 ---@field precheck? fun(p: gg.ui.CreatePopup, v: gg.ui.CreateValues, go: fun(), stop: fun(message?: string, member?: string)) checks that need GitLab or the user; ends with `go()` (send) or `stop()` (do not; with a message: show it as an error)
 ---@field submit fun(p: gg.ui.CreatePopup, v: gg.ui.CreateValues): gg.Task
 ---@field show fun(ctx: gg.ui.DetailCtx, item: any) open what was created (the popup is gone)
+---@field title_label? fun(p: gg.ui.CreatePopup): gg.ui.Chunk[] the title float's border title (default `<icon> <label>`)
 
 ---@class gg.ui.CreatePopup
 ---@field ctx gg.ui.DetailCtx
@@ -65,6 +70,7 @@ local M = {}
 ---@field screen gg.ui.Screen
 ---@field title_float gg.ui.Float
 ---@field body_float gg.ui.Float
+---@field side_float gg.ui.Float|nil
 ---@field state gg.ui.CreateState
 ---@field closed boolean
 ---@field data table free for the definition (requests, lookups)
@@ -84,6 +90,17 @@ local BODY_WIN_OPTS = {
 }
 
 local LINE_WIN_OPTS = { wrap = false, number = false, signcolumn = "no", cursorline = false }
+
+local SIDE_WIN_OPTS = {
+  wrap = false,
+  number = false,
+  relativenumber = false,
+  cursorline = true,
+  signcolumn = "no",
+  foldcolumn = "0",
+  spell = false,
+  list = false,
+}
 
 local function first_key(k)
   return picker.first_key(k)
@@ -141,7 +158,7 @@ function M.open(ctx, def, preset)
   })
   self.title_float = self.group:add({
     name = "title",
-    title = model.title_label(def),
+    title = def.title_label and def.title_label(self) or model.title_label(def),
     -- the accent colour, focused or not
     border_hl = def.accent,
     border_active_hl = def.accent,
@@ -171,6 +188,16 @@ function M.open(ctx, def, preset)
     win_opts = BODY_WIN_OPTS,
     winhighlight = "CursorLine:GitlabCursorLine",
   })
+  if def.side then
+    self.side_float = self.group:add({
+      name = "side",
+      title = def.side.title and model.key_label(nil, def.side.title) or nil,
+      filetype = "gg_ui_create_side",
+      win_opts = SIDE_WIN_OPTS,
+      winhighlight = "CursorLine:GitlabCursorLine",
+    })
+    vim.bo[self.side_float.buf].modifiable = false
+  end
   for _, f in ipairs(def.fields) do
     self:_draw_field(f.id)
   end
@@ -184,6 +211,7 @@ function M.open(ctx, def, preset)
   self.screen = { group = self.group }
 
   self:_decorate_title()
+  self:_decorate_body()
   self:mark_clean()
   self.group:focus("body")
   if def.setup then
@@ -194,8 +222,8 @@ end
 
 ---@private
 function Popup:_rects()
-  local r = create_layout.rects(#self.def.fields, layout.editor())
-  local out = { title = r.title, body = r.body }
+  local r = create_layout.rects(#self.def.fields, layout.editor(), { side = self.def.side ~= nil })
+  local out = { title = r.title, body = r.body, side = r.side }
   for i, f in ipairs(self.def.fields) do
     out[M.field_member(f.id)] = r.fields[i]
   end
@@ -249,6 +277,9 @@ function Popup:_bufs()
   local out = { title = self.title_float.buf, body = self.body_float.buf }
   for id, f in pairs(self.field_floats) do
     out[M.field_member(id)] = f.buf
+  end
+  if self.side_float then
+    out.side = self.side_float.buf
   end
   return out
 end
@@ -336,6 +367,9 @@ function Popup:_changed(name)
   if self.closed then
     return
   end
+  if name == "body" then
+    self:_decorate_body()
+  end
   if name == "title" then
     -- one line (a paste may bring more)
     local buf = self.title_float.buf
@@ -374,6 +408,81 @@ function Popup:_decorate_title()
   if ph and self:title() == "" then
     vim.api.nvim_buf_set_extmark(buf, self.ns, 0, 0, { virt_text = { { ph, "GitlabCreatePlaceholder" } }, virt_text_pos = "overlay" })
   end
+end
+
+---@private
+function Popup:_decorate_body()
+  local buf = self.body_float.buf
+  local ph = self.def.body.placeholder
+  if not ph or not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local ns = self.body_ns or vim.api.nvim_create_namespace("gg.ui.create.body")
+  self.body_ns = ns
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  if #lines <= 1 and (lines[1] or "") == "" then
+    vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { virt_text = { { ph, "GitlabCreatePlaceholder" } }, virt_text_pos = "overlay" })
+  end
+end
+
+--- Set the title float's right border label (`{}` clears it).
+---@param chunks gg.ui.Chunk[]
+function Popup:set_title_right(chunks)
+  if not self.closed then
+    self.group:set_labels("title", { title_right = chunks })
+  end
+end
+
+--- Fill the side pane with `d` (lines, highlights); `title` / `title_right`
+--- replace its border labels when given.
+---@param d gg.ui.Doc
+---@param labels? { title?: gg.ui.Chunk[], title_right?: gg.ui.Chunk[] }
+function Popup:set_side(d, labels)
+  local f = self.side_float
+  if self.closed or not f or not vim.api.nvim_buf_is_valid(f.buf) then
+    return
+  end
+  local buf = f.buf
+  local ns = self.side_ns or vim.api.nvim_create_namespace("gg.ui.create.side")
+  self.side_ns = ns
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, d.lines)
+  vim.bo[buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, h in ipairs(d.line_hls) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, h.row, 0, { line_hl_group = h.hl, priority = 10 })
+  end
+  for _, m in ipairs(d.marks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, m.row, m.col, {
+      end_row = m.end_row,
+      end_col = m.end_col,
+      hl_group = m.hl,
+      hl_eol = m.hl_eol,
+      priority = m.priority or 100,
+      strict = false,
+    })
+  end
+  if labels then
+    self.group:set_labels("side", labels)
+  end
+end
+
+--- Inner width of the side pane (nil without one).
+---@return integer|nil
+function Popup:side_width()
+  local f = self.side_float
+  return f and vim.api.nvim_win_is_valid(f.win) and vim.api.nvim_win_get_width(f.win) or nil
+end
+
+--- Run `fn` after the editor was resized (the floats have their new sizes).
+---@param fn fun()
+function Popup:on_resize(fn)
+  self.group:on_resize(function()
+    if not self.closed then
+      fn()
+    end
+  end)
 end
 
 --- The title, trimmed.
@@ -428,6 +537,7 @@ function Popup:set_body(lines)
   end
   self:_prefill(function()
     set_lines(self.body_float.buf, #lines > 0 and lines or { "" })
+    self:_decorate_body()
   end)
   for _, fn in ipairs(self._listeners) do
     fn("body")
@@ -607,6 +717,9 @@ function Popup:_order()
     table.insert(order, M.field_member(f.id))
   end
   table.insert(order, "body")
+  if self.side_float then
+    table.insert(order, "side")
+  end
   return order
 end
 

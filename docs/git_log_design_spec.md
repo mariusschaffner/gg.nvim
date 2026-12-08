@@ -27,7 +27,10 @@ detail host: a header float and one content box.
   commit; lanes keep their column, so a branch is a straight line. `●` a
   commit, `○` a merge; a merge's other parent opens a lane (`╮`/`╭`) or
   joins the lane already waiting for it (`┤`/`├`); children of one commit
-  join it (`╯`/`╰`); lines crossing a join cross (`┼`). Each lane has a
+  join it (`╯`/`╰`); where the horizontal line goes on past a lane that
+  joins or branches, that lane gets a tee (`┴`/`┬`), so `○─┬─╯` is a merge
+  whose second parent opens a lane while another lane joins it further
+  out; lines crossing a join cross (`┼`). Each lane has a
   colour (`GitlabGitGraph1..6`, in turn); the joining lines take the colour
   of the lane they come from. At most 12 lanes; a wider row ends with `…`.
   The graph is padded so the shas line up. A lane whose commit is not

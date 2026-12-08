@@ -1080,7 +1080,7 @@ It needs the hosts from |gg-setup|; its own options are separate.
     The local repository (|gg-ui-git|): the repository of the current
     buffer's file, else of the current directory.
       `:GG`, `:GG status`   the status screen |gg-ui-git-status|
-      `:GG commit`          the status screen with the commit composer open
+      `:GG commit`          the status screen with the commit popup open
       `:GG log [rev]`       the log of HEAD, or of [rev]; `--all` every
                             branch |gg-ui-git-log|
       `:GG branches`        local and remote branches, tags
@@ -1598,7 +1598,8 @@ Git screens                                                      *gg-ui-git*
     upstream`, `gone`, `detached at 1a2b3c4`, `no commits yet`) and HEAD's
     commit, with `· merging` (rebasing, cherry-picking, reverting) during
     such an operation. Below, each when it has entries: Conflicts,
-    Untracked, Unstaged, Staged, Stashes and the 10 most recent commits.
+    Untracked, Unstaged, Staged, Stashes and the recent commits: as many
+    as the window has room for below the rest (at least 10).
     A file in both the index and the working tree is in both sections.
       `s` / `u`     stage / unstage the file, every file of a section (on
                     its header), the hunk under the cursor in an inline
@@ -1634,12 +1635,31 @@ Git screens                                                      *gg-ui-git*
     stays on its file.
 
     Commit                                                *gg-ui-git-commit*
-    `c` opens a composer at the bottom of the status (refused with nothing
-    staged); the staged files' diffs open meanwhile. `C` amends: the
-    composer starts with HEAD's message (nothing needs to be staged).
-    `<C-s>` commits (the message goes to git on stdin, cleaned with
-    `--cleanup=whitespace`), `<Esc>` cancels. When git refuses (a hook,
-    nothing to commit) the composer stays open with the text.
+    `c` opens the commit popup (refused with nothing staged), in the
+    design of the creation popups (|gg-ui-create|):
+>
+      ╭ ● Commit ⎇ main ───── 31/50 ╮  ╭ Staged changes ──── 2 files  +4 −1 ╮
+      │ fix(prod): variable format… │  │ Staged · 2 files             +4 −1 │
+      ╰─────────────────────────────╯  │   M   prod/main.tf           +1 −1 │
+      ╭ [i] Edit ───────────── Body ╮  │   A   prod/casr.tf              +3 │
+      │  1 The body: why, and what  │  │                                    │
+      │  2 to know.                 │  │ M  prod/main.tf ───────────────────│
+      ╰ [<Tab>] Next box ── [<C-s>] ╯  │ @@ -1,6 +1,6 @@ variable "x" ──────│
+                                       ╰────────────────────────────────────╯
+<
+    The subject goes in the title float; its length is on the right (a
+    warning past 50 characters, an error past 72). The body goes below;
+    beside them (below the body on a narrow screen) is what the commit
+    takes: the staged files with the lines added and removed, then each
+    file's diff. `<Tab>` goes round subject, body and changes, `<C-s>`
+    commits (the message goes to git on stdin, cleaned with
+    `--cleanup=whitespace`), `<Esc><Esc>` cancels (asks first when
+    something was written). Without a subject nothing is committed. When
+    git refuses (a hook, nothing to commit) the popup stays with the text
+    and git's message in its border.
+    `C` amends: the popup starts with HEAD's message, subject and body
+    apart, and shows what the commit holds: the staged changes and what is
+    already in the commit (nothing needs to be staged).
 
     Diff viewer                                              *gg-ui-git-diff*
     The viewer of |gg-ui-review| without the GitLab parts: unstaged changes
@@ -1767,7 +1787,9 @@ Highlights                                                  *gg-ui-highlights*
     (Function: the function in a hunk's header) `GitlabGitHunkRule`
     (NonText); the graph's lines `GitlabGitGraph1` … `GitlabGitGraph6`
     (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
-    DiagnosticInfo).
+    DiagnosticInfo). The commit popup: `GitlabCreateCommit` (Constant: its
+    title) `GitlabCreateCountLong` (DiagnosticWarn: a subject past 50
+    characters) `GitlabCreateCountTooLong` (DiagnosticError: past 72).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),
     `GitlabPill*` (state pills: the linked group's colour as background),
     `GitlabChip_<hex>` (label chips in the label's colour),

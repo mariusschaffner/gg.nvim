@@ -85,8 +85,10 @@ lua/gg/
                       (fetch/pull/push), source (git as a gg.ui.diff source),
                       gitlab (the repository's GitLab project: branch MR and
                       pipeline, MR of a commit, MR after a push, MR checkout),
-                      status/, log/, branches/, blame/ (pure model/render +
-                      view each), format (pure)
+                      status/, log/, branches/, blame/, commit/ (pure
+                      model/render + view each; the commit popup is a
+                      ui/create popup with a side pane), format, graph (the
+                      commit graph), hunks (the compact diff) (pure)
     init.lua          setup, open (the picker; `:Gitlab`)
     config.lua        the UI options (`require("gg.ui").setup()`)
     highlights.lua    every highlight group (`default = true` links)
@@ -165,8 +167,8 @@ nothing outside gg.ui requires gg.ui
   `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
-  filter, columns, render, paths), and `format` and the `model` / `render`
-  modules under `ui/git` do not touch `vim.api` (the list is enforced by
+  filter, columns, render, paths), and `format`, `graph`, `hunks` and the
+  `model` / `render` modules under `ui/git` do not touch `vim.api` (the list is enforced by
   `test_architecture.lua`); they are tested headless without windows.
 - Every change to GitLab from a detail view goes through `ui/detail/edit.lua`
   (`edit.run`: notice, request, apply or roll back, redraw) and then

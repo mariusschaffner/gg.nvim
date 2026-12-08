@@ -73,7 +73,7 @@ local function push(ctx, open)
 end
 
 --- Open the status screen (a new stack).
----@param opts? { path?: string, commit?: boolean } `commit`: open the commit composer at once
+---@param opts? { path?: string, commit?: boolean } `commit`: open the commit popup at once
 function M.status(opts)
   opts = opts or {}
   M.resolve(opts.path, function(root)

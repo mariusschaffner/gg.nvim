@@ -6,6 +6,9 @@
 --- git's own message, with a hint for the kinds the user can act on.
 local M = {}
 
+--- The kind of change the git screens tell their stack (`stack:changed`).
+M.CHANGED = "git"
+
 local function notify(msg, level)
   vim.notify("gg.ui: " .. msg, level or vim.log.levels.INFO)
 end
@@ -51,7 +54,7 @@ function M.run(opts)
       notify(M.failure(opts.what, err), vim.log.levels.ERROR)
     else
       if opts.stack then
-        opts.stack:changed("git")
+        opts.stack:changed(M.CHANGED)
       end
       local s = opts.success
       if type(s) == "function" then
@@ -66,6 +69,12 @@ function M.run(opts)
     end
   end)
   return t
+end
+
+--- Say what happened.
+---@param msg string
+function M.notice(msg)
+  notify(msg)
 end
 
 --- Say why a key does nothing here.

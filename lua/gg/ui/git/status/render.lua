@@ -3,7 +3,7 @@ local doc = require("gg.ui.lib.doc")
 local format = require("gg.ui.git.format")
 local graph = require("gg.ui.git.graph")
 local header = require("gg.ui.detail.header")
-local intraline = require("gg.ui.diff.intraline")
+local hunks = require("gg.ui.git.hunks")
 local line = require("gg.ui.lib.line")
 local model = require("gg.ui.git.status.model")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
@@ -35,6 +35,7 @@ local M = {}
 ---@field err string|nil
 ---@field now integer
 ---@field gitlab gg.ui.git.GitlabState|nil nil: no GitLab project for the repository
+---@field rows? integer the rows the content has on screen: the recent commits fill what the other sections leave (at least `MIN_COMMITS`)
 
 --- The header body and its border title.
 ---@param data gg.ui.git.StatusData
@@ -112,88 +113,10 @@ function M.gitlab_line(gl, head, width)
   return l
 end
 
-local SIGN = { add = "+", delete = "-", context = " " }
-local SIGN_HL = { add = "GitlabDiffAdd", delete = "GitlabDiffDelete" }
-local LINE_HL = { add = "GitlabDiffAddLine", delete = "GitlabDiffDeleteLine" }
-local TEXT_HL = { add = "GitlabDiffAddText", delete = "GitlabDiffDeleteText" }
-
 --- Columns of an inline diff: it starts under the file's status letter.
 M.DIFF_INDENT = 4
---- The fewest digits of the line numbers in an inline diff.
-M.MIN_DIGITS = 2
-
---- Lines added and removed in `hunks`.
----@param hunks gg.DiffHunk[]
----@return integer added
----@return integer removed
-function M.stats(hunks)
-  local add, del = 0, 0
-  for _, h in ipairs(hunks or {}) do
-    for _, l in ipairs(h.lines) do
-      if l.kind == "add" then
-        add = add + 1
-      elseif l.kind == "delete" then
-        del = del + 1
-      end
-    end
-  end
-  return add, del
-end
-
-local function digits(hunks)
-  local most = 0
-  for _, h in ipairs(hunks) do
-    most = math.max(most, h.old_start + h.old_count, h.new_start + h.new_count)
-  end
-  return math.max(M.MIN_DIGITS, #tostring(most))
-end
-
-local function rjust(n, w)
-  local s = n and tostring(n) or ""
-  return string.rep(" ", w - #s) .. s
-end
-
--- the characters that changed inside a replaced line, per line index
-local function changed(lines)
-  local out = {}
-  local i, n = 1, #lines
-  while i <= n do
-    if lines[i].kind == "delete" then
-      local dels = i
-      while i <= n and lines[i].kind == "delete" do
-        i = i + 1
-      end
-      local adds = i
-      while i <= n and lines[i].kind == "add" do
-        i = i + 1
-      end
-      for k = 0, math.min(adds - dels, i - adds) - 1 do
-        local a, b = intraline.ranges(text.clean(lines[dels + k].text), text.clean(lines[adds + k].text))
-        if a then
-          out[dels + k], out[adds + k] = a, b
-        end
-      end
-    else
-      i = i + 1
-    end
-  end
-  return out
-end
-
--- a hunk's header: its range, the function it is in, a rule to the edge
-local function hunk_line(h, width)
-  local l = line.new():add(string.rep(" ", M.DIFF_INDENT))
-  local range = ("@@ -%d,%d +%d,%d @@"):format(h.old_start, h.old_count, h.new_start, h.new_count)
-  l:add(range, "GitlabDiffHunk")
-  local section = vim.trim(text.clean(h.section or ""))
-  if section ~= "" then
-    l:add(" "):add(text.truncate(section, math.max(1, width - l.cells - 4)), "GitlabGitHunkSection")
-  end
-  if width - l.cells > 2 then
-    l:add(" " .. string.rep("─", width - l.cells - 1), "GitlabGitHunkRule")
-  end
-  return l
-end
+--- The fewest recent commits shown; more when the window has room.
+M.MIN_COMMITS = 10
 
 local function inline(d, item, exp, width)
   local lead = string.rep(" ", M.DIFF_INDENT)
@@ -210,26 +133,16 @@ local function inline(d, item, exp, width)
     d:text(lead .. why, "GitlabDetailMuted", { kind = "diff_note", item = item })
     return
   end
-  local w = digits(exp.hunks)
-  for hi, h in ipairs(exp.hunks) do
-    d:line(hunk_line(h, width), { kind = "hunk", item = item, hunk = hi })
-    local marks = changed(h.lines)
-    for li, dl in ipairs(h.lines) do
-      local l = line.new():add(lead)
-      l:add(rjust(dl.kind ~= "add" and dl.old_line or nil, w), "GitlabDiffLineNr"):add(" ")
-      l:add(rjust(dl.kind ~= "delete" and dl.new_line or nil, w), "GitlabDiffLineNr"):add(" ")
-      l:add(SIGN[dl.kind], SIGN_HL[dl.kind]):add(" ")
-      local col = l.bytes
-      l:add(text.clean(dl.text))
-      local lnum = d:line(l, { kind = "diff", item = item, hunk = hi, line = li })
-      if LINE_HL[dl.kind] then
-        d:line_tint(lnum, LINE_HL[dl.kind])
+  hunks.render(d, exp.hunks, {
+    indent = M.DIFF_INDENT,
+    width = width,
+    info = function(hi, li)
+      if li then
+        return { kind = "diff", item = item, hunk = hi, line = li }
       end
-      for _, r in ipairs(marks[li] or {}) do
-        table.insert(d.marks, { row = lnum - 1, col = col + r[1], end_col = col + r[2], hl = TEXT_HL[dl.kind], priority = 110 })
-      end
-    end
-  end
+      return { kind = "hunk", item = item, hunk = hi }
+    end,
+  })
 end
 
 local function item_line(item, width, now, exp, graph_row, graph_cells)
@@ -241,8 +154,7 @@ local function item_line(item, width, now, exp, graph_row, graph_cells)
     -- the stats of a shown diff, on the right
     local stats = {}
     if exp and exp.status == "ready" and exp.hunks and #exp.hunks > 0 then
-      local add, del = M.stats(exp.hunks)
-      stats = { { "+" .. add, "GitlabDiffAdd" }, { " " }, { "−" .. del, "GitlabDiffDelete" } }
+      stats = hunks.stat_segments(hunks.stats(exp.hunks))
     end
     local room = math.max(1, width - l.cells - (#stats > 0 and format.width(stats) + 2 or 0))
     local name = {}
@@ -284,6 +196,20 @@ local function item_line(item, width, now, exp, graph_row, graph_cells)
   return l
 end
 
+--- How many of `count` recent commits to show when `used` lines come
+--- before their rows and the content has `rows` rows on screen: as many as
+--- fit, at least `MIN_COMMITS` (all of them without `rows`).
+---@param count integer
+---@param used integer
+---@param rows integer|nil
+---@return integer
+function M.commits_shown(count, used, rows)
+  if not rows then
+    return count
+  end
+  return math.min(count, math.max(M.MIN_COMMITS, rows - used))
+end
+
 --- The content: sections with their items and inline diffs. Every line's
 --- metadata says what it is: `{ kind = "section", section }`, `{ kind =
 --- "item", item }`, `{ kind = "hunk", item, hunk }`, `{ kind = "diff",
@@ -310,17 +236,20 @@ function M.content(data, width)
       d:blank()
     end
     local folded = data.folded[s.key]
+    local items = s.items
+    local g
+    if s.key == "commits" then
+      -- the rows left below the section's title
+      items = vim.list_slice(items, 1, M.commits_shown(#items, #d.lines + 1, data.rows))
+      g = graph.layout(vim.tbl_map(function(it)
+        return it.commit
+      end, items))
+    end
     local l = line.new():add(" "):add(folded and "▸ " or "▾ ", "GitlabDetailMuted")
-    l:add(s.title, "GitlabGitSection"):add(" "):add(tostring(#s.items), "GitlabDetailMuted")
+    l:add(s.title, "GitlabGitSection"):add(" "):add(tostring(#items), "GitlabDetailMuted")
     d:line(l, { kind = "section", section = s.key })
     if not folded then
-      local g
-      if s.key == "commits" then
-        g = graph.layout(vim.tbl_map(function(it)
-          return it.commit
-        end, s.items))
-      end
-      for i, item in ipairs(s.items) do
+      for i, item in ipairs(items) do
         local exp = data.expanded[item.key]
         d:line(item_line(item, width, data.now, exp, g and g.rows[i], g and g.cells), { kind = "item", item = item })
         if exp then

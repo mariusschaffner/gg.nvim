@@ -26,6 +26,24 @@ T["layout.rects: title, body, one empty row apart"] = function()
   eq(r.body.row + r.body.height + 2, 7 + 35)
 end
 
+T["layout.rects: a side pane beside the others, or below the body when narrow"] = function()
+  -- 84 % of 200 x 50: 168 x 42 at (4, 16); 42 % of it on the left
+  local r = layout.rects(0, { columns = 200, lines = 50 }, { side = true })
+  eq(r.title, { row = 4, col = 16, width = 68, height = 1 })
+  eq(r.body, { row = 8, col = 16, width = 68, height = 36 })
+  -- two cells right of the left column, to the box's right edge, full height
+  eq(r.side, { row = 4, col = 88, width = 94, height = 40 })
+  eq(r.side.col + r.side.width + 2, 16 + 168)
+  -- narrow: 92 x 33 at (3, 9); the body takes 40 % of the rows under the title
+  r = layout.rects(0, { columns = 110, lines = 40 }, { side = true })
+  eq(r.title, { row = 3, col = 9, width = 90, height = 1 })
+  eq(r.body, { row = 7, col = 9, width = 90, height = 9 })
+  eq(r.side, { row = 19, col = 9, width = 90, height = 15 })
+  eq(r.side.row + r.side.height + 2, 3 + 33)
+  -- without a side pane nothing changes
+  eq(layout.rects(0, { columns = 200, lines = 50 }).side, nil)
+end
+
 T["layout.rects: two fields side by side, two cells apart, equal width"] = function()
   local r = layout.rects(2, { columns = 200, lines = 50 })
   eq(r.fields, {

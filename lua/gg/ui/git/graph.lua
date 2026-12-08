@@ -9,6 +9,7 @@
 ---   │       a lane passing by        │ │   gets a lane of its own
 ---   ●─╯     two children join their  ●─┤   ...or joins the lane that
 ---           parent (a fork point)          already waits for it
+---   ○─┬─╯   a line that goes on past a joining or branching lane: a tee
 ---
 --- A lane whose commit is not in the list (an older page, a filtered log)
 --- simply goes on to the last row.
@@ -145,12 +146,17 @@ function M.layout(commits)
       local passing = before[i] ~= nil and lanes[i] ~= nil
       if i == col then
         glyph, g_hl = #parents > 1 and M.MERGE or M.COMMIT, hl(colors[col] or before_colors[col])
+      -- at the end of the horizontal line a corner; where it goes on
+      -- (another lane joins or branches further out) a tee
       elseif joining[i] then
-        glyph, g_hl = i > col and "╯" or "╰", hl(before_colors[i])
+        local inner = i > lo and i < hi
+        glyph, g_hl = inner and "┴" or (i > col and "╯" or "╰"), hl(before_colors[i])
       elseif branching[i] then
-        glyph, g_hl = i > col and "╮" or "╭", hl(colors[i])
+        local inner = i > lo and i < hi
+        glyph, g_hl = inner and "┬" or (i > col and "╮" or "╭"), hl(colors[i])
       elseif connecting[i] then
-        glyph, g_hl = i > col and "┤" or "├", hl(colors[i])
+        local inner = i > lo and i < hi
+        glyph, g_hl = inner and "┼" or (i > col and "┤" or "├"), hl(colors[i])
       elseif passing or before[i] ~= nil then
         glyph = (i > lo and i < hi) and "┼" or "│"
         g_hl = hl(before_colors[i] or colors[i])

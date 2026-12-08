@@ -3,8 +3,8 @@
 --- recent commits below (see `docs/git_status_design_spec.md`).
 ---
 --- Files are staged, unstaged and discarded whole, by hunk (in a file's
---- inline diff, `=`) or by the lines selected in visual mode. `c` commits in
---- a composer docked at the bottom, `C` amends. The screen refreshes after
+--- inline diff, `<Tab>`) or by the lines selected in visual mode. `c`
+--- commits in a popup beside the staged changes, `C` amends. The screen refreshes after
 --- each change, when a buffer is written and when Neovim gets the focus
 --- back (while covered by another screen it waits), and whenever it is on
 --- top again.
@@ -15,7 +15,6 @@
 --- pipeline, `gx` the merge request in the browser. The first push of a
 --- branch offers to create its merge request.
 local act = require("gg.ui.git.act")
-local composer = require("gg.ui.components.composer")
 local confirm = require("gg.ui.components.confirm")
 local gdiff = require("gg.diff")
 local git = require("gg.git")
@@ -34,7 +33,9 @@ local M = {}
 
 M.TAB = "main"
 M.DEBOUNCE_MS = 200
-M.COMMITS = 10
+--- The most recent commits read at least; more when the window is taller
+--- (they fill the room the other sections leave).
+M.COMMITS = render.MIN_COMMITS
 
 ---@class gg.ui.git.Ctx
 ---@field stack gg.ui.Stack
@@ -176,13 +177,16 @@ local OPERATION_FILES = { "rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_
 --- (Re)load the status, stashes, recent commits and the operation state.
 function View:load()
   local root = self.root
+  -- enough commits to fill the window even when they are all there is
+  local commits = math.max(M.COMMITS, self.h:content_height())
+  self.commits_read = commits
   self:_run(
     "load",
     task.run(function()
       local res, err = task.all({
         git.status.get(root),
         git.stash.list(root),
-        git.log.list(root, { per_page = M.COMMITS, graph = true }),
+        git.log.list(root, { per_page = commits, graph = true }),
         git.repo.git_dir(root),
       }):await()
       if not res then
@@ -192,7 +196,7 @@ function View:load()
       for _, n in ipairs(OPERATION_FILES) do
         present[n] = vim.uv.fs_stat(res[4] .. "/" .. n) ~= nil
       end
-      return { status = res[1], stashes = res[2], commits = res[3].items, operation = model.operation(present) }
+      return { status = res[1], stashes = res[2], commits = res[3].items, more = res[3].next ~= nil, operation = model.operation(present) }
     end),
     function(res, err)
       local d = self.data
@@ -204,6 +208,7 @@ function View:load()
       d.status = res.status
       d.stashes = res.stashes
       d.head = res.commits[1]
+      self.more_commits = res.more
       d.operation = res.operation
       d.sections = model.sections(res.status, res.stashes, res.commits)
       self:_gitlab()
@@ -477,6 +482,16 @@ function View:render()
     return
   end
   self.data.now = self:_now()
+  self.data.rows = h:content_height() - 1
+  -- taller than when the commits were read: read more to fill it
+  if self.more_commits and self.commits_read and h:content_height() > self.commits_read and not self.tasks.load then
+    self.commits_read = h:content_height()
+    vim.schedule(function()
+      if not h.closed and not self.covered then
+        self:load()
+      end
+    end)
+  end
   local info, lnum = h:current()
   local a = anchor(info)
   local body, title = render.header(self.data, h:header_width())
@@ -848,8 +863,8 @@ end
 
 -- ---------------------------------------------------------------- commit
 
---- `c` (or `C` with `amend`): the commit message composer, docked at the
---- bottom; the staged files' diffs open meanwhile.
+--- `c` (or `C` with `amend`): the commit popup (`gg.ui.git.commit.view`),
+--- with the staged changes beside the message.
 ---@param amend? boolean
 function View:commit(amend)
   local h = self.h
@@ -860,84 +875,17 @@ function View:commit(amend)
   if not d.status then
     return act.refuse("Still loading")
   end
-  local staged = model.staged_count(d.sections)
   if amend and not d.head then
     return act.refuse("No commit to amend yet")
   end
-  if not amend and staged == 0 then
+  if not amend and model.staged_count(d.sections) == 0 then
     return act.refuse(("Nothing staged · [%s] stages the file under the cursor"):format(fk(h.keys.git_stage)))
   end
-  local function open(seed)
-    if h.closed or h.editing then
-      return
-    end
-    h:begin_edit({ kind = "composer" })
-    local opened = {}
-    for _, s in ipairs(d.sections) do
-      if s.key == "staged" then
-        for _, item in ipairs(s.items) do
-          if not d.expanded[item.key] then
-            opened[item.key] = true
-            self:_load_inline(item)
-          end
-        end
-      end
-    end
-    self:render()
-    local title = amend and ("Amend %s"):format(d.head.short_sha) or ("Commit · %d file%s staged"):format(staged, staged == 1 and "" or "s")
-    local c = composer.open({
-      win = h.content_float.win,
-      place = { bottom = true },
-      width = h:content_width(),
-      text = seed,
-      title = title,
-      placeholder = "commit message · the first line is the subject",
-      keys = h.keys,
-      labels = { submit = amend and "Amend" or "Commit" },
-      empty = "the commit message is empty",
-      group = h.group,
-      on_submit = function(text, _, done)
-        act.run({
-          what = amend and "Amend" or "Commit",
-          task = function()
-            return git.commit.create(self.root, text, { amend = amend })
-          end,
-          stack = self.ctx.stack,
-          alive = function()
-            return self:_alive()
-          end,
-          success = function(commit)
-            return ("Committed %s %s"):format(commit.short_sha, commit.subject)
-          end,
-          done = function(_, err)
-            done(err == nil)
-            if not err then
-              self:load()
-            end
-          end,
-        })
-      end,
-      on_close = function()
-        h:end_edit()
-        for key in pairs(opened) do
-          d.expanded[key] = nil
-        end
-        self:render()
-      end,
-    })
-    if c and vim.api.nvim_buf_is_valid(c.buf) then
-      vim.bo[c.buf].filetype = "gitcommit"
-    end
-  end
-  if not amend then
-    return open("")
-  end
-  self:_run("message", git.commit.message(self.root, "HEAD"), function(msg, err)
-    if err then
-      return act.refuse(act.failure("Amend", err))
-    end
-    open(vim.trim(msg or ""))
-  end)
+  local b = d.status.branch
+  require("gg.ui.git.commit.view").open(
+    { stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now },
+    { amend = amend, head = d.head, branch = not b.detached and b.oid and b.head or nil }
+  )
 end
 
 -- ---------------------------------------------------------------- stashes

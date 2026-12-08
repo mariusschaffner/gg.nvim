@@ -118,13 +118,14 @@ t:cancel() -- cancels the request in flight
 
 `:GG` opens the status of the repository of the current buffer (or of the current directory): the branch and its
 upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged files, the stashes and the last commits
-(drawn as a graph). The key hints at the bottom show only what works on the row under the cursor.
+(drawn as a graph, filling the window). The key hints at the bottom show only what works on the row under the cursor.
 
 - `<Tab>` (or `=`) shows a file's diff under its row, with line numbers and the changed characters marked; on a
   section's title it folds the section.
 - `s` / `u` / `x` stage, unstage or discard the file under the cursor, every file of a section (on its header), a hunk
   of a file's inline diff, or the lines selected in visual mode. `S` / `U` stage or unstage everything.
-- `c` commits in a composer at the bottom (the staged diff opens meanwhile), `C` amends.
+- `c` commits in a popup like the creation popups: the subject (with its length), the body, and beside them the
+  staged files and their diffs. `C` amends, starting from the last commit's message.
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
 - `Z` stashes (`a` / `A` apply / pop a stash), `b` the branches, `l` the log, `B` blame, `f` / `p` / `P` fetch, pull

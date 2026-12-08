@@ -173,7 +173,8 @@ T["pure UI modules do not touch vim.api"] = function()
     "lua/gg/ui/artifacts/filter.lua", "lua/gg/ui/artifacts/columns.lua", "lua/gg/ui/artifacts/render.lua",
     "lua/gg/ui/artifacts/paths.lua", "lua/gg/ui/diff/model.lua", "lua/gg/ui/diff/render.lua",
     "lua/gg/ui/diff/intraline.lua", "lua/gg/ui/diff/files.lua",
-    "lua/gg/ui/git/format.lua", "lua/gg/ui/git/graph.lua", "lua/gg/ui/git/status/model.lua", "lua/gg/ui/git/status/render.lua",
+    "lua/gg/ui/git/format.lua", "lua/gg/ui/git/graph.lua", "lua/gg/ui/git/hunks.lua",
+    "lua/gg/ui/git/commit/render.lua", "lua/gg/ui/git/status/model.lua", "lua/gg/ui/git/status/render.lua",
     "lua/gg/ui/git/log/render.lua", "lua/gg/ui/git/branches/render.lua", "lua/gg/ui/git/blame/render.lua",
     "lua/gg/ui/detail" }
   -- under lua/gg/ui/detail everything but the windows is pure

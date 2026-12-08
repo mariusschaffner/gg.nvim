@@ -2,6 +2,7 @@
 -- branches and blame renderers, the diff source's file specs.
 local H = require("tests.helpers")
 local blame_render = require("gg.ui.git.blame.render")
+local commit_render = require("gg.ui.git.commit.render")
 local branches_render = require("gg.ui.git.branches.render")
 local format = require("gg.ui.git.format")
 local gdiff = require("gg.diff")
@@ -197,6 +198,24 @@ T["render: sections, rows and their metadata"] = function()
   eq(render.content({ root = "/r", err = "boom", sections = {}, folded = {}, expanded = {}, now = NOW }, 40).lines, { " boom" })
 end
 
+T["render: the recent commits fill the rows the other sections leave"] = function()
+  eq(render.commits_shown(40, 12, 30), 18)
+  eq(render.commits_shown(40, 25, 30), render.MIN_COMMITS)
+  eq(render.commits_shown(5, 0, 30), 5)
+  eq(render.commits_shown(40, 12, nil), 40)
+  local commits = {}
+  for i = 1, 40 do
+    table.insert(commits, commit(("%07d"):format(i), "c" .. i, { parents = { ("%07d"):format(i + 1) .. string.rep("0", 33) } }))
+  end
+  local clean = { branch = STATUS.branch, entries = {} }
+  local d = render.content(data({ status = clean, sections = model.sections(clean, {}, commits), rows = 30 }), 70)
+  eq(#d.lines, 30)
+  eq(d.lines[3], " ▾ Recent commits 27")
+  -- without the rows: every commit read
+  d = render.content(data({ status = clean, sections = model.sections(clean, {}, commits) }), 70)
+  eq(#d.lines, 43)
+end
+
 T["render: an inline diff under its file"] = function()
   local hunks = gdiff.parse("@@ -9,3 +9,3 @@ function foo()\n a\n-local b = 1\n+local b = 2\n c\n")
   local d = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = hunks } } }), 70)
@@ -243,6 +262,47 @@ T["render: an inline diff under its file"] = function()
   eq(table.concat(loading.lines, "\n"):find("    Loading…", 1, true) ~= nil, true)
   local bin = render.content(data({ expanded = { ["unstaged:a.txt"] = { status = "ready", hunks = {}, section = { binary = true } } } }), 70)
   eq(table.concat(bin.lines, "\n"):find("binary file", 1, true) ~= nil, true)
+end
+
+T["commit render: message, subject length, what is committed"] = function()
+  eq({ commit_render.split("feat: x\n\n\nthe body\n\nmore\n") }, { "feat: x", { "the body", "", "more" } })
+  eq({ commit_render.split("only a subject") }, { "only a subject", {} })
+  eq(commit_render.message(" feat: x ", "the body"), "feat: x\n\nthe body")
+  eq(commit_render.message("feat: x", "  "), "feat: x")
+  eq(commit_render.counter("feat: x"), { { " 7/50 ", "GitlabCreateHint" } })
+  eq(commit_render.counter(string.rep("x", 51))[1][2], "GitlabCreateCountLong")
+  eq(commit_render.counter(string.rep("x", 73))[1][2], "GitlabCreateCountTooLong")
+  local function file(status, path, diff)
+    local sec = { old_path = path, new_path = path, status = status, binary = false, diff = diff, additions = 0, deletions = 0 }
+    return { section = sec, hunks = gdiff.parse(diff) }
+  end
+  local groups = {
+    {
+      title = "Staged",
+      status = "ready",
+      files = { file("M", "a.txt", "@@ -1,2 +1,2 @@\n a\n-b\n+B\n"), file("A", "n.txt", "@@ -0,0 +1 @@\n+n\n") },
+    },
+    { title = "Already in 1234567", status = "loading", files = {} },
+  }
+  local d = commit_render.side(groups, 50)
+  eq(d.lines[1], " Staged · 2 files                            +2 −1")
+  eq(d.lines[2], "   M   a.txt                                 +1 −1")
+  eq(d.lines[3], "   A   n.txt                                    +1")
+  eq(d.lines[5], " Already in 1234567")
+  eq(d.lines[6], "   Loading…")
+  -- then each file's diff under a rule with its path
+  eq(vim.startswith(d.lines[8], " M  a.txt ───"), true)
+  eq(text.width(d.lines[8]), 50)
+  eq(vim.startswith(d.lines[9], " @@ -1,2 +1,2 @@ ───"), true)
+  eq(d.lines[11], "  2    - b")
+  eq(d.lines[12], "     2 + B")
+  eq(d.rows[2].kind, "file")
+  eq(d.rows[11].kind, "diff")
+  eq(table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, commit_render.side_label(groups))), " 2 files  +2 −1 ")
+  local empty = commit_render.side({ { title = "Staged", status = "ready", files = {}, empty = "Nothing staged" } }, 40)
+  eq(empty.lines[2], "   Nothing staged")
 end
 
 T["log render: rows, more, empty"] = function()

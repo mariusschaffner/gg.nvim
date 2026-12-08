@@ -1,0 +1,164 @@
+--- The commit popup (`c` / `C` in the status view, `:GG commit`), in the
+--- design of the creation popups: the subject in the title float (its
+--- length on the right), the body below it, and beside them (below on a
+--- narrow screen) what the commit takes: the staged changes, for an amend
+--- also what the amended commit already has. `<Tab>` goes round the
+--- three, `<C-s>` commits, `<Esc><Esc>` cancels (asks when something was
+--- written). See `docs/git_commit_design_spec.md`.
+local act = require("gg.ui.git.act")
+local gdiff = require("gg.diff")
+local git = require("gg.git")
+local popup = require("gg.ui.create.popup")
+local render = require("gg.ui.git.commit.render")
+
+local M = {}
+
+---@class gg.ui.git.CommitOpts
+---@field amend? boolean replace HEAD (its message to start from)
+---@field head? gg.git.Commit HEAD (required for an amend)
+---@field branch? string the current branch, for the title
+
+local function files_of(sections)
+  local out = {}
+  for _, s in ipairs(sections or {}) do
+    table.insert(out, { section = s, hunks = s.binary and {} or gdiff.parse(s.diff) })
+  end
+  return out
+end
+
+-- the groups of the side pane: staged, and for an amend the commit's own
+local function load_groups(p, root, opts, redraw)
+  local groups = {
+    { title = "Staged", status = "loading", files = {}, empty = opts.amend and "Nothing staged · the files stay as they are" or "Nothing staged" },
+  }
+  if opts.amend then
+    table.insert(groups, { title = "Already in " .. opts.head.short_sha, status = "loading", files = {}, empty = "No changes" })
+  end
+  local function fill(g, t, name)
+    p.data[name] = t
+    t:on_done(function(sections, err)
+      p.data[name] = nil
+      if p.closed then
+        return
+      end
+      if err then
+        g.status, g.err = "error", err.message or tostring(err)
+      else
+        g.status, g.files = "ready", files_of(sections)
+      end
+      redraw()
+    end)
+  end
+  fill(groups[1], git.diff.index(root), "staged")
+  if opts.amend then
+    fill(groups[2], git.diff.commit(root, "HEAD"), "head")
+  end
+  return groups
+end
+
+---@param ctx gg.ui.git.Ctx
+---@param opts gg.ui.git.CommitOpts
+---@return gg.ui.CreateDef
+local function definition(ctx, opts)
+  local amend = opts.amend
+  local root = ctx.root
+  local verb = amend and "Amend" or "Commit"
+  ---@type gg.ui.CreateDef
+  return {
+    kind = "commit",
+    accent = "GitlabCreateCommit",
+    icon = "●",
+    label = amend and ("Amend " .. opts.head.short_sha) or "Commit",
+    entity = "Body",
+    title = { placeholder = "subject · what the commit does, in one line" },
+    fields = {},
+    body = { filetype = "markdown", placeholder = "body · why, and anything worth knowing (optional)" },
+    side = { title = amend and "What the commit holds" or "Staged changes" },
+    submit_label = verb,
+    busy_label = amend and "amending…" or "committing…",
+    api_fields = {},
+    changed = { act.CHANGED },
+    title_label = function(p)
+      local out = { { (" %s %s "):format(p.def.icon, p.def.label), p.def.accent } }
+      if opts.branch then
+        table.insert(out, { "⎇ " .. opts.branch .. " ", "GitlabCreateHint" })
+      end
+      return out
+    end,
+    hints = function(p)
+      return {
+        { key = p:key("create_next_field"), desc = "Next box" },
+        { key = p:key("create_cancel"), desc = "Cancel" },
+      }
+    end,
+    setup = function(p)
+      local function counter()
+        p:set_title_right(render.counter(p:title()))
+      end
+      p:on_change(function(member)
+        if member == "title" then
+          counter()
+        end
+      end)
+      counter()
+      local groups
+      local function redraw()
+        local width = p:side_width()
+        if groups and width then
+          p:set_side(render.side(groups, width), { title_right = render.side_label(groups) })
+        end
+      end
+      groups = load_groups(p, root, opts, redraw)
+      redraw()
+      p:on_resize(redraw)
+      if not amend then
+        return p:start()
+      end
+      -- an amend starts from the commit's message, the cursor on the subject
+      local t = git.commit.message(root, "HEAD")
+      p.data.message = t
+      t:on_done(function(msg, err)
+        p.data.message = nil
+        if p.closed then
+          return
+        end
+        if err then
+          return p:fail(act.failure("Reading the message", err))
+        end
+        local subject, body = render.split(msg or "")
+        p:set_title(subject)
+        p:set_body(body)
+        counter()
+        p:focus("title")
+        pcall(vim.api.nvim_win_set_cursor, p.title_float.win, { 1, #subject })
+      end)
+    end,
+    validate = function(_, v)
+      if v.title == "" then
+        return "Write a subject: what the commit does", "title"
+      end
+      return nil
+    end,
+    submit = function(_, v)
+      return git.commit.create(root, render.message(v.title, v.description), { amend = amend })
+    end,
+    show = function(_, commit)
+      act.notice(("%s %s %s"):format(amend and "Amended" or "Committed", commit.short_sha, commit.subject))
+    end,
+  }
+end
+
+--- Open the commit popup on `ctx.stack`.
+---@param ctx gg.ui.git.Ctx
+---@param opts? gg.ui.git.CommitOpts
+---@return gg.ui.Screen|nil
+function M.open(ctx, opts)
+  opts = opts or {}
+  local def = definition(ctx, opts)
+  return ctx.stack:push(function(stack)
+    local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
+    return popup.open(c, def).screen
+  end)
+end
+
+return M

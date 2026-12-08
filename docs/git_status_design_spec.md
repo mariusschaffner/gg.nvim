@@ -66,7 +66,9 @@ Sections in this order, each only when it has items, each with its count:
   untracked), coloured (A green, D red, M/T yellow, R/C blue, U red), then
   the path (`old → new` for renames). With the diff shown, the lines added
   and removed on the right (`+1` green, `−1` red).
-- **Recent commits:** the last 10 commits of HEAD in topological order,
+- **Recent commits:** the commits of HEAD in topological order, as many as
+  fit in the window below the other sections (at least 10; more are read
+  when the window grows),
   with the commit graph of the log (`docs/git_log_design_spec.md`): short
   sha (yellow), subject, age on the right. Ref decorations before the
   subject.
@@ -96,7 +98,7 @@ Sections in this order, each only when it has items, each with its count:
 | `<CR>` / `i` | file | the diff viewer on that section, at the file |
 | `<CR>` / `i` | stash / commit | the diff viewer on the stash / commit |
 | `o` | file | edit the file (closes the screens) |
-| `c` | anywhere | commit (`docs/git_commit_design_spec.md`) |
+| `c` | anywhere | commit: the commit popup (`docs/git_commit_design_spec.md`) |
 | `C` | anywhere | amend the last commit |
 | `a` / `A` | stash | apply / pop |
 | `Z` | anywhere | stash every change, untracked files included (asks for a message; `z` would shadow `za`) |

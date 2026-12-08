@@ -57,6 +57,15 @@ T["a lane crossing a merge line"] = function()
   eq(draw({ c("a", "m"), c("b", "s"), c("m", "x", "z") })[3], "○─┼─╮")
 end
 
+T["a line that goes on past a lane joining or branching: tees"] = function()
+  -- d's lane joins the merge m on the right; m's second parent q takes the
+  -- free column between them
+  eq(draw({ c("a", "m"), c("b", "x"), c("d", "m"), c("x"), c("m", "p", "q") })[5], "○─┬─╯")
+  -- e joins m in column 2, m's second parent goes past it to column 3
+  eq(draw({ c("a", "m"), c("e", "m"), c("m", "p", "q") })[3], "○─┴─╮")
+  eq(graph.layout({ c("a", "m"), c("e", "m"), c("m", "p", "q") }).cells, 5)
+end
+
 T["lanes whose commits are not listed go on to the end"] = function()
   eq(draw({ c("m", "a", "b"), c("a", "o") }), { "○─╮", "● │" })
 end

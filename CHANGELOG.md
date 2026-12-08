@@ -15,7 +15,8 @@
   order, one coloured line per branch, `●` commits, `○` merges, forks and
   joins drawn with box characters (`gg.ui.git.graph`, pure). New highlight
   groups `GitlabGitGraph1` … `GitlabGitGraph6`, `GitlabGitHunkSection`,
-  `GitlabGitHunkRule`.
+  `GitlabGitHunkRule`, and for the commit popup `GitlabCreateCommit`,
+  `GitlabCreateCountLong`, `GitlabCreateCountTooLong`.
 - The log: `a` (`git_log_all`) shows every branch, remote branch and tag,
   again only the current one; `:GG log --all`.
 - `gg.git.log.list` / `list_all`: `graph = true` (topological order; with
@@ -23,6 +24,18 @@
 
 ### Changed
 
+- Committing (`c` / `C` in the git status, `:GG commit`) happens in a popup in
+  the design of the creation popups instead of a composer docked under the
+  status: the subject in its own float with its length (a warning past 50
+  characters, an error past 72), the body below, and beside them (below on a
+  narrow screen) the staged files with their stats and diffs; an amend also
+  shows what the commit already holds and starts from its message, subject
+  and body apart. `<Tab>` goes round the three, `<C-s>` commits, `<Esc><Esc>`
+  cancels. The creation popup can now have such a side pane.
+- The recent commits in the git status fill the window (at least 10).
+- The commit graph draws a tee (`┬` / `┴`) where its horizontal line goes on
+  past a lane that branches or joins, instead of a corner (`○─┬─╯`, not
+  `○─╮─╯`).
 - The key hints of the git status, log and branches follow the cursor: only
   the keys that do something on the row under it (no stage / unstage on a
   commit, no rename on a tag). The log's cursor starts on the first commit.

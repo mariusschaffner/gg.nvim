@@ -71,6 +71,23 @@ function M.run(opts)
   return t
 end
 
+--- Reload the screen an action ran from: the repository changed under it
+--- (the screens below reload when shown again, `stack:changed`). Uses
+--- `ctx.reload` when the screen gave one, else the top screen's `refresh`.
+---@param ctx { stack?: gg.ui.Stack, alive?: fun(): boolean, reload?: fun() }
+function M.reload(ctx)
+  if ctx.alive and not ctx.alive() then
+    return
+  end
+  if ctx.reload then
+    return ctx.reload()
+  end
+  local top = ctx.stack and ctx.stack:top()
+  if top and top.refresh then
+    pcall(top.refresh, top, { [M.CHANGED] = true })
+  end
+end
+
 --- Say what happened.
 ---@param msg string
 function M.notice(msg)

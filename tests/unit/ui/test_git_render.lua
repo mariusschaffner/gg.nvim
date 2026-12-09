@@ -104,11 +104,6 @@ T["model: parts from selected lines, line_index, operation"] = function()
   eq(model.line_index(hunks[1], { type = "add", new_line = 2 }), 3)
   eq(model.line_index(hunks[1], { type = "delete", old_line = 2 }), 2)
   eq(model.line_index(hunks[1], { type = "add", new_line = 9 }), nil)
-  eq(model.operation({ MERGE_HEAD = true }), "merging")
-  eq(model.operation({ ["rebase-merge"] = true, MERGE_HEAD = true }), "rebasing")
-  eq(model.operation({ CHERRY_PICK_HEAD = true }), "cherry-picking")
-  eq(model.operation({ REVERT_HEAD = true }), "reverting")
-  eq(model.operation({}), nil)
 end
 
 local function seg_text(segs)

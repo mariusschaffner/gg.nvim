@@ -20,7 +20,15 @@ Order of the sections = suggested priority.
 
 ---
 
-## 0. A shared "operation in progress" model (groundwork)
+## 0. A shared "operation in progress" model (groundwork) — done
+
+> Implemented: `gg.git.operation` (`state`, `continue`, `skip`, `abort`;
+> parser `gg.git.parse.operation`), `ui/git/operation/` (`progress` pure,
+> `init` the actions), the status's operation section for every kind and
+> `:GG continue|skip|abort`. Merges, cherry-picks and reverts started
+> outside gg already show and can be followed from the status; starting
+> them from gg is sections 1 and 3. The notes below are the original
+> plan.
 
 Merge, cherry-pick, revert and rebase all stop on a conflict and need
 continue / skip / abort. Rebase already has the pieces for this:

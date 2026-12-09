@@ -1108,6 +1108,37 @@ gg.git.rebase.fixup({root}, {rev})                    *gg.git.rebase.fixup()*
     history or a merge is above it. Resolves like `start`.
 
 ------------------------------------------------------------------------------
+OPERATIONS IN PROGRESS                                     *gg-git-operation*
+
+A rebase, a merge, a cherry-pick or a revert that stopped (on a conflict,
+or with `--no-commit`) is an operation in progress. `gg.git.operation`
+reads whichever it is and goes on with it the same way for every kind.
+Like a rebase, a stop is not an error, and git never opens an editor:
+continuing keeps the message git prepared.
+
+gg.git.operation.state({root})                     *gg.git.operation.state()*
+    The operation in progress, or false: `{ kind, branch, rebase, heads,
+    name, message, incoming, incoming_total, current, todo, done, total
+    }`. `kind` is "rebase", "merge", "cherry_pick" or "revert" (a rebase
+    first). A rebase has its state in `rebase` (|gg.git.rebase.state()|).
+    A merge: `heads` (the commits merged), `name` (what is merged, from
+    the message: "topic"), `incoming` (the commits it brings in, newest
+    first, at most 50) and `incoming_total`. A cherry-pick or revert:
+    `current` (`{ action, sha, subject }`, the commit it stopped at),
+    `todo` (the commits after it), `done` (the commits of the series
+    already done) and `total`. `message` is the first line of the message
+    git prepared.
+gg.git.operation.continue({root})               *gg.git.operation.continue()*
+gg.git.operation.skip({root})                       *gg.git.operation.skip()*
+    `rebase`, `merge`, `cherry-pick` or `revert --continue` / `--skip`.
+    Resolve with `{ done = true }`, or `{ stopped = true, conflict,
+    message, state }` when git stopped again (`state` as `state()`).
+    `not_found` when nothing is in progress; skipping a merge fails with
+    `validation`.
+gg.git.operation.abort({root})                     *gg.git.operation.abort()*
+    `--abort`: the branch goes back to where it was before the operation.
+
+------------------------------------------------------------------------------
 BLAME AND FILE CONTENT                                         *gg-git-blame*
 
 gg.git.blame.file({root}, {path}, {opts})                *gg.git.blame.file()*
@@ -1151,8 +1182,12 @@ It needs the hosts from |gg-setup|; its own options are separate.
                             <ref> (|gg-ui-git-rebase|), over the status
       `:GG rebase -i <commit>` the rebase editor on the commits above
                             <commit>
+      `:GG continue`, `:GG skip`, `:GG abort`
+                            go on with whatever is in progress (a rebase,
+                            a merge, a cherry-pick, a revert), as `c`, `s`
+                            and `x` in the status
       `:GG rebase continue`, `skip`, `abort`, `undo`
-                            follow a rebase that stopped; undo the last one
+                            the same three; undo the last rebase
       `:GG gitlab [project]` the GitLab picker, as |:Gitlab|
     Subcommands complete with `<Tab>`.
 
@@ -1694,11 +1729,18 @@ Git screens                                                      *gg-ui-git*
                     the browser (|gg-ui-git-gitlab|)
       `r` `F` `w` `d` on a recent commit: rebase, fix up, reword, drop
                     (|gg-ui-git-rebase|); `gu` undoes the last rebase
-    During a rebase a Rebasing section comes first: the commits done
-    (`✓`), the one git stopped at (`▶`, with why: `conflict · 1 file`) and
-    those still to do (`○`). `c` continues (refused while files are in
+    An operation in progress has the first section (|gg-git-operation|):
+    - a rebase, "Rebasing topic onto 1a2b3c4  2/5": the commits done
+      (`✓`), the one git stopped at (`▶`, with why: `conflict · 1 file`)
+      and those still to do (`○`);
+    - a merge, "Merging topic into main  3 commits": the commits it
+      brings in (`●`);
+    - a cherry-pick or revert, "Cherry-picking onto main  2/3": the
+      commit it stopped at (`▶`) and those still to do (`○`).
+    `c` continues (for a merge: commits it; refused while files are in
     conflict), `s` / `x` on the section skip the stopped commit / abort
-    (both ask first). After a rebase the branch may have diverged from its
+    (both ask first; a merge has nothing to skip). The header says what
+    is going on: `rebasing 2/5`, `merging`. After a rebase the branch may have diverged from its
     upstream: `P` then asks to force-push, and only overwrites the remote
     branch if it is still where it was last fetched.
     A file's row starts with `▸` (`▾` while its diff is shown, then with

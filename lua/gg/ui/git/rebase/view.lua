@@ -446,19 +446,14 @@ function M.done_notice(d, label, count, summary)
   return msg
 end
 
---- The notice after a rebase stopped.
+--- The notice after a rebase stopped (see
+--- `gg.ui.git.operation.progress.stop_notice`).
 ---@param res gg.git.RebaseResult
 ---@param continue_key string|nil
 ---@return string
 function M.stop_notice(res, continue_key)
-  local st = res.state
-  local cur = st and st.done[#st.done]
-  local at = cur and cur.sha and (cur.sha:sub(1, 7) .. (cur.subject and (" " .. cur.subject) or "")) or "a commit"
-  local k = continue_key and ("[" .. continue_key .. "] continue") or "continue"
-  if res.conflict then
-    return ("Conflict in %s: resolve it, then %s in the status"):format(at, k)
-  end
-  return ("The rebase stopped at %s: %s · %s in the status"):format(at, res.message or "stopped", k)
+  local op = res.state and require("gg.ui.git.operation.progress").from_rebase(res.state) or nil
+  return require("gg.ui.git.operation.progress").stop_notice(vim.tbl_extend("force", res, { state = op }), continue_key)
 end
 
 ---@private

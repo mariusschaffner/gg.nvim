@@ -1,8 +1,6 @@
--- The rebase editor's plan, rows and the rebase in progress (pure).
-local H = require("tests.helpers")
+-- The rebase editor's plan and rows (pure).
 local model = require("gg.ui.git.rebase.model")
 local parse = require("gg.git.parse.rebase")
-local progress = require("gg.ui.git.rebase.progress")
 local render = require("gg.ui.git.rebase.render")
 local eq = MiniTest.expect.equality
 
@@ -203,40 +201,6 @@ T["render: the footer's summary and start key"] = function()
   eq(text(render.footer_right(data(plan), "S")), " 1 dropped · [S] Start ")
   eq(text(render.footer_right(data(plan, { busy = true }), "S")), " rebasing… ")
   eq(text(render.footer_right(data(plan, { err = "Rebase failed: x" }), "S")), " Rebase failed: x · [S] Start ")
-end
-
--- ---------------------------------------------------------------- progress
-
-local function fixture(dir)
-  local out = {}
-  for _, n in ipairs({ "head-name", "onto", "done", "git-rebase-todo", "stopped-sha" }) do
-    out[n] = H.read("tests/fixtures/git/rebase/" .. dir .. "/" .. n)
-  end
-  return out
-end
-
-T["progress: the steps of a stopped rebase, why it stopped"] = function()
-  local st = parse.state("merge", fixture("stopped"))
-  eq(progress.title(st), "Rebasing main onto a5fd33f")
-  eq(progress.count(st), "2/3")
-  local items = progress.items(st, 1)
-  eq(vim.tbl_map(function(i)
-    return i.state
-  end, items), { "done", "current", "todo" })
-  eq(items[2].reason, "conflict · 1 file")
-  local l = progress.line(items[1], 60):result()
-  eq(l, "    ✓ e069a32  add b (new message)")
-  l = progress.line(items[2], 60):result()
-  eq(vim.startswith(l, "    ▶ 2dad838  change a  "), true)
-  eq(vim.endswith(l, "conflict · 1 file"), true)
-  l = progress.line(items[3], 60):result()
-  eq(l, "    ○ e0881f4  fixup  add d")
-  -- a rebase started outside gg: edit and exec steps
-  st = parse.state("merge", fixture("edit"))
-  items = progress.items(st, 0)
-  eq(items[2].reason, "stopped to edit")
-  eq(progress.line(items[3], 60):result(), "    ○ exec  make test")
-  eq(progress.reason(nil, 2), "conflict · 2 files")
 end
 
 return T

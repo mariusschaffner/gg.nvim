@@ -4,38 +4,25 @@
 --- request's "Rebase locally") and `above` (a commit: `r` in the log and
 --- the status) read the commits, refuse what cannot be rebased and open the
 --- rebase editor (`gg.ui.git.rebase.view`). `fixup`, `reword` and `drop`
---- rewrite one commit at once, without the editor. `continue`, `skip` and
---- `abort` follow a rebase that stopped; `undo` takes the last one back.
+--- rewrite one commit at once, without the editor; `undo` takes the last
+--- rebase back. A rebase that stopped is followed like any operation in
+--- progress (`gg.ui.git.operation`: continue, skip, abort).
 --- See `docs/git_rebase_design_spec.md`.
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
 local model = require("gg.ui.git.rebase.model")
+local operation = require("gg.ui.git.operation")
+local progress = require("gg.ui.git.operation.progress")
 local picker = require("gg.ui.components.picker")
 
 local task = git.task
 
 local M = {}
 
-local OTHER_OPERATIONS = { { "MERGE_HEAD", "merge" }, { "CHERRY_PICK_HEAD", "cherry-pick" }, { "REVERT_HEAD", "revert" } }
 
 local function alive(ctx)
   return not ctx.alive or ctx.alive()
-end
-
--- the screen the action ran from: the history changed under it (the
--- screens below reload when shown again, `stack:changed`)
-local function reload(ctx)
-  if not alive(ctx) then
-    return
-  end
-  if ctx.reload then
-    return ctx.reload()
-  end
-  local top = ctx.stack and ctx.stack:top()
-  if top and top.refresh then
-    pcall(top.refresh, top, { [act.CHANGED] = true })
-  end
 end
 
 local function key(ctx, name)
@@ -46,23 +33,27 @@ local function short(sha)
   return (sha or ""):sub(1, 7)
 end
 
+--- Why nothing new can start while `op` is in progress: "A merge is in
+--- progress · [c] continue or [x] abort it in the status".
+---@param ctx gg.ui.git.Ctx
+---@param op gg.git.Operation
+---@return string
+function M.busy(ctx, op)
+  return ("A %s is in progress · [%s] continue or [%s] abort it in the status"):format(progress.NOUN[op.kind], key(ctx, "git_commit") or "c", key(ctx, "git_discard") or "x")
+end
+
 -- what stands in the way of any rebase: a detached HEAD, an operation in
 -- progress. Resolves with { head, dirty } or a message.
 local function precheck(ctx)
   return task.run(function()
     local root = ctx.root
-    local res, err = task.all({ git.repo.head(root), git.repo.git_dir(root), git.status.get(root, { untracked = "no" }) }):await()
+    local res, err = task.all({ git.repo.head(root), git.operation.state(root), git.status.get(root, { untracked = "no" }) }):await()
     if not res then
       return nil, err
     end
-    local head, gd, status = res[1], res[2], res[3]
-    if vim.uv.fs_stat(gd .. "/rebase-merge") or vim.uv.fs_stat(gd .. "/rebase-apply") then
-      return { refuse = ("A rebase is already in progress · [%s] continue in the status"):format(key(ctx, "git_commit") or "c") }
-    end
-    for _, op in ipairs(OTHER_OPERATIONS) do
-      if vim.uv.fs_stat(gd .. "/" .. op[1]) then
-        return { refuse = ("A %s is in progress: finish or abort it first"):format(op[2]) }
-      end
+    local head, op, status = res[1], res[2], res[3]
+    if op then
+      return { refuse = M.busy(ctx, op) }
     end
     if head.detached then
       return { refuse = "Not on a branch: check out a branch first" }
@@ -252,23 +243,14 @@ local function quick(ctx, c, what, run)
   return t
 end
 
--- the notice and the screens below after a quick action or a step
+-- the notice and the screens below after a quick action
 local function finish(ctx, what, done_msg)
+  local h = operation.finish(ctx, what, done_msg)
   return function(res, err)
-    if not alive(ctx) then
-      return
+    if res and res.stopped and res.state then
+      res = vim.tbl_extend("force", res, { state = progress.from_rebase(res.state) })
     end
-    if err then
-      return act.refuse(act.failure(what, err))
-    end
-    if ctx.stack then
-      ctx.stack:changed(act.CHANGED)
-    end
-    reload(ctx)
-    if res and res.stopped then
-      return act.notice(require("gg.ui.git.rebase.view").stop_notice(res, key(ctx, "git_commit")))
-    end
-    act.notice(done_msg)
+    h(res, err)
   end
 end
 
@@ -339,7 +321,7 @@ function M.reword(ctx, c)
             alive = ctx.alive,
             done = function(_, err)
               if not err then
-                reload(ctx)
+                act.reload(ctx)
               end
             end,
             task = function()
@@ -366,53 +348,6 @@ function M.drop(ctx, c)
   end)
 end
 
---- Continue the rebase in progress (refused while files are in conflict).
----@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
----@param conflicts? integer the conflicted files the caller knows of
----@return gg.Task|nil
-function M.continue(ctx, conflicts)
-  if conflicts and conflicts > 0 then
-    act.refuse(("Resolve %d conflicted %s first ([%s] marks it resolved)"):format(conflicts, conflicts == 1 and "file" or "files", key(ctx, "git_stage") or "s"))
-    return nil
-  end
-  act.notice("Continuing the rebase…")
-  return git.rebase.continue(ctx.root):on_done(finish(ctx, "Continue", "Rebase finished"))
-end
-
---- Skip the commit the rebase stopped at (asks first).
----@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
----@param st gg.git.RebaseState|nil the rebase in progress, for the question
-function M.skip(ctx, st)
-  local cur = st and st.done[#st.done]
-  local what = cur and cur.sha and (short(cur.sha) .. (cur.subject and (" " .. cur.subject) or "")) or "the current commit"
-  confirm.ask(("Skip %s? Its changes are lost"):format(what), function()
-    git.rebase.skip(ctx.root):on_done(finish(ctx, "Skip", "Rebase finished"))
-  end)
-end
-
---- Abort the rebase in progress (asks first).
----@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
----@param st gg.git.RebaseState|nil
-function M.abort(ctx, st)
-  local back = st and st.orig_head and (" " .. (st.branch or "HEAD") .. " goes back to " .. short(st.orig_head)) or ""
-  confirm.ask("Abort the rebase?" .. back, function()
-    act.run({
-      what = "Abort",
-      stack = ctx.stack,
-      alive = ctx.alive,
-      done = function(_, err)
-        if not err then
-          reload(ctx)
-        end
-      end,
-      task = function()
-        return git.rebase.abort(ctx.root)
-      end,
-      success = "Rebase aborted",
-    })
-  end)
-end
-
 --- Undo the last rebase of the current branch (asks first).
 ---@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
 ---@return gg.Task
@@ -435,7 +370,7 @@ function M.undo(ctx)
         alive = ctx.alive,
         done = function(_, err)
           if not err then
-            reload(ctx)
+            act.reload(ctx)
           end
         end,
         task = function()

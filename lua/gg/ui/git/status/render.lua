@@ -7,7 +7,7 @@ local hunks = require("gg.ui.git.hunks")
 local line = require("gg.ui.lib.line")
 local model = require("gg.ui.git.status.model")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
-local progress = require("gg.ui.git.rebase.progress")
+local progress = require("gg.ui.git.operation.progress")
 local text = require("gg.ui.lib.text")
 
 local M = {}

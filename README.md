@@ -139,7 +139,7 @@ status shows the rebase's progress, `c` continues, `s` / `x` skip or abort. With
 the staged changes into it, `w` rewords it, `d` drops it; `gu` undoes the last rebase. See `:help gg-ui-git-rebase`.
 
 The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev]`, `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]`, `:GG commit` and `:GG rebase <branch> | -i <commit>` open a screen
-directly; `:GG rebase continue | skip | abort | undo` follow a rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
+directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
 When a remote of the repository is a project on a configured GitLab host, the screens use it
@@ -268,6 +268,7 @@ repository run one at a time.
 | `gg.git.refs` | `list`, `current`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
+| `gg.git.operation` | `state` (a rebase, merge, cherry-pick or revert in progress), `continue`, `skip`, `abort` |
 | `gg.git.rebase` | `range`, `start` (from a plan; no editor), `continue`, `skip`, `abort`, `state`, `undo_target`, `undo`, `fixup` |
 | `gg.git.remote` | `fetch` (also of given refspecs), `pull` (fast-forward by default), `push`, `delete_branch` |
 | `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |

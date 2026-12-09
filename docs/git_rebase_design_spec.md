@@ -222,7 +222,8 @@ first, above Conflicts:
   everywhere else `[c] Continue` replaces `[c] Commit`.
 - `C` (amend) stays: amending the stopped commit is allowed.
 - `:GG rebase continue`, `:GG rebase skip`, `:GG rebase abort` do the same
-  from anywhere.
+  from anywhere (aliases of `:GG continue|skip|abort`, which follow any
+  operation in progress: `gg.git.operation`, `ui/git/operation`).
 - After a continue that stops again: notice `Conflict in …` as above. After
   the last commit: notice `Rebased topic onto main (5 commits)`.
 
@@ -335,7 +336,7 @@ GitLab's server-side rebase is not offered (decided: local only).
 | `gg.ui.git.rebase.model` | ✓ | the plan: actions, moves, folding, undo/redo, summary, validation |
 | `gg.ui.git.rebase.render` | ✓ | header and rows, the plan's graph |
 | `gg.ui.git.rebase.view` | | the editor screen |
-| `gg.ui.git.rebase.progress` | ✓ | the status section's rows |
+| `gg.ui.git.operation.progress` | ✓ | the status section's rows (any operation in progress) |
 
 `model`, `render` and `progress` join the pure list in
 `test_architecture.lua`.

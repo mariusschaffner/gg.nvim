@@ -4,6 +4,13 @@
 
 ### Added
 
+- Operations in progress, whatever they are (`:help gg-git-operation`): a
+  rebase, a merge, a cherry-pick or a revert that stopped shows in the git
+  status with its own section ("Merging topic into main  3 commits",
+  "Cherry-picking onto main  2/3"), and `c` / `s` / `x` continue, skip and
+  abort it like a rebase (a merge commits on `c` and has nothing to skip);
+  `:GG continue|skip|abort`; `gg.git.operation`: `state`, `continue`,
+  `skip`, `abort`.
 - Rebasing (`docs/git_rebase_design_spec.md`, `:help gg-ui-git-rebase`):
   - the rebase editor (`r` on a commit in the log and the status's recent
     commits, `o` on a branch in the branches view, `:GG rebase <ref>`,

@@ -14,7 +14,7 @@ local git = require("gg.git")
 local M = {}
 
 --- The subcommands of `:GG`, in completion order.
-M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "fetch", "pull", "push", "stash", "gitlab" }
+M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "continue", "skip", "abort", "fetch", "pull", "push", "stash", "gitlab" }
 
 --- The words after `:GG rebase` besides a ref.
 M.REBASE_WORDS = { "continue", "skip", "abort", "undo", "-i" }
@@ -204,6 +204,9 @@ function M.command(args)
       require("gg.ui.git.remote").push({ root = root }, nil)
     elseif sub == "rebase" then
       M.rebase_command(root, rest)
+    elseif sub == "continue" or sub == "skip" or sub == "abort" then
+      -- whatever is in progress: a rebase, a merge, a cherry-pick, a revert
+      require("gg.ui.git.operation").command({ root = root, cfg = cfg() }, sub)
     elseif sub == "stash" then
       local message = #rest > 0 and table.concat(rest, " ") or nil
       act.run({
@@ -228,30 +231,9 @@ function M.rebase_command(root, args)
   local rebase = require("gg.ui.git.rebase")
   local ctx = { root = root, cfg = cfg() }
   local word = args[1]
-  if word == "continue" then
-    -- refused while files are in conflict, like `c` in the status
-    return git.status.get(root, { untracked = "no" }):on_done(function(st, err)
-      if err then
-        return act.refuse(act.failure("Continue", err))
-      end
-      local conflicts = 0
-      for _, e in ipairs(st.entries) do
-        if e.conflicted then
-          conflicts = conflicts + 1
-        end
-      end
-      rebase.continue(ctx, conflicts)
-    end)
-  elseif word == "skip" or word == "abort" then
-    return git.rebase.state(root):on_done(function(st, err)
-      if err then
-        return act.refuse(act.failure("Rebase", err))
-      end
-      if not st then
-        return act.refuse("No rebase in progress")
-      end
-      rebase[word](ctx, st)
-    end)
+  if word == "continue" or word == "skip" or word == "abort" then
+    -- the same as :GG continue|skip|abort
+    return require("gg.ui.git.operation").command(ctx, word)
   elseif word == "undo" then
     return rebase.undo(ctx)
   elseif word == "-i" then

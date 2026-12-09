@@ -429,6 +429,8 @@ function M.done_notice(d, label, count, summary)
   local what
   if d.mode == "above" then
     what = "Rewrote the history above " .. (d.range.onto and d.range.onto.short_sha or "the base")
+  elseif d.mode == "root" then
+    what = "Rewrote the history of " .. label
   else
     what = "Rebased " .. label
   end

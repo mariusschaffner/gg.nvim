@@ -229,7 +229,19 @@ function M.rebase_command(root, args)
   local ctx = { root = root, cfg = cfg() }
   local word = args[1]
   if word == "continue" then
-    return rebase.continue(ctx)
+    -- refused while files are in conflict, like `c` in the status
+    return git.status.get(root, { untracked = "no" }):on_done(function(st, err)
+      if err then
+        return act.refuse(act.failure("Continue", err))
+      end
+      local conflicts = 0
+      for _, e in ipairs(st.entries) do
+        if e.conflicted then
+          conflicts = conflicts + 1
+        end
+      end
+      rebase.continue(ctx, conflicts)
+    end)
   elseif word == "skip" or word == "abort" then
     return git.rebase.state(root):on_done(function(st, err)
       if err then

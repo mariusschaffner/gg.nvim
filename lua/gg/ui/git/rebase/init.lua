@@ -23,6 +23,21 @@ local function alive(ctx)
   return not ctx.alive or ctx.alive()
 end
 
+-- the screen the action ran from: the history changed under it (the
+-- screens below reload when shown again, `stack:changed`)
+local function reload(ctx)
+  if not alive(ctx) then
+    return
+  end
+  if ctx.reload then
+    return ctx.reload()
+  end
+  local top = ctx.stack and ctx.stack:top()
+  if top and top.refresh then
+    pcall(top.refresh, top, { [act.CHANGED] = true })
+  end
+end
+
 local function key(ctx, name)
   return picker.first_key(ctx.cfg.keymaps[name])
 end
@@ -249,6 +264,7 @@ local function finish(ctx, what, done_msg)
     if ctx.stack then
       ctx.stack:changed(act.CHANGED)
     end
+    reload(ctx)
     if res and res.stopped then
       return act.notice(require("gg.ui.git.rebase.view").stop_notice(res, key(ctx, "git_commit")))
     end
@@ -321,6 +337,11 @@ function M.reword(ctx, c)
             what = "Reword",
             stack = ctx.stack,
             alive = ctx.alive,
+            done = function(_, err)
+              if not err then
+                reload(ctx)
+              end
+            end,
             task = function()
               return git.commit.create(ctx.root, msg, { amend = true, only = true })
             end,
@@ -379,6 +400,11 @@ function M.abort(ctx, st)
       what = "Abort",
       stack = ctx.stack,
       alive = ctx.alive,
+      done = function(_, err)
+        if not err then
+          reload(ctx)
+        end
+      end,
       task = function()
         return git.rebase.abort(ctx.root)
       end,
@@ -407,6 +433,11 @@ function M.undo(ctx)
         what = "Undo",
         stack = ctx.stack,
         alive = ctx.alive,
+        done = function(_, err)
+          if not err then
+            reload(ctx)
+          end
+        end,
         task = function()
           return git.rebase.undo(ctx.root, target)
         end,

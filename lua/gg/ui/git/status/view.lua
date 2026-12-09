@@ -44,6 +44,7 @@ M.COMMITS = render.MIN_COMMITS
 ---@field cfg gg.ui.Config
 ---@field root string the repository's root
 ---@field now? fun(): integer epoch seconds (tests)
+---@field reload? fun() reload the screen an action ran from (rebase actions)
 
 ---@class gg.ui.git.StatusView
 ---@field ctx gg.ui.git.Ctx
@@ -1073,6 +1074,11 @@ function View:_rebase_ctx()
   local ctx = self:_ctx()
   ctx.alive = function()
     return self:_alive()
+  end
+  ctx.reload = function()
+    if not self.covered then
+      self:load()
+    end
   end
   return ctx
 end

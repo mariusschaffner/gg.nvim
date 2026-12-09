@@ -240,8 +240,10 @@ On a commit row of the log and of the status view's recent commits:
   commit). A commit that is not on the current branch (log `--all`):
   `1a2b3c4 is not on topic`.
 - A pushed commit asks first, as `S` does.
-- Unstaged changes are kept (autostash), staged ones are kept by `w` and
-  `d` as well.
+- Local changes are kept (autostash). After a rebase of an older commit
+  they come back unstaged, as git restores them; `w` on HEAD (an amend of
+  the message only) leaves the staged changes staged.
+- The screen the action ran from reloads (the log or the status).
 - Done: notice `Fixed up 1a2b3c4` (`Reworded`, `Dropped`); a conflict
   stops like any rebase.
 - Footer hints on a commit row add `[r] Rebase from here • [F] Fix up •

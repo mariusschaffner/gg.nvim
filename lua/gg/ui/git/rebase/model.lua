@@ -17,6 +17,7 @@ local FOLD = { squash = true, fixup = true }
 ---@field action gg.git.RebaseAction
 ---@field message string|nil the new message
 ---@field orig integer the row's place in the original order
+---@field touched boolean|nil the user moved this row (it is the one marked as moved)
 
 ---@class gg.ui.git.RebasePlan
 ---@field rows gg.ui.git.RebaseRow[] newest first
@@ -47,7 +48,7 @@ end
 local function snapshot(plan)
   local out = {}
   for i, r in ipairs(plan.rows) do
-    out[i] = { r = r, action = r.action, message = r.message }
+    out[i] = { r = r, action = r.action, message = r.message, touched = r.touched }
   end
   return out
 end
@@ -55,7 +56,7 @@ end
 local function restore(plan, snap)
   local rows = {}
   for i, s in ipairs(snap) do
-    s.r.action, s.r.message = s.action, s.message
+    s.r.action, s.r.message, s.r.touched = s.action, s.message, s.touched
     rows[i] = s.r
   end
   plan.rows = rows
@@ -268,6 +269,7 @@ function M.move(plan, first, last, delta)
       table.insert(block, 1, table.remove(plan.rows, i))
     end
     for k, r in ipairs(block) do
+      r.touched = true
       table.insert(plan.rows, to + k - 1, r)
     end
     return true
@@ -312,26 +314,31 @@ function M.reset(plan)
       return a.orig < b.orig
     end)
     for _, r in ipairs(plan.rows) do
-      r.action, r.message = "pick", nil
+      r.action, r.message, r.touched = "pick", nil, nil
     end
     return true
   end)
 end
 
 --- The rows that changed place: those outside the longest run that kept
---- its order (moving one commit marks only that one).
+--- its order (moving one commit marks only that one; between runs as long,
+--- the rows the user moved are the ones marked).
 ---@param plan gg.ui.git.RebasePlan
 ---@return table<integer, boolean> row index -> moved
 function M.moved(plan)
   local rows = plan.rows
   local n = #rows
+  -- score: rows kept in order, then untouched rows among them
+  local function weight(i)
+    return rows[i].touched and 1000 or 1001
+  end
   local len, prev = {}, {}
   local best = 0
   for i = 1, n do
-    len[i], prev[i] = 1, nil
+    len[i], prev[i] = weight(i), nil
     for j = 1, i - 1 do
-      if rows[j].orig < rows[i].orig and len[j] + 1 > len[i] then
-        len[i], prev[i] = len[j] + 1, j
+      if rows[j].orig < rows[i].orig and len[j] + weight(i) > len[i] then
+        len[i], prev[i] = len[j] + weight(i), j
       end
     end
     if best == 0 or len[i] > len[best] then

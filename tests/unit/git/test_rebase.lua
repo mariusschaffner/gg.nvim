@@ -20,7 +20,7 @@ local T = MiniTest.new_set({
 
 local function files(dir)
   local out = {}
-  for _, n in ipairs({ "head-name", "onto", "done", "git-rebase-todo", "stopped-sha" }) do
+  for _, n in ipairs({ "head-name", "onto", "orig-head", "done", "git-rebase-todo", "stopped-sha" }) do
     local ok, s = pcall(H.read, "tests/fixtures/git/rebase/" .. dir .. "/" .. n)
     out[n] = ok and s or nil
   end
@@ -113,8 +113,11 @@ T["parse: a stopped rebase gg started (recorded)"] = function()
   eq(st.done[1].action, "pick")
   eq(st.done[1].reworded, true)
   eq(st.done[2].sha, "2dad838e1e36bf924e295ac9daf66efb04b2301e")
+  eq(st.done[1].subject, "add b")
   eq(st.done[2].reworded, nil)
-  eq(st.todo, { { action = "fixup", sha = "e0881f4dca3cce304ba70885924c2a7b35199f62" } })
+  eq(st.done[2].subject, "change a")
+  eq(st.todo, { { action = "fixup", sha = "e0881f4dca3cce304ba70885924c2a7b35199f62", subject = "add d" } })
+  eq(st.orig_head, "e0881f4dca3cce304ba70885924c2a7b35199f62")
   eq(st.stopped, "2dad838e1e36bf924e295ac9daf66efb04b2301e")
   eq({ parse.progress(st) }, { 2, 3 })
 end

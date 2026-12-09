@@ -36,6 +36,7 @@ local M = {}
 ---@field err string|nil
 ---@field now integer
 ---@field gitlab gg.ui.git.GitlabState|nil nil: no GitLab project for the repository
+---@field ahead? table<string, boolean> the shas of the commits not pushed yet
 ---@field rows? integer the rows the content has on screen: the recent commits fill what the other sections leave (at least `MIN_COMMITS`)
 
 --- The header body and its border title.
@@ -192,7 +193,7 @@ local function item_line(item, width, now, exp, graph_row, graph_cells)
       l:add(string.rep(" ", (graph_cells or graph_row.width) - graph_row.width + 1))
     end
     l:add(c.short_sha, "GitlabSha"):add("  ")
-    format.subject(l, c, math.max(1, width - l.cells - text.width(age) - 2))
+    format.subject(l, c, math.max(1, width - l.cells - text.width(age) - 2), item.incoming)
     if age ~= "" then
       l:add(" "):add(age, "GitlabDetailMuted")
     end
@@ -245,9 +246,13 @@ function M.content(data, width)
     if s.key == "commits" then
       -- the rows left below the section's title
       items = vim.list_slice(items, 1, M.commits_shown(#items, #d.lines + 1, data.rows))
-      g = graph.layout(vim.tbl_map(function(it)
-        return it.commit
-      end, items))
+      -- against the upstream: the incoming commits (first) come down into
+      -- HEAD, the commits not pushed branch away
+      local head, incoming = {}, {}
+      for _, it in ipairs(items) do
+        table.insert(it.incoming and incoming or head, it.commit)
+      end
+      g = graph.layout(graph.upstream(head, incoming, data.ahead))
     end
     local l = line.new():add(" "):add(folded and "▸ " or "▾ ", "GitlabDetailMuted")
     l:add(s.title, "GitlabGitSection"):add(" "):add(s.count or tostring(#items), "GitlabDetailMuted")

@@ -71,7 +71,9 @@ Sections in this order, each only when it has items, each with its count:
   when the window grows),
   with the commit graph of the log (`docs/git_log_design_spec.md`): short
   sha (yellow), subject, age on the right. Ref decorations before the
-  subject.
+  subject. Against the upstream like the log: the commits not pushed
+  branch away, up to 5 commits not pulled come down from the top into
+  HEAD; the cursor starts on HEAD, not on them.
 - **Clean tree:** `Nothing to commit, working tree clean` under the header
   when there are no file sections.
 - **Section headers** fold with `za`; the fold state survives refreshes.

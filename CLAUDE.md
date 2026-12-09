@@ -88,6 +88,7 @@ lua/gg/
                       (fetch/pull/push), source (git as a gg.ui.diff source),
                       gitlab (the repository's GitLab project: branch MR and
                       pipeline, MR of a commit, MR after a push, MR checkout),
+                      upstream (the commits not pushed / not pulled),
                       status/, log/, branches/, blame/, commit/ (pure
                       model/render + view each; the commit popup is a
                       ui/create popup with a side pane), rebase/ (init:

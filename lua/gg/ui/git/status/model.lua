@@ -29,6 +29,7 @@ M.TITLES = {
 ---@field entry? gg.git.StatusEntry
 ---@field stash? gg.git.Stash
 ---@field commit? gg.git.Commit
+---@field incoming? boolean a commit only on the upstream (not pulled yet)
 ---@field progress? gg.ui.git.ProgressItem a row of the operation in progress
 
 ---@class gg.ui.git.Section
@@ -53,8 +54,9 @@ end
 ---@param stashes? gg.git.Stash[]
 ---@param commits? gg.git.Commit[]
 ---@param op? gg.ui.git.OperationSection the operation in progress
+---@param incoming? gg.git.Commit[] commits only on the upstream: first, above HEAD
 ---@return gg.ui.git.Section[]
-function M.sections(status, stashes, commits, op)
+function M.sections(status, stashes, commits, op, incoming)
   local by = {}
   for _, k in ipairs(M.ORDER) do
     by[k] = {}
@@ -75,6 +77,9 @@ function M.sections(status, stashes, commits, op)
   end
   for _, s in ipairs(stashes or {}) do
     table.insert(by.stashes, { section = "stashes", key = "stashes:" .. s.sha, stash = s })
+  end
+  for _, c in ipairs(incoming or {}) do
+    table.insert(by.commits, { section = "commits", key = "commits:" .. c.sha, commit = c, incoming = true })
   end
   for _, c in ipairs(commits or {}) do
     table.insert(by.commits, { section = "commits", key = "commits:" .. c.sha, commit = c })

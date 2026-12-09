@@ -1799,6 +1799,18 @@ Git screens                                                      *gg-ui-git*
       ● │ 1a2b3c4  A commit on main
       ●─╯ 3d4e5f6  Where the topic started
 <
+    Against its upstream, the branch's commits not pushed yet branch away
+    from the history both share (`GitlabGitGraphAhead`), and the commits
+    not pulled yet (`◌`, dashed, dimmed subject, `GitlabGitGraphBehind`)
+    come down from the top into HEAD, where a pull brings them in. The
+    status's recent commits show at most 5 of them:
+>
+          ◌ 1a2b3c4  origin/main Their commit
+        ●┄╯ 5d6e7f8  HEAD → main My commit, not pushed
+      ●─╯   9a0b1c2  Where the two split
+<
+    With every branch (`a`) git's own layout stays; those commits only
+    keep their colours and `◌`.
     More than 12 lines side by side end with `…`. 100 commits at a time;
     `P` (or `<CR>` on the last row) loads more. `a` shows every branch
     (and remote branch and tag), again only the current one. `<CR>` / `i`
@@ -1944,7 +1956,9 @@ Highlights                                                  *gg-ui-highlights*
     (Function: the function in a hunk's header) `GitlabGitHunkRule`
     (NonText); the graph's lines `GitlabGitGraph1` … `GitlabGitGraph6`
     (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
-    DiagnosticInfo). The commit popup: `GitlabCreateCommit` (Constant: its
+    DiagnosticInfo), the commits not pushed `GitlabGitGraphAhead`
+    (GitlabGitAhead) and not pulled `GitlabGitGraphBehind`
+    (GitlabGitBehind). The commit popup: `GitlabCreateCommit` (Constant: its
     title) `GitlabCreateCountLong` (DiagnosticWarn: a subject past 50
     characters) `GitlabCreateCountTooLong` (DiagnosticError: past 72).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),

@@ -35,6 +35,21 @@ detail host: a header float and one content box.
   of the lane they come from. At most 12 lanes; a wider row ends with `…`.
   The graph is padded so the shas line up. A lane whose commit is not
   loaded yet goes on to the last row; the next page continues it.
+- **Upstream** (`gg.ui.git.upstream` reads `<upstream>..HEAD` and
+  `HEAD..<upstream>`; `graph.upstream` lays them out): in a log of HEAD the
+  history both sides share keeps lane 1, the commits not pushed branch
+  away from it (`GitlabGitGraphAhead`, even when the history is linear),
+  and the commits not pulled come first, at the top, in a dashed lane
+  (`◌`, `┆`, `┄`, dimmed subject, `GitlabGitGraphBehind`) that ends in
+  HEAD's row (`●┄╯`): a picture of what a pull brings in, not of their
+  parents. A log of every branch keeps git's layout and only marks those
+  commits; a log of another revision or of paths does neither.
+
+  ```
+      ◌ 1a2b3c4  origin/main Their commit
+    ●┄╯ 5d6e7f8  HEAD → main My commit, not pushed
+  ●─╯   9a0b1c2  Where the two split
+  ```
 - **Paging:** 100 commits at a time; the last row says `[P] more` while there
   are more; `P` loads the next page below.
 - **Keys:** `<CR>` / `i` the diff viewer on the commit (its own changes,

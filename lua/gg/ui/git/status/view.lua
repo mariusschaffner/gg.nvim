@@ -29,6 +29,7 @@ local rebase = require("gg.ui.git.rebase")
 local remote = require("gg.ui.git.remote")
 local render = require("gg.ui.git.status.render")
 local source = require("gg.ui.git.source")
+local upstream = require("gg.ui.git.upstream")
 
 local task = git.task
 
@@ -39,6 +40,8 @@ M.DEBOUNCE_MS = 200
 --- The most recent commits read at least; more when the window is taller
 --- (they fill the room the other sections leave).
 M.COMMITS = render.MIN_COMMITS
+--- The most commits not pulled yet shown above HEAD in the recent commits.
+M.INCOMING = 5
 
 ---@class gg.ui.git.Ctx
 ---@field stack gg.ui.Stack
@@ -194,7 +197,9 @@ function View:load()
       if not res then
         return nil, err
       end
+      local up = upstream.read(root, res[1].branch, M.INCOMING):await()
       return {
+        up = up,
         status = res[1],
         stashes = res[2],
         commits = res[3].items,
@@ -227,7 +232,8 @@ function View:load()
         section = { title = progress.title(res.op), count = progress.count(res.op), items = progress.items(res.op, conflicts) }
         d.operation = progress.status_word(res.op)
       end
-      d.sections = model.sections(res.status, res.stashes, res.commits, section)
+      d.ahead = res.up and res.up.ahead or nil
+      d.sections = model.sections(res.status, res.stashes, res.commits, section, res.up and res.up.incoming or nil)
       self:_gitlab()
       -- inline diffs follow their files, or go
       local keep = {}
@@ -546,14 +552,15 @@ function View:render()
   self:_hints(true)
 end
 
--- the cursor on the first file (or stash, or commit)
+-- the cursor on the first file (or stash, or commit: HEAD, not the
+-- incoming commits above it)
 ---@private
 function View:_first_item()
   local h = self.h
   local d = h.docs[h:buf(M.TAB)]
   for lnum = 1, d and #d.lines or 0 do
     local r = d.rows[lnum]
-    if r and r.kind == "item" then
+    if r and r.kind == "item" and not r.item.incoming then
       h:set_cursor(lnum)
       return self:_hints()
     end

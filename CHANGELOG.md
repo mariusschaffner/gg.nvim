@@ -4,6 +4,11 @@
 
 ### Added
 
+- The commit graph of the log and of the status's recent commits shows
+  the branch against its upstream: the commits not pushed yet branch away
+  from the shared history, the commits not pulled yet (`◌`, dashed) come
+  down from the top into HEAD. New highlight groups
+  `GitlabGitGraphAhead` and `GitlabGitGraphBehind`.
 - Operations in progress, whatever they are (`:help gg-git-operation`): a
   rebase, a merge, a cherry-pick or a revert that stopped shows in the git
   status with its own section ("Merging topic into main  3 commits",

@@ -29,12 +29,14 @@ M.AGE_WIDTH = 4
 ---@field err string|nil
 ---@field now integer
 ---@field more_key? string the key that loads more, for the last row
+---@field upstream? gg.ui.git.Upstream what HEAD and its upstream do not share (a log of HEAD, or of every branch)
 ---@field pipelines? table<string, gg.Pipeline> each commit's latest pipeline, by sha (nil: no pipeline column)
 
 --- One commit's row, exactly `width` cells (author and age on the right).
 --- With `pipelines`, the commit's pipeline icon follows the sha (a blank
 --- when it has none). With `graph`, its row of the graph comes first,
---- padded to `graph_cells` so the shas line up.
+--- padded to `graph_cells` so the shas line up; a commit not pulled yet
+--- has a dimmed subject.
 ---@param c gg.git.Commit
 ---@param width integer
 ---@param now integer
@@ -62,7 +64,7 @@ function M.row(c, width, now, pipelines, graph_row, graph_cells)
     l:add(" ")
   end
   local room = math.max(1, width - l.cells - (2 + M.AUTHOR_WIDTH + 1 + M.AGE_WIDTH))
-  format.subject(l, c, room)
+  format.subject(l, c, room, graph_row ~= nil and graph_row.side == "behind")
   l:add("  ")
   l:cell(c.author.name, M.AUTHOR_WIDTH, "GitlabGitAuthor")
   l:add(" ")
@@ -92,7 +94,31 @@ function M.header(data, width)
   return d, title
 end
 
---- The rows: `{ kind = "commit", commit }` per commit, `{ kind = "more" }`
+--- The commits to draw and the graph's options: a log of HEAD shows the
+--- commits not pulled yet above it, coming down into HEAD, and the commits
+--- not pushed branched away; a log of every branch only colours them.
+---@param data gg.ui.git.LogData
+---@return gg.git.Commit[]
+---@return gg.ui.git.GraphOpts|nil
+function M.graph_input(data)
+  local up = data.upstream
+  if not up then
+    return data.commits, nil
+  end
+  if data.all then
+    local side = {}
+    for sha in pairs(up.ahead) do
+      side[sha] = "ahead"
+    end
+    for _, c in ipairs(up.incoming) do
+      side[c.sha] = "behind"
+    end
+    return data.commits, { side = side }
+  end
+  return graph.upstream(data.commits, up.incoming, up.ahead)
+end
+
+--- The rows: `{ kind = "commit", commit, incoming }` per commit, `{ kind = "more" }`
 --- for the last row while there are more.
 ---@param data gg.ui.git.LogData
 ---@param width integer
@@ -111,9 +137,11 @@ function M.content(data, width)
     d:text(" No commits yet", "GitlabDetailMuted")
     return d
   end
-  local g = graph.layout(data.commits)
-  for i, c in ipairs(data.commits) do
-    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = c })
+  local commits, opts = M.graph_input(data)
+  local g = graph.layout(commits, opts)
+  for i, c in ipairs(commits) do
+    local side = g.rows[i].side
+    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = c, incoming = side == "behind" or nil })
   end
   if data.loading_more then
     d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })

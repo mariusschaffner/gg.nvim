@@ -14,6 +14,7 @@ local host = require("gg.ui.detail.host")
 local picker = require("gg.ui.components.picker")
 local render = require("gg.ui.git.log.render")
 local source = require("gg.ui.git.source")
+local upstream = require("gg.ui.git.upstream")
 
 local M = {}
 
@@ -107,17 +108,32 @@ function View:_page(skip, done)
   self:_run("page", git.log.list(self.root, opts), done)
 end
 
---- (Re)load the first page and the branch line.
+--- (Re)load the first page and the branch line, and for a log of HEAD
+--- (or of every branch) what the branch and its upstream do not share.
 function View:load()
   local d = self.data
   d.status = "loading"
   self.next = nil
-  self:_run("branch", git.status.get(self.root, { untracked = "no" }), function(s)
-    if s then
-      d.branch = s.branch
+  self.branch_read = false
+  local root = self.root
+  local track = not d.rev and not (d.paths and #d.paths > 0)
+  self:_run(
+    "branch",
+    git.task.run(function()
+      local s = git.status.get(root, { untracked = "no" }):await()
+      local up = (s and track) and upstream.read(root, s.branch, M.PER_PAGE):await() or nil
+      return { status = s, up = up }
+    end),
+    function(r)
+      self.branch_read = true
+      if r then
+        d.branch = r.status and r.status.branch or d.branch
+        d.upstream = r.up or nil
+      end
       self:render()
+      self:_place()
     end
-  end)
+  )
   if self.target == nil and not self.tasks.target then
     self:_run("target", gitlab.target(self.root), function(t)
       self.target = t or false
@@ -135,10 +151,7 @@ function View:load()
     self.next = page.next
     d.more = page.next ~= nil
     self:render()
-    if not self.placed then
-      self.placed = true
-      self:_first()
-    end
+    self:_place()
   end)
   self:_pipelines()
   self:render()
@@ -174,13 +187,23 @@ function View:_pipelines()
   )
 end
 
--- the cursor on the first commit
+-- once the first page and the branch are read: the cursor on the first
+-- commit
+---@private
+function View:_place()
+  if not self.placed and self.branch_read and self.data.status == "ready" then
+    self.placed = true
+    self:_first()
+  end
+end
+
+-- the cursor on the first commit (HEAD, not the incoming commits above it)
 ---@private
 function View:_first()
   local h = self.h
   local doc = h.docs[h:buf(M.TAB)]
   for lnum = 1, doc and #doc.lines or 0 do
-    if doc.rows[lnum] and doc.rows[lnum].kind == "commit" then
+    if doc.rows[lnum] and doc.rows[lnum].kind == "commit" and not doc.rows[lnum].incoming then
       h:set_cursor(lnum)
       return self:_hints()
     end

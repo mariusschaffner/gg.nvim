@@ -176,6 +176,8 @@ M.LINKS = {
   { "GitlabGitGraph4", "Special" },
   { "GitlabGitGraph5", "Constant" },
   { "GitlabGitGraph6", "DiagnosticInfo" },
+  { "GitlabGitGraphAhead", "GitlabGitAhead" },
+  { "GitlabGitGraphBehind", "GitlabGitBehind" },
   -- the rebase editor's actions and the rebase in progress
   { "GitlabGitRebasePick", "Normal" },
   { "GitlabGitRebaseReword", "Function" },

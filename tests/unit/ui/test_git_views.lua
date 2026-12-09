@@ -603,6 +603,68 @@ T["status: <CR> opens the diff viewer; s there stages a hunk"] = function()
   end)
 end
 
+-- main against origin/main: one commit not pulled ("remote work"), one not
+-- pushed ("local work"); returns the bare remote
+local function diverged()
+  local bare = H.git_repo({ bare = true })
+  H.git(root, { "remote", "add", "origin", bare })
+  H.git(root, { "push", "-q", "-u", "origin", "main" })
+  H.commit_all(root, "remote work")
+  H.git(root, { "push", "-q", "origin", "main" })
+  H.git(root, { "reset", "-q", "--hard", "HEAD~1" })
+  H.commit_all(root, "local work")
+  return bare
+end
+
+-- the row with `pat`, from its first non-blank cell
+local function row_text(view, pat)
+  local at = row_of(view, pat)
+  assert(at, "no row " .. pat .. " in\n" .. table.concat(content(view), "\n"))
+  return content(view)[at]
+end
+
+T["status: commits not pulled come down into HEAD, commits not pushed branch away"] = function()
+  local bare = diverged()
+  local v = status()
+  H.wait_for(function()
+    return has(v, "remote work")
+  end)
+  eq(has(v, " ▾ Recent commits 3"), true)
+  eq(row_text(v, "remote work"):match("^%s*(%S+)"), "◌")
+  eq(vim.startswith(vim.trim(row_text(v, "local work")), "●┄╯ "), true)
+  eq(vim.startswith(vim.trim(row_text(v, "first commit")), "●─╯ "), true)
+  -- the rows are in that order, the cursor starts on HEAD
+  local r, l, f = row_of(v, "remote work"), row_of(v, "local work"), row_of(v, "first commit")
+  eq(r < l and l < f, true)
+  eq(v.h:current().item.commit.subject, "local work")
+  eq(v.h:current().item.incoming, nil)
+  H.rmrf(bare)
+end
+
+T["log: the branch against its upstream; every branch only colours them"] = function()
+  local bare = diverged()
+  local v = open("gg.ui.git.log.view")
+  H.wait_for(function()
+    return v.data.status == "ready" and v.data.upstream ~= nil and has(v, "remote work")
+  end)
+  local c = content(v)
+  eq(vim.startswith(c[2], "     ◌ "), true)
+  eq(c[2]:find("origin/main remote work", 1, true) ~= nil, true)
+  eq(vim.startswith(c[3], "   ●┄╯ "), true)
+  eq(vim.startswith(c[4], " ●─╯   "), true)
+  eq(c[4]:find("first commit", 1, true) ~= nil, true)
+  eq(v:commit().subject, "local work")
+  -- every branch: git's own layout, the remote's commit still marked
+  keys("a")
+  H.wait_for(function()
+    return v.data.all and v.data.status == "ready" and v.data.upstream ~= nil
+  end)
+  local r = row_text(v, "remote work")
+  eq(r:find("◌", 1, true) ~= nil, true)
+  eq(r:find("┄", 1, true), nil)
+  H.rmrf(bare)
+end
+
 T["log: commits, more, <CR> opens a commit"] = function()
   for i = 1, 3 do
     H.write(root, "a.txt", { "v" .. i })

@@ -142,18 +142,20 @@ function M.width(segs)
 end
 
 --- Append a commit's decorations and subject to `l` in exactly `room`
---- cells: the decorations take at most half of it.
+--- cells: the decorations take at most half of it. `muted` dims the
+--- subject (a merge always is).
 ---@param l gg.ui.Line
 ---@param c gg.git.Commit
 ---@param room integer
+---@param muted? boolean
 ---@return gg.ui.Line
-function M.subject(l, c, room)
+function M.subject(l, c, room, muted)
   local decorations = M.decorations(c.refs)
   local used = math.min(M.width(decorations), math.floor(room / 2))
   if used > 0 then
     l:segments(decorations, used)
   end
-  return l:cell(c.subject, math.max(1, room - used), #c.parents > 1 and "GitlabDetailMuted" or nil)
+  return l:cell(c.subject, math.max(1, room - used), (muted or #c.parents > 1) and "GitlabDetailMuted" or nil)
 end
 
 return M

@@ -102,14 +102,20 @@ end
 --- Push a branch (default: the current one) to `opts.remote` (default
 --- "origin"). `opts.set_upstream` makes it the branch's upstream (`-u`);
 --- `opts.force_with_lease` overwrites the remote branch only if it is where
---- this repository last saw it. A rejected push fails with `conflict`.
+--- this repository last saw it; a sha instead of true: only if it is at
+--- that sha (`--force-with-lease=<branch>:<sha>`, needs `opts.branch`). A
+--- rejected push fails with `conflict`.
 ---@param root string
----@param opts? gg.git.RemoteOpts|{ branch?: string, set_upstream?: boolean, force_with_lease?: boolean }
+---@param opts? gg.git.RemoteOpts|{ branch?: string, set_upstream?: boolean, force_with_lease?: boolean|string }
 ---@return gg.Task resolves with true
 function M.push(root, opts)
   opts = opts or {}
   local remote = opts.remote or "origin"
   local err = common.first(common.check_root(root), common.check_name("opts.remote", remote), common.check_name("opts.branch", opts.branch, true))
+  local lease = opts.force_with_lease
+  if not err and type(lease) == "string" and (not lease:match("^%x+$") or not opts.branch) then
+    err = common.invalid("opts.force_with_lease", "must be true or a commit sha (with opts.branch)")
+  end
   if err then
     return task.failed(err)
   end
@@ -117,7 +123,9 @@ function M.push(root, opts)
   if opts.set_upstream then
     table.insert(args, "-u")
   end
-  if opts.force_with_lease then
+  if type(lease) == "string" then
+    table.insert(args, ("--force-with-lease=%s:%s"):format(opts.branch, lease))
+  elseif lease then
     table.insert(args, "--force-with-lease")
   end
   table.insert(args, remote)

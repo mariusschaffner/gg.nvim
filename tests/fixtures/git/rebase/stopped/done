@@ -1,0 +1,3 @@
+pick e069a32aef521acfec59bc5e7cf34395c096bdce
+exec git commit --amend --only --no-verify --allow-empty --cleanup=whitespace -F '/repo/.git/gg-rebase/msg-1'
+pick 2dad838e1e36bf924e295ac9daf66efb04b2301e

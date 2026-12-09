@@ -7,6 +7,7 @@ local M = {}
 
 ---@class gg.git.CommitOpts
 ---@field amend boolean|nil replace the last commit
+---@field only boolean|nil with `amend`: change only the message, leave what is staged out of the commit (`--only`)
 ---@field allow_empty boolean|nil commit even when nothing is staged
 ---@field no_verify boolean|nil skip the pre-commit and commit-msg hooks
 ---@field signoff boolean|nil add a Signed-off-by trailer
@@ -28,6 +29,9 @@ function M.create(root, message, opts)
   if not err and (type(message) ~= "string" or vim.trim(message) == "") then
     err = common.invalid("message", "must not be empty")
   end
+  if not err and opts.only and not opts.amend then
+    err = common.invalid("opts.only", "needs opts.amend")
+  end
   if not err and opts.cleanup ~= nil and not CLEANUP[opts.cleanup] then
     err = common.invalid("opts.cleanup", 'must be "whitespace", "strip" or "verbatim"')
   end
@@ -35,7 +39,7 @@ function M.create(root, message, opts)
     return task.failed(err)
   end
   local args = { "commit", "--file=-", "--cleanup=" .. (opts.cleanup or "whitespace") }
-  for _, f in ipairs({ { "amend", "--amend" }, { "allow_empty", "--allow-empty" }, { "no_verify", "--no-verify" }, { "signoff", "--signoff" }, { "all", "--all" } }) do
+  for _, f in ipairs({ { "amend", "--amend" }, { "only", "--only" }, { "allow_empty", "--allow-empty" }, { "no_verify", "--no-verify" }, { "signoff", "--signoff" }, { "all", "--all" } }) do
     if opts[f[1]] then
       table.insert(args, f[2])
     end

@@ -5,14 +5,19 @@
 --- branches, blame and diff screens are pushed on top of it, or start their
 --- own stack from `:GG log`, `:GG branches`, `:GG blame`, `:GG diff`.
 --- `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash` run without a
---- screen. `:GG gitlab [project]` opens the GitLab picker (as `:Gitlab`).
+--- screen. `:GG rebase <ref>` and `:GG rebase -i <commit>` open the rebase
+--- editor over the status; `:GG rebase continue|skip|abort|undo` follow or
+--- undo a rebase. `:GG gitlab [project]` opens the GitLab picker (as `:Gitlab`).
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
 
 local M = {}
 
 --- The subcommands of `:GG`, in completion order.
-M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "fetch", "pull", "push", "stash", "gitlab" }
+M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "fetch", "pull", "push", "stash", "gitlab" }
+
+--- The words after `:GG rebase` besides a ref.
+M.REBASE_WORDS = { "continue", "skip", "abort", "undo", "-i" }
 
 local function notify(msg, level)
   vim.notify("gg.ui: " .. msg, level or vim.log.levels.INFO)
@@ -197,6 +202,8 @@ function M.command(args)
       require("gg.ui.git.remote").pull({ root = root })
     elseif sub == "push" then
       require("gg.ui.git.remote").push({ root = root }, nil)
+    elseif sub == "rebase" then
+      M.rebase_command(root, rest)
     elseif sub == "stash" then
       local message = #rest > 0 and table.concat(rest, " ") or nil
       act.run({
@@ -214,6 +221,38 @@ function M.command(args)
   end)
 end
 
+--- Run `:GG rebase <args>` in repository `root`.
+---@param root string
+---@param args string[]
+function M.rebase_command(root, args)
+  local rebase = require("gg.ui.git.rebase")
+  local ctx = { root = root, cfg = cfg() }
+  local word = args[1]
+  if word == "continue" then
+    return rebase.continue(ctx)
+  elseif word == "skip" or word == "abort" then
+    return git.rebase.state(root):on_done(function(st, err)
+      if err then
+        return act.refuse(act.failure("Rebase", err))
+      end
+      if not st then
+        return act.refuse("No rebase in progress")
+      end
+      rebase[word](ctx, st)
+    end)
+  elseif word == "undo" then
+    return rebase.undo(ctx)
+  elseif word == "-i" then
+    if not args[2] then
+      return act.refuse("Usage: :GG rebase -i <commit>")
+    end
+    return rebase.start_stack(root, args[2], "above")
+  elseif word and word ~= "" then
+    return rebase.start_stack(root, word, "onto")
+  end
+  act.refuse("Usage: :GG rebase <branch> | -i <commit> | continue | skip | abort | undo")
+end
+
 --- Completion of `:GG`: the subcommands, then branch names for `log`.
 ---@param arglead string
 ---@param cmdline string
@@ -228,8 +267,9 @@ function M.complete(arglead, cmdline)
         table.insert(out, s)
       end
     end
-  elseif (words[2] == "diff" or words[2] == "log") and n == 2 then
-    for _, s in ipairs(words[2] == "diff" and { "--staged" } or { "--all" }) do
+  elseif (words[2] == "diff" or words[2] == "log" or words[2] == "rebase") and n == 2 then
+    local words_of = { diff = { "--staged" }, log = { "--all" }, rebase = M.REBASE_WORDS }
+    for _, s in ipairs(words_of[words[2]]) do
       if s:sub(1, #arglead) == arglead then
         table.insert(out, s)
       end

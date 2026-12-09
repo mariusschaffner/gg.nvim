@@ -1009,8 +1009,9 @@ COMMITS                                                       *gg-git-commit*
 
 gg.git.commit.create({root}, {message}, {opts})        *gg.git.commit.create()*
     Commit the index; the message goes to git on stdin. Resolves with the
-    new commit. {opts}: `amend`, `allow_empty`, `no_verify`, `signoff`,
-    `all`, `cleanup` ("whitespace" (default; "#" lines are kept), "strip"
+    new commit. {opts}: `amend`, `only` (with `amend`: change only the
+    message, leave what is staged out), `allow_empty`, `no_verify`,
+    `signoff`, `all`, `cleanup` ("whitespace" (default; "#" lines are kept), "strip"
     or "verbatim"). An empty message is a `validation` error; nothing to
     commit or a failing hook is a `git` error with git's output.
 gg.git.commit.message({root}, {rev})                  *gg.git.commit.message()*
@@ -1033,8 +1034,9 @@ gg.git.remote.pull({root}, {opts})                      *gg.git.remote.pull()*
 gg.git.remote.push({root}, {opts})                      *gg.git.remote.push()*
     Push `opts.branch` (default the current one) to `opts.remote` (default
     "origin"). `opts.set_upstream` tracks it (`-u`);
-    `opts.force_with_lease` overwrites only what this repository last saw.
-    A rejected push fails with `conflict`.
+    `opts.force_with_lease` overwrites only what this repository last saw;
+    a sha instead of true overwrites only if the remote branch is at that
+    sha (needs `opts.branch`). A rejected push fails with `conflict`.
 gg.git.remote.delete_branch({root}, {branch}, {opts})
                                                *gg.git.remote.delete_branch()*
     Delete a branch on the remote.
@@ -1053,6 +1055,57 @@ gg.git.stash.pop({root}, {index}, {opts})                 *gg.git.stash.pop()*
     `opts.restore_index` stages the staged changes again. Conflicts fail
     with `conflict` and stay in the working tree.
 gg.git.stash.drop({root}, {index})                       *gg.git.stash.drop()*
+
+------------------------------------------------------------------------------
+REBASES                                                       *gg-git-rebase*
+
+A rebase runs from a plan: the commits oldest first, each with an action
+(`pick`, `reword`, `squash`, `fixup`, `drop`). gg writes git's todo itself
+and never lets git open an editor: a new message (a reword, or the commits
+squashed into one) is set by an `exec` step from a file written before the
+rebase starts. A stop (a conflict) is not an error.
+
+gg.git.rebase.range({root}, {opts})                   *gg.git.rebase.range()*
+    What a rebase would replay: `{ branch, head, commits, merges,
+    left_out, upstream_branch, pushed, onto, base }`. `commits` are the
+    commits of HEAD not in `opts.upstream` (`upstream..HEAD`), newest
+    first; every commit with `opts.root`. `left_out` are those whose change
+    is already in `upstream` (git skips them), `pushed[sha]` those on the
+    branch's upstream, `onto` the commit they go onto (`opts.onto`, default
+    `upstream`) and `base` its merge base with HEAD. At most `opts.limit`
+    (default 500) commits, else `validation`.
+gg.git.rebase.start({root}, {plan})                   *gg.git.rebase.start()*
+    Run a rebase. {plan}: `steps` (oldest first: `{ action, sha, subject?,
+    message? }`; `message` is required for a reword and for a commit
+    others are squashed into), `upstream` (or `root = true`), `onto`
+    (default `upstream`), `autostash`. Resolves with `{ done = true }`, or
+    `{ stopped = true, conflict, message, state }` when git stopped and
+    the rebase is in progress. Git refusing to start (local changes
+    without `autostash`, a rebase in progress) is an error.
+gg.git.rebase.continue({root})                     *gg.git.rebase.continue()*
+gg.git.rebase.skip({root})                             *gg.git.rebase.skip()*
+    Go on after a stop (the stopped commit keeps its message), or leave
+    the stopped commit out. Resolve like `start`; `not_found` without a
+    rebase in progress.
+gg.git.rebase.abort({root})                           *gg.git.rebase.abort()*
+    Stop the rebase: the branch goes back to where it was.
+gg.git.rebase.state({root})                           *gg.git.rebase.state()*
+    The rebase in progress, or false: `{ backend, branch, onto, orig_head,
+    done, todo, stopped, by_gg }`; `done` and `todo` are the steps (`{
+    action, sha?, subject?, arg?, reworded? }`), the last done step is
+    where git stopped. gg's message steps are folded into the step before
+    them (`reworded`).
+gg.git.rebase.undo_target({root})               *gg.git.rebase.undo_target()*
+    `{ branch, from, to, subject }` when the last change to the current
+    branch was the end of a rebase (its reflog), else false.
+gg.git.rebase.undo({root}, {target})                   *gg.git.rebase.undo()*
+    Put the branch back to `target.to` (`reset --keep`: local changes stay;
+    `conflict` when they would be overwritten or HEAD moved).
+gg.git.rebase.fixup({root}, {rev})                    *gg.git.rebase.fixup()*
+    Fold the staged changes into commit {rev} of HEAD's history: an amend
+    for HEAD, else a commit and a rebase (local changes are stashed and
+    restored). `validation` when nothing is staged, {rev} is not in HEAD's
+    history or a merge is above it. Resolves like `start`.
 
 ------------------------------------------------------------------------------
 BLAME AND FILE CONTENT                                         *gg-git-blame*
@@ -1094,6 +1147,12 @@ It needs the hosts from |gg-setup|; its own options are separate.
                             without a screen: a notice when they start,
                             git's progress, the result
       `:GG stash [message]` stash every change (untracked files included)
+      `:GG rebase <ref>`    the rebase editor: the current branch onto
+                            <ref> (|gg-ui-git-rebase|), over the status
+      `:GG rebase -i <commit>` the rebase editor on the commits above
+                            <commit>
+      `:GG rebase continue`, `skip`, `abort`, `undo`
+                            follow a rebase that stopped; undo the last one
       `:GG gitlab [project]` the GitLab picker, as |:Gitlab|
     Subcommands complete with `<Tab>`.
 
@@ -1179,6 +1238,15 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u",
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
+        git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
+        git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
+        -- the rebase editor
+        git_rebase_pick = "p", git_rebase_reword = "r",
+        git_rebase_squash = "s", git_rebase_fixup = "f",
+        git_rebase_drop = "d", git_rebase_down = "J", git_rebase_up = "K",
+        git_rebase_message = "m", git_rebase_plan_undo = "u",
+        git_rebase_plan_redo = "<C-r>", git_rebase_reset = "X",
+        git_rebase_start = "S",
       },
       order = {},            -- { top?, milestones?, issues? } comparators
       pipeline_refresh_ms = 10000,    -- live refresh of active pipelines in
@@ -1624,6 +1692,15 @@ Git screens                                                      *gg-ui-git*
       `za`          fold a section (on an inline diff: hide it)
       `gm` `gp` `gx` the branch's merge request, pipeline, merge request in
                     the browser (|gg-ui-git-gitlab|)
+      `r` `F` `w` `d` on a recent commit: rebase, fix up, reword, drop
+                    (|gg-ui-git-rebase|); `gu` undoes the last rebase
+    During a rebase a Rebasing section comes first: the commits done
+    (`✓`), the one git stopped at (`▶`, with why: `conflict · 1 file`) and
+    those still to do (`○`). `c` continues (refused while files are in
+    conflict), `s` / `x` on the section skip the stopped commit / abort
+    (both ask first). After a rebase the branch may have diverged from its
+    upstream: `P` then asks to force-push, and only overwrites the remote
+    branch if it is still where it was last fetched.
     A file's row starts with `▸` (`▾` while its diff is shown, then with
     the lines added and removed on the right: `+3 −1`). The diff under it
     has a header per hunk (its range, the function it is in, a rule), the
@@ -1685,6 +1762,9 @@ Git screens                                                      *gg-ui-git*
     (and remote branch and tag), again only the current one. `<CR>` / `i`
     opens the commit in the diff viewer, `y` copies its sha, `b` the
     branches, `gm` / `gx` the commit's merge request (|gg-ui-git-gitlab|).
+    `r` opens the rebase editor on the commits above the one under the
+    cursor, `F` folds the staged changes into it, `w` rewords it, `d`
+    drops it, `gu` undoes the last rebase (|gg-ui-git-rebase|).
 
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
@@ -1696,7 +1776,42 @@ Git screens                                                      *gg-ui-git*
       `x`     delete (asks; an unmerged branch asks again to force; a
               remote branch is deleted on its remote)
       `u`     choose the upstream of a local branch (or none)
+      `o`     rebase the current branch onto the row (|gg-ui-git-rebase|)
       `l`     the log of the row
+
+    Rebase                                                 *gg-ui-git-rebase*
+    The rebase editor makes the plan of a rebase; nothing runs until `S`.
+    It opens from `r` on a commit (the log, the status's recent commits:
+    the commits above it), `o` on a branch (the current branch onto it),
+    |:GG| `rebase` and a merge request's actions menu (`Rebase locally onto
+    <target>`: the source branch must be checked out). One row per
+    commit, newest on top, drawn as the history the plan makes:
+>
+      pick    ● 9f1e2d3  Add the parser                       2h
+      fixup   ┃ 7a6b5c4  wip                                  3h
+      pick    ● 3c4d5e6  Tests for the parser                 4h
+      drop    ╳ 1a2b3c4  debug logging                        5h
+      reword  ● 0f9e8d7  Fix a typo in the README         ⇡   6h
+              ○ a1b2c3d  main  The base
+<
+      `p` `r` `s` `f` `d`  pick, reword, squash, fixup, drop (`d` again:
+                    pick); `s` and `f` fold the commit into the next kept
+                    commit below it; `p` `s` `f` `d` also on a visual range
+      `J` / `K`     move the commit (or the visual range) down / up
+      `m`           write the message of a reword or squash again
+      `u` / `<C-r>` undo / redo a change of the plan; `X` reset it
+      `<CR>`, `i`   the commit in the diff viewer
+      `S`           start; `q` back (asks when the plan has changes)
+    Messages are written before the rebase starts, in the commit popup
+    with the commits' changes beside it: a reword starts from the commit's
+    message, a squash from the messages of the commits it combines. `⇡`
+    marks a commit on the branch's upstream: starting a plan that
+    rewrites one asks first. Local changes are stashed for the rebase and
+    restored after. A range with merge commits is refused. A conflict
+    stops the rebase: the status shows it (|gg-ui-git-status|).
+    Without the editor, on a commit: `F` folds the staged changes into it,
+    `w` rewords it (the message popup), `d` drops it (asks first). `gu`
+    undoes the last rebase when it is the last change to the branch.
 
     Blame                                                   *gg-ui-git-blame*
     One row per line: the commit (on the first line of each run of the same

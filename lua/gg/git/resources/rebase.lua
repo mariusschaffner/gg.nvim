@@ -101,7 +101,7 @@ local function read_state(gd)
     return false
   end
   local files = {}
-  for _, n in ipairs({ "head-name", "onto", "done", "git-rebase-todo", "stopped-sha", "next", "last" }) do
+  for _, n in ipairs({ "head-name", "onto", "orig-head", "done", "git-rebase-todo", "stopped-sha", "next", "last" }) do
     files[n] = read(dir .. "/" .. n)
   end
   return parse.state(backend, files)
@@ -540,9 +540,9 @@ function M.fixup(root, rev)
     local steps = {}
     for i = #above, 1, -1 do
       local c = above[i]
-      table.insert(steps, { action = "pick", sha = c.sha })
+      table.insert(steps, { action = "pick", sha = c.sha, subject = c.subject })
       if c.sha == target.sha then
-        table.insert(steps, { action = "fixup", sha = temp.sha })
+        table.insert(steps, { action = "fixup", sha = temp.sha, subject = "fixup! " .. target.subject })
       end
     end
     local res, rerr = M.start(root, { steps = steps, upstream = parent, root = parent == nil, autostash = true }):await()

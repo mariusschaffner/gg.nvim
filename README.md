@@ -129,10 +129,17 @@ upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
 - `Z` stashes (`a` / `A` apply / pop a stash), `b` the branches, `l` the log, `B` blame, `f` / `p` / `P` fetch, pull
-  (fast-forward) and push (with `-u` to `origin` for a new branch).
+  (fast-forward) and push (with `-u` to `origin` for a new branch; a branch that diverged after a rebase is
+  force-pushed after asking, with a lease).
 
-The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev]`, `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]` and `:GG commit` open a screen
-directly; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
+Rebasing is visual: `r` on a commit (log, recent commits) or `o` on a branch (branches) opens the rebase editor, one
+row per commit with its action (pick, reword, squash, fixup, drop; `J` / `K` move it), drawn as the history it makes.
+Messages are written in the commit popup before `S` starts it, so git never opens an editor. A conflict stops it: the
+status shows the rebase's progress, `c` continues, `s` / `x` skip or abort. Without the editor, on a commit, `F` folds
+the staged changes into it, `w` rewords it, `d` drops it; `gu` undoes the last rebase. See `:help gg-ui-git-rebase`.
+
+The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev]`, `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]`, `:GG commit` and `:GG rebase <branch> | -i <commit>` open a screen
+directly; `:GG rebase continue | skip | abort | undo` follow a rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
 When a remote of the repository is a project on a configured GitLab host, the screens use it
@@ -143,8 +150,9 @@ When a remote of the repository is a project on a configured GitLab host, the sc
 - the first push of a branch offers to create its merge request;
 - `gm` / `gx` in the log and the blame open the merge request that contains the commit under the cursor;
 - `require("gg.ui").setup({ git = { log_pipelines = true } })` shows each commit's pipeline in the log;
-- `A` in a merge request checks it out locally (its branch, or `mr-<iid>` for a fork), and its review reads the files
-  from the local repository when it has the commit.
+- `A` in a merge request checks it out locally (its branch, or `mr-<iid>` for a fork), rebases it locally onto its
+  target (first in the menu when it needs a rebase), and its review reads the files from the local repository when it
+  has the commit.
 
 ## Issues picker (`:Gitlab`)
 
@@ -260,6 +268,7 @@ repository run one at a time.
 | `gg.git.refs` | `list`, `current`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
+| `gg.git.rebase` | `range`, `start` (from a plan; no editor), `continue`, `skip`, `abort`, `state`, `undo_target`, `undo`, `fixup` |
 | `gg.git.remote` | `fetch` (also of given refspecs), `pull` (fast-forward by default), `push`, `delete_branch` |
 | `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |
 | `gg.git.blame` | `file` (also of an unsaved buffer) |

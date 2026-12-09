@@ -176,6 +176,14 @@ M.LINKS = {
   { "GitlabGitGraph4", "Special" },
   { "GitlabGitGraph5", "Constant" },
   { "GitlabGitGraph6", "DiagnosticInfo" },
+  -- the rebase editor's actions and the rebase in progress
+  { "GitlabGitRebasePick", "Normal" },
+  { "GitlabGitRebaseReword", "Function" },
+  { "GitlabGitRebaseSquash", "Constant" },
+  { "GitlabGitRebaseMoved", "DiagnosticWarn" },
+  { "GitlabGitRebaseDone", "GitlabDetailDim" },
+  { "GitlabGitRebaseStopped", "DiagnosticError" },
+  { "GitlabGitRebaseWarn", "DiagnosticWarn" },
   -- creation popups: the title float's border per kind, keys, submit label
   { "GitlabCreateIssue", "Function" },
   { "GitlabCreateMR", "Statement" },
@@ -297,6 +305,8 @@ function M.define()
   vim.api.nvim_set_hl(0, "GitlabTreeDir", { fg = resolved("Directory").fg, bold = true, default = true })
   vim.api.nvim_set_hl(0, "GitlabTreeRoot", { fg = normal_fg, bold = true, default = true })
   vim.api.nvim_set_hl(0, "GitlabArtifactExpired", { fg = resolved("NonText").fg, strikethrough = true, default = true })
+  -- a dropped commit in the rebase editor
+  vim.api.nvim_set_hl(0, "GitlabGitRebaseDrop", { fg = resolved("DiagnosticError").fg, strikethrough = true, default = true })
   -- the table hides the cursor; blend = 100 makes it invisible
   vim.api.nvim_set_hl(0, "GitlabHiddenCursor", { blend = 100, nocombine = true, default = true })
 end

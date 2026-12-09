@@ -6,9 +6,10 @@
 local M = {}
 
 --- Sections in display order.
-M.ORDER = { "conflicts", "untracked", "unstaged", "staged", "stashes", "commits" }
+M.ORDER = { "rebase", "conflicts", "untracked", "unstaged", "staged", "stashes", "commits" }
 
 M.TITLES = {
+  rebase = "Rebasing",
   conflicts = "Conflicts",
   untracked = "Untracked",
   unstaged = "Unstaged",
@@ -17,7 +18,7 @@ M.TITLES = {
   commits = "Recent commits",
 }
 
----@alias gg.ui.git.SectionKey "conflicts"|"untracked"|"unstaged"|"staged"|"stashes"|"commits"
+---@alias gg.ui.git.SectionKey "rebase"|"conflicts"|"untracked"|"unstaged"|"staged"|"stashes"|"commits"
 
 ---@class gg.ui.git.Item
 ---@field section gg.ui.git.SectionKey
@@ -28,11 +29,18 @@ M.TITLES = {
 ---@field entry? gg.git.StatusEntry
 ---@field stash? gg.git.Stash
 ---@field commit? gg.git.Commit
+---@field progress? gg.ui.git.RebaseProgressItem a step of the rebase in progress
 
 ---@class gg.ui.git.Section
 ---@field key gg.ui.git.SectionKey
 ---@field title string
 ---@field items gg.ui.git.Item[]
+---@field count? string shown instead of the number of items ("3/5")
+
+---@class gg.ui.git.RebaseSection the rebase in progress
+---@field title string "Rebasing topic onto 1a2b3c4"
+---@field count string "3/5"
+---@field items gg.ui.git.RebaseProgressItem[]
 
 -- a rename is in the index: only the staged row shows where the file came from
 local function file_item(section, e, letter)
@@ -44,8 +52,9 @@ end
 ---@param status gg.git.Status
 ---@param stashes? gg.git.Stash[]
 ---@param commits? gg.git.Commit[]
+---@param rebase? gg.ui.git.RebaseSection the rebase in progress
 ---@return gg.ui.git.Section[]
-function M.sections(status, stashes, commits)
+function M.sections(status, stashes, commits, rebase)
   local by = {}
   for _, k in ipairs(M.ORDER) do
     by[k] = {}
@@ -70,9 +79,17 @@ function M.sections(status, stashes, commits)
   for _, c in ipairs(commits or {}) do
     table.insert(by.commits, { section = "commits", key = "commits:" .. c.sha, commit = c })
   end
+  for i, p in ipairs(rebase and rebase.items or {}) do
+    table.insert(by.rebase, { section = "rebase", key = "rebase:" .. i, progress = p })
+  end
   local out = {}
   for _, k in ipairs(M.ORDER) do
-    if #by[k] > 0 then
+    if k == "rebase" then
+      -- shown even without steps (the apply backend has none)
+      if rebase then
+        table.insert(out, { key = k, title = rebase.title, count = rebase.count, items = by[k] })
+      end
+    elseif #by[k] > 0 then
       table.insert(out, { key = k, title = M.TITLES[k], items = by[k] })
     end
   end
@@ -84,7 +101,7 @@ end
 ---@return boolean
 function M.clean(sections)
   for _, s in ipairs(sections) do
-    if s.key ~= "stashes" and s.key ~= "commits" then
+    if s.key ~= "stashes" and s.key ~= "commits" and s.key ~= "rebase" then
       return false
     end
   end

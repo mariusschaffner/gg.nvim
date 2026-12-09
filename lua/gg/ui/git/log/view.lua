@@ -2,7 +2,9 @@
 --- commit graph, 100 commits at a time, `P` loads more; `a` shows every
 --- branch or only the current one; `<CR>` opens a commit in the diff
 --- viewer, `y` copies its sha, `gm` opens the merge request that contains
---- it (`gx` in the browser). With `git.log_pipelines` each commit shows its
+--- it (`gx` in the browser); `r` opens the rebase editor on the commits
+--- above it, `F` / `w` / `d` fix it up, reword or drop it, `gu` undoes the
+--- last rebase. With `git.log_pipelines` each commit shows its
 --- latest GitLab pipeline (see `docs/git_log_design_spec.md`).
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
@@ -248,6 +250,10 @@ function View:hints(kind)
   end
   if kind == "commit" then
     add(k.open_item, "Diff")
+    add(k.git_rebase, "Rebase from here")
+    add(k.git_fixup, "Fix up")
+    add(k.git_reword, "Reword")
+    add(k.git_drop, "Drop")
     add(k.git_yank, "Copy the sha")
     if self.target then
       add(k.git_mr, "Merge request")
@@ -321,6 +327,29 @@ function View:_maps()
   h:map_all(k.git_log_all, function()
     self:toggle_all()
   end, "Every branch, or only the current one")
+  local function rctx()
+    return {
+      stack = self.ctx.stack,
+      cfg = self.ctx.cfg,
+      root = self.root,
+      now = self.ctx.now,
+      alive = function()
+        return not h.closed
+      end,
+    }
+  end
+  for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
+    h:map_all(k[name], function()
+      local c = self:commit()
+      if not c then
+        return act.refuse("Put the cursor on a commit")
+      end
+      require("gg.ui.git.rebase")[what](rctx(), c)
+    end, ({ above = "Rebase the commits above", fixup = "Fix up the commit", reword = "Reword the commit", drop = "Drop the commit" })[what])
+  end
+  h:map_all(k.git_rebase_undo, function()
+    require("gg.ui.git.rebase").undo(rctx())
+  end, "Undo the last rebase")
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = h.augroup,
     buffer = h:buf(M.TAB),

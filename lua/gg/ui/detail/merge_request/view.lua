@@ -518,6 +518,27 @@ function View:actions()
       end })
     end
   end
+  -- a merge request of the same project (a fork's branch is rebased there)
+  if mr.state == "opened" and mr.target_branch and require("gg.ui.git.gitlab").checkout_plan(mr, "origin").track then
+    local rebase_item = {
+      label = ("Rebase locally onto %s"):format(mr.target_branch),
+      run = function()
+        require("gg.ui.git.gitlab").rebase_locally(mr, self.ctx.host, mr.project or self.project, {
+          stack = self.ctx.stack,
+          cfg = self.ctx.cfg,
+          alive = function()
+            return not self.h.closed
+          end,
+        })
+      end,
+    }
+    -- first when GitLab says the merge request needs one
+    if mr.detailed_merge_status == "need_rebase" then
+      table.insert(items, 1, rebase_item)
+    else
+      table.insert(items, rebase_item)
+    end
+  end
   if mr.state == "opened" then
     table.insert(items, {
       label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),

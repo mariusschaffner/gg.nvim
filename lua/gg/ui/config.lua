@@ -132,6 +132,24 @@ local M = {}
 ---@field git_mr gg.ui.Keymap Git status: the branch's merge request (creates one when there is none); log and blame: the merge request of the commit (default "gm")
 ---@field git_browse gg.ui.Keymap Git status: the branch's merge request in the browser; log and blame: the commit's (default "gx")
 ---@field git_pipeline gg.ui.Keymap Git status: the branch's latest pipeline (default "gp")
+---@field git_rebase gg.ui.Keymap Git log and status: the rebase editor on the commits above the one under the cursor (default "r")
+---@field git_rebase_onto gg.ui.Keymap Git branches: the rebase editor, the current branch onto the one under the cursor (default "o")
+---@field git_fixup gg.ui.Keymap Git log and status: fold the staged changes into the commit under the cursor (default "F")
+---@field git_reword gg.ui.Keymap Git log and status: reword the commit under the cursor (default "w")
+---@field git_drop gg.ui.Keymap Git log and status: drop the commit under the cursor (asks first) (default "d")
+---@field git_rebase_undo gg.ui.Keymap Git log and status: undo the last rebase (asks first) (default "gu")
+---@field git_rebase_pick gg.ui.Keymap Rebase editor: pick (default "p")
+---@field git_rebase_reword gg.ui.Keymap Rebase editor: reword, the message popup (default "r")
+---@field git_rebase_squash gg.ui.Keymap Rebase editor: squash into the commit below (default "s")
+---@field git_rebase_fixup gg.ui.Keymap Rebase editor: fixup into the commit below (default "f")
+---@field git_rebase_drop gg.ui.Keymap Rebase editor: drop; again: pick (default "d")
+---@field git_rebase_down gg.ui.Keymap Rebase editor: move the commit down, older (default "J")
+---@field git_rebase_up gg.ui.Keymap Rebase editor: move the commit up, newer (default "K")
+---@field git_rebase_message gg.ui.Keymap Rebase editor: edit the message of a reword or squash (default "m")
+---@field git_rebase_plan_undo gg.ui.Keymap Rebase editor: undo a change of the plan (default "u")
+---@field git_rebase_plan_redo gg.ui.Keymap Rebase editor: redo (default "<C-r>")
+---@field git_rebase_reset gg.ui.Keymap Rebase editor: reset the plan (asks first) (default "X")
+---@field git_rebase_start gg.ui.Keymap Rebase editor: start the rebase (default "S")
 
 ---@class gg.ui.ArtifactsConfig
 ---@field show_expired boolean show expired artifacts (dimmed, not browsable)
@@ -293,6 +311,24 @@ local function defaults()
       git_mr = "gm",
       git_browse = "gx",
       git_pipeline = "gp",
+      git_rebase = "r",
+      git_rebase_onto = "o",
+      git_fixup = "F",
+      git_reword = "w",
+      git_drop = "d",
+      git_rebase_undo = "gu",
+      git_rebase_pick = "p",
+      git_rebase_reword = "r",
+      git_rebase_squash = "s",
+      git_rebase_fixup = "f",
+      git_rebase_drop = "d",
+      git_rebase_down = "J",
+      git_rebase_up = "K",
+      git_rebase_message = "m",
+      git_rebase_plan_undo = "u",
+      git_rebase_plan_redo = "<C-r>",
+      git_rebase_reset = "X",
+      git_rebase_start = "S",
     },
     order = {},
     pipeline_refresh_ms = 10000,

@@ -3,7 +3,9 @@
 --- `PROGRESS_MS`, not kept in the message history) and the result.
 ---
 --- A push of a branch without an upstream pushes to `origin` with `-u`;
---- without an `origin` it asks which remote.
+--- without an `origin` it asks which remote. A branch that has diverged
+--- from its upstream (after a rebase) is force-pushed after asking, and
+--- only if the upstream is still where it was last fetched.
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
@@ -94,6 +96,42 @@ function M.push_to(ctx, branch, remote, set_upstream, done)
   end)
 end
 
+--- Force-push `branch` to `remote`/`remote_branch`, only if it is still at
+--- `expect` (the upstream as last fetched).
+---@param ctx gg.ui.git.RemoteCtx
+---@param branch string
+---@param remote string
+---@param upstream string e.g. "origin/topic"
+---@param expect string the upstream's sha
+---@param done? fun(ok: boolean)
+---@return gg.Task
+function M.force_push(ctx, branch, remote, upstream, expect, done)
+  act.notice(("Force-pushing %s to %s…"):format(branch, remote))
+  local t = git.remote.push(ctx.root, { remote = remote, branch = branch, force_with_lease = expect, on_progress = M.progress("push") })
+  t:on_done(function(_, err)
+    if ctx.alive and not ctx.alive() then
+      return
+    end
+    if err then
+      if err.kind == "conflict" then
+        local key = require("gg.ui.components.picker").first_key(require("gg.ui.config").get().keymaps.git_fetch) or "f"
+        act.refuse(("%s changed since the last fetch: [%s] fetch and look first"):format(upstream, key))
+      else
+        act.refuse(act.failure("Push", err))
+      end
+    else
+      if ctx.stack then
+        ctx.stack:changed(act.CHANGED)
+      end
+      act.notice(("Force-pushed %s to %s"):format(branch, remote))
+    end
+    if done then
+      done(err == nil)
+    end
+  end)
+  return t
+end
+
 --- Push the current branch: to its upstream, or with `-u` to `origin` (the
 --- user picks the remote when there is no `origin`).
 ---@param ctx gg.ui.git.RemoteCtx
@@ -109,6 +147,21 @@ function M.push(ctx, branch, done)
     end
     if b.upstream then
       local remote = b.upstream:match("^([^/]+)/") or "origin"
+      if (b.ahead or 0) > 0 and (b.behind or 0) > 0 then
+        return git.log.get(ctx.root, b.upstream):on_done(function(up, err)
+          if ctx.alive and not ctx.alive() then
+            return
+          end
+          if err then
+            return act.refuse(act.failure("Push", err))
+          end
+          confirm.ask(("%s has diverged from %s (↑%d ↓%d). Force push? Only if %s is still at %s"):format(
+            b.head, b.upstream, b.ahead, b.behind, b.upstream, up.short_sha
+          ), function()
+            M.force_push(ctx, b.head, remote, b.upstream, up.sha, done)
+          end)
+        end)
+      end
       return M.push_to(ctx, b.head, remote, false, done)
     end
     git.repo.remotes(ctx.root):on_done(function(remotes, err)

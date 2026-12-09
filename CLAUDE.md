@@ -52,10 +52,11 @@ lua/gg/
     runner.lua        the ONLY module that starts git (vim.system): flags, env,
                       error mapping, timeouts, cancel, streaming, write queue
     version.lua       `git version`, MIN = 2.30
-    parse/            pure parsers: status, log, refs, stash, blame, remotes
+    parse/            pure parsers: status, log, refs, stash, blame, remotes,
+                      rebase (the todo gg writes, the state of a rebase)
     patch.lua         pure: patches that stage/unstage/discard hunks and lines
     resources/        repo, status, diff, log, refs, stage, commit, remote,
-                      stash, blame, show
+                      stash, blame, show, rebase
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,
@@ -87,8 +88,10 @@ lua/gg/
                       pipeline, MR of a commit, MR after a push, MR checkout),
                       status/, log/, branches/, blame/, commit/ (pure
                       model/render + view each; the commit popup is a
-                      ui/create popup with a side pane), format, graph (the
-                      commit graph), hunks (the compact diff) (pure)
+                      ui/create popup with a side pane), rebase/ (init:
+                      entry points and quick actions; view: the rebase
+                      editor; model, render, progress pure), format, graph
+                      (the commit graph), hunks (the compact diff) (pure)
     init.lua          setup, open (the picker; `:Gitlab`)
     config.lua        the UI options (`require("gg.ui").setup()`)
     highlights.lua    every highlight group (`default = true` links)
@@ -167,8 +170,9 @@ nothing outside gg.ui requires gg.ui
   `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
-  filter, columns, render, paths), and `format`, `graph`, `hunks` and the
-  `model` / `render` modules under `ui/git` do not touch `vim.api` (the list is enforced by
+  filter, columns, render, paths), and `format`, `graph`, `hunks`, the
+  `model` / `render` modules under `ui/git` and `ui/git/rebase/progress`
+  do not touch `vim.api` (the list is enforced by
   `test_architecture.lua`); they are tested headless without windows.
 - Every change to GitLab from a detail view goes through `ui/detail/edit.lua`
   (`edit.run`: notice, request, apply or roll back, redraw) and then

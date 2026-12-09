@@ -23,6 +23,8 @@ local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
 local model = require("gg.ui.git.status.model")
 local picker = require("gg.ui.components.picker")
+local progress = require("gg.ui.git.rebase.progress")
+local rebase = require("gg.ui.git.rebase")
 local remote = require("gg.ui.git.remote")
 local render = require("gg.ui.git.status.render")
 local source = require("gg.ui.git.source")
@@ -188,6 +190,7 @@ function View:load()
         git.stash.list(root),
         git.log.list(root, { per_page = commits, graph = true }),
         git.repo.git_dir(root),
+        git.rebase.state(root),
       }):await()
       if not res then
         return nil, err
@@ -196,7 +199,14 @@ function View:load()
       for _, n in ipairs(OPERATION_FILES) do
         present[n] = vim.uv.fs_stat(res[4] .. "/" .. n) ~= nil
       end
-      return { status = res[1], stashes = res[2], commits = res[3].items, more = res[3].next ~= nil, operation = model.operation(present) }
+      return {
+        status = res[1],
+        stashes = res[2],
+        commits = res[3].items,
+        more = res[3].next ~= nil,
+        operation = model.operation(present),
+        rebase = res[5] or nil,
+      }
     end),
     function(res, err)
       local d = self.data
@@ -210,7 +220,20 @@ function View:load()
       d.head = res.commits[1]
       self.more_commits = res.more
       d.operation = res.operation
-      d.sections = model.sections(res.status, res.stashes, res.commits)
+      d.rebase = res.rebase
+      local section
+      if res.rebase then
+        local conflicts = 0
+        for _, e in ipairs(res.status.entries or {}) do
+          if e.conflicted then
+            conflicts = conflicts + 1
+          end
+        end
+        d.conflicts = conflicts
+        section = { title = progress.title(res.rebase), count = progress.count(res.rebase), items = progress.items(res.rebase, conflicts) }
+        d.operation = "rebasing " .. section.count
+      end
+      d.sections = model.sections(res.status, res.stashes, res.commits, section)
       self:_gitlab()
       -- inline diffs follow their files, or go
       local keep = {}
@@ -369,6 +392,17 @@ function View:hints(context)
     table.insert(list, { key = fk(key), desc = desc })
   end
   local files = section == "untracked" or section == "unstaged" or section == "staged"
+  local rebasing = self.data.rebase ~= nil
+  if section == "rebase" then
+    add(k.git_commit, "Continue")
+    add(k.git_stage, "Skip")
+    add(k.git_discard, "Abort")
+    if kind == "item" then
+      add(k.open_item, "Diff")
+    end
+    add(k.git_push, "Push")
+    return list
+  end
   if kind == "section" then
     if section == "untracked" or section == "unstaged" then
       add(k.git_stage, "Stage all")
@@ -391,6 +425,12 @@ function View:hints(context)
     add(k.git_discard, "Drop")
   elseif section == "commits" then
     add(k.open_item, "Diff")
+    if not rebasing then
+      add(k.git_rebase, "Rebase from here")
+      add(k.git_fixup, "Fix up")
+      add(k.git_reword, "Reword")
+      add(k.git_drop, "Drop")
+    end
     add(k.git_log, "Log")
     if self.target then
       add(k.git_mr, "Merge request")
@@ -419,7 +459,9 @@ function View:hints(context)
     add(k.git_inline_diff, "Hide diff")
     add(k.open_file, "Edit here")
   end
-  if model.staged_count(self.data.sections) > 0 then
+  if rebasing then
+    add(k.git_commit, "Continue")
+  elseif model.staged_count(self.data.sections) > 0 then
     add(k.git_commit, "Commit")
   end
   add(k.git_push, "Push")
@@ -666,6 +708,15 @@ function View:apply(action)
     return act.refuse("Still loading")
   end
   local info = self.h:current()
+  local s = self:_section(info)
+  if s and s.key == "rebase" then
+    if action == "stage" then
+      return rebase.skip(self:_rebase_ctx(), self.data.rebase)
+    elseif action == "discard" then
+      return rebase.abort(self:_rebase_ctx(), self.data.rebase)
+    end
+    return act.refuse("Nothing to unstage here")
+  end
   local item, exp, hi = self:_hunk(info)
   if item then
     return self:_parts(action, item, exp, { { hunk = exp.hunks[hi] } })
@@ -818,6 +869,18 @@ function View:open()
   local info = self.h:current()
   local item = info and info.item
   local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg }
+  if item and item.progress then
+    local sha = item.progress.step.sha
+    if not sha then
+      return act.refuse("No commit on this step")
+    end
+    return git.log.get(self.root, sha):on_done(function(c, err)
+      if err or self.h.closed then
+        return err and act.refuse(act.failure("Diff", err))
+      end
+      source.open(ctx, { root = self.root, kind = "commit", rev = c.sha, commit = c })
+    end)
+  end
   if item and item.stash then
     return source.open(ctx, { root = self.root, kind = "stash", rev = item.stash.sha, stash = item.stash })
   end
@@ -874,6 +937,9 @@ function View:commit(amend)
   local d = self.data
   if not d.status then
     return act.refuse("Still loading")
+  end
+  if not amend and d.rebase then
+    return rebase.continue(self:_rebase_ctx(), d.conflicts)
   end
   if amend and not d.head then
     return act.refuse("No commit to amend yet")
@@ -1001,6 +1067,40 @@ function View:_pipeline()
   act.refuse(gl.status == "loading" and "Still asking GitLab" or ("No pipeline for %s"):format(gl.branch))
 end
 
+-- the context of gg.ui.git.rebase: this screen's stack, while it is open
+---@private
+function View:_rebase_ctx()
+  local ctx = self:_ctx()
+  ctx.alive = function()
+    return self:_alive()
+  end
+  return ctx
+end
+
+-- the commit of the row under the cursor (a recent commit)
+---@private
+function View:_commit_under()
+  local info = self.h:current()
+  local c = info and info.item and info.item.commit
+  if not c then
+    act.refuse("Put the cursor on a commit")
+  end
+  return c
+end
+
+--- `r`, `F`, `w`, `d` on a recent commit: the rebase editor above it, fix
+--- it up with the staged changes, reword it, drop it.
+---@param what "above"|"fixup"|"reword"|"drop"
+function View:rebase(what)
+  if self.data.rebase then
+    return act.refuse(("A rebase is already in progress · [%s] continue"):format(fk(self.h.keys.git_commit)))
+  end
+  local c = self:_commit_under()
+  if c then
+    rebase[what](self:_rebase_ctx(), c)
+  end
+end
+
 --- `P`: push the current branch; after its first push, offer a merge request.
 function View:push()
   local b = self.data.status and self.data.status.branch or nil
@@ -1115,6 +1215,14 @@ function View:_maps()
   m(k.git_pipeline, function()
     self:_pipeline()
   end, "The branch's pipeline")
+  for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
+    m(k[name], function()
+      self:rebase(what)
+    end, ({ above = "Rebase the commits above", fixup = "Fix up the commit", reword = "Reword the commit", drop = "Drop the commit" })[what])
+  end
+  m(k.git_rebase_undo, function()
+    rebase.undo(self:_rebase_ctx())
+  end, "Undo the last rebase")
 end
 
 return M

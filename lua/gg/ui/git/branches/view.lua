@@ -177,6 +177,9 @@ function View:hints(context)
   if context == "branch" or context == "current" then
     add(k.git_upstream, "Upstream")
   end
+  if context == "branch" or context == "remote" or context == "tag" then
+    add(k.git_rebase_onto, "Rebase onto")
+  end
   if ref then
     add(k.git_log, "Log")
   elseif context == "section" then
@@ -423,6 +426,24 @@ function View:_maps()
   m(k.toggle_fold, function()
     self:toggle_fold()
   end, "Fold the section")
+  m(k.git_rebase_onto, function()
+    local r = self:ref({ branch = true, remote = true, tag = true }, "Put the cursor on a branch or a tag")
+    if not r then
+      return
+    end
+    if r.current then
+      return act.refuse("That is the current branch")
+    end
+    require("gg.ui.git.rebase").onto({
+      stack = self.ctx.stack,
+      cfg = self.ctx.cfg,
+      root = self.root,
+      now = self.ctx.now,
+      alive = function()
+        return not h.closed
+      end,
+    }, r.name)
+  end, "Rebase the current branch onto this one")
   m(k.git_log, function()
     local info = h:current()
     local rev = info and info.ref and info.ref.name or nil

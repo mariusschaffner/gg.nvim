@@ -148,6 +148,126 @@ local function definition(ctx, opts)
   }
 end
 
+---@class gg.ui.git.MessageOpts a message written for later (the rebase editor)
+---@field label string the title float's label: "Reword 1a2b3c4"
+---@field message string the message to start from
+---@field commits { sha: string, short_sha: string, subject: string }[] whose changes the side pane shows
+---@field branch? string
+---@field on_save fun(message: string) `<C-s>`: the popup closed with this message
+---@field on_cancel? fun() the popup closed without a message
+
+-- the side pane of a message popup: one group per commit
+local function commit_groups(p, root, commits, redraw)
+  local groups = {}
+  for i, c in ipairs(commits) do
+    local g = { title = c.short_sha .. " " .. c.subject, status = "loading", files = {}, empty = "No changes" }
+    groups[i] = g
+    local t = git.diff.commit(root, c.sha)
+    p.data["commit" .. i] = t
+    t:on_done(function(sections, err)
+      p.data["commit" .. i] = nil
+      if p.closed then
+        return
+      end
+      if err then
+        g.status, g.err = "error", err.message or tostring(err)
+      else
+        g.status, g.files = "ready", files_of(sections)
+      end
+      redraw()
+    end)
+  end
+  return groups
+end
+
+--- Open a popup that writes a commit message without committing (a reword
+--- or a squash in the rebase editor): the commits' changes beside it,
+--- `<C-s>` hands the message to `opts.on_save`.
+---@param ctx gg.ui.git.Ctx
+---@param opts gg.ui.git.MessageOpts
+---@return gg.ui.Screen|nil
+function M.message(ctx, opts)
+  local saved = false
+  ---@type gg.ui.CreateDef
+  local def = {
+    kind = "commit",
+    accent = "GitlabCreateCommit",
+    icon = "●",
+    label = opts.label,
+    entity = "Body",
+    title = { placeholder = "subject · what the commit does, in one line" },
+    fields = {},
+    body = { filetype = "markdown", placeholder = "body · why, and anything worth knowing (optional)" },
+    side = { title = #opts.commits == 1 and "What the commit holds" or "What the commits hold" },
+    submit_label = "Save",
+    busy_label = "saving…",
+    api_fields = {},
+    changed = {},
+    title_label = function(p)
+      local out = { { (" %s %s "):format(p.def.icon, p.def.label), p.def.accent } }
+      if opts.branch then
+        table.insert(out, { "⎇ " .. opts.branch .. " ", "GitlabCreateHint" })
+      end
+      return out
+    end,
+    hints = function(p)
+      return {
+        { key = p:key("create_next_field"), desc = "Next box" },
+        { key = p:key("create_cancel"), desc = "Cancel" },
+      }
+    end,
+    setup = function(p)
+      local function counter()
+        p:set_title_right(render.counter(p:title()))
+      end
+      p:on_change(function(member)
+        if member == "title" then
+          counter()
+        end
+      end)
+      local groups
+      local function redraw()
+        local width = p:side_width()
+        if groups and width then
+          p:set_side(render.side(groups, width), { title_right = render.side_label(groups) })
+        end
+      end
+      p.group:on_close(function()
+        if not saved and opts.on_cancel then
+          vim.schedule(opts.on_cancel)
+        end
+      end)
+      groups = commit_groups(p, ctx.root, opts.commits, redraw)
+      redraw()
+      p:on_resize(redraw)
+      local subject, body = render.split(opts.message or "")
+      p:set_title(subject)
+      p:set_body(body)
+      p:mark_clean()
+      counter()
+      p:focus("title")
+      pcall(vim.api.nvim_win_set_cursor, p.title_float.win, { 1, #subject })
+    end,
+    validate = function(_, v)
+      if v.title == "" then
+        return "Write a subject: what the commit does", "title"
+      end
+      return nil
+    end,
+    submit = function(_, v)
+      saved = true
+      return git.task.resolved(render.message(v.title, v.description))
+    end,
+    show = function(_, message)
+      opts.on_save(message)
+    end,
+  }
+  return ctx.stack:push(function(stack)
+    local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
+    return popup.open(c, def).screen
+  end)
+end
+
 --- Open the commit popup on `ctx.stack`.
 ---@param ctx gg.ui.git.Ctx
 ---@param opts? gg.ui.git.CommitOpts

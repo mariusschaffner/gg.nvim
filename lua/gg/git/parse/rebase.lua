@@ -23,6 +23,7 @@ M.DIR = "gg-rebase"
 ---@field action gg.git.RebaseAction
 ---@field sha string the full sha of the commit
 ---@field message string|nil the commit's new message: required for `reword`; on a commit that others are squashed into, the message of the result
+---@field subject string|nil written after the sha in the todo (git ignores it), so the rebase in progress can show it
 
 ---@class gg.git.RebaseTodoStep a line of git's todo, as `state` reads it
 ---@field action string "pick", "reword", "edit", "squash", "fixup", "drop", "exec", "break", "label", "reset", "merge", "update-ref", …
@@ -38,6 +39,7 @@ M.DIR = "gg-rebase"
 ---@field done gg.git.RebaseTodoStep[] steps run so far; the last one is where git stopped
 ---@field todo gg.git.RebaseTodoStep[] steps still to run
 ---@field stopped string|nil the sha of the commit git stopped at
+---@field orig_head string|nil where the branch was before the rebase (an abort goes back there)
 ---@field current integer|nil `apply`: the number of the current patch
 ---@field total integer|nil `apply`: the number of patches
 ---@field by_gg boolean gg started it (its message steps are folded in)
@@ -171,7 +173,8 @@ function M.todo(steps, dir)
       elseif action == "squash" then
         action = "fixup"
       end
-      table.insert(lines, action .. " " .. s.sha)
+      local subject = type(s.subject) == "string" and s.subject:gsub("[\r\n].*$", "") or ""
+      table.insert(lines, action .. " " .. s.sha .. (subject ~= "" and (" " .. subject) or ""))
     end
     if not g.drop and g.message then
       local path = ("%s/msg-%d"):format(dir, #files + 1)
@@ -241,7 +244,7 @@ local function first_line(s)
 end
 
 --- The state of a rebase from the contents of its directory's files
---- (`head-name`, `onto`, `done`, `git-rebase-todo`, `stopped-sha`; for
+--- (`head-name`, `onto`, `orig-head`, `done`, `git-rebase-todo`, `stopped-sha`; for
 --- `rebase-apply`: `next`, `last`). Missing files are nil.
 ---@param backend "merge"|"apply"
 ---@param files table<string, string|nil> file name -> content
@@ -253,6 +256,7 @@ function M.state(backend, files)
     backend = backend,
     branch = branch,
     onto = first_line(files.onto),
+    orig_head = first_line(files["orig-head"]),
     done = {},
     todo = {},
     by_gg = false,

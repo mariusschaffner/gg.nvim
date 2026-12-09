@@ -4,6 +4,30 @@
 
 ### Added
 
+- Rebasing (`docs/git_rebase_design_spec.md`, `:help gg-ui-git-rebase`):
+  - the rebase editor (`r` on a commit in the log and the status's recent
+    commits, `o` on a branch in the branches view, `:GG rebase <ref>`,
+    `:GG rebase -i <commit>`): one row per commit, newest on top, with its
+    action (pick, reword, squash, fixup, drop) and the history the plan
+    makes drawn as it changes; `J` / `K` move commits, `u` / `<C-r>` undo
+    and redo, `S` starts. Messages are written in the commit popup before
+    the rebase starts, so git never opens an editor;
+  - the rebase in progress in the git status: a Rebasing section with the
+    commits done, the one git stopped at and those to do; `c` continues,
+    `s` / `x` on the section skip / abort; `:GG rebase continue|skip|abort`;
+  - quick actions on a commit: `F` folds the staged changes into it, `w`
+    rewords it, `d` drops it; `gu` and `:GG rebase undo` undo the last
+    rebase;
+  - `P` on a branch that diverged from its upstream asks to force-push,
+    with a lease on the upstream as last fetched;
+  - a merge request's actions menu offers `Rebase locally onto <target>`
+    (first when it needs a rebase);
+  - `gg.git.rebase`: `range`, `start`, `continue`, `skip`, `abort`,
+    `state`, `undo_target`, `undo`, `fixup`; `gg.git.commit.create` takes
+    `only`; `gg.git.remote.push`'s `force_with_lease` takes a sha;
+  - keymaps `git_rebase`, `git_rebase_onto`, `git_fixup`, `git_reword`,
+    `git_drop`, `git_rebase_undo` and the editor's `git_rebase_*`;
+    highlight groups `GitlabGitRebase*`.
 - The git status: `<Tab>` shows or hides a file's diff under its row (as `=`,
   which still works; the `git_inline_diff` default is now `{ "<Tab>", "=" }`),
   also from any line of that diff; on a section's title it folds the section.

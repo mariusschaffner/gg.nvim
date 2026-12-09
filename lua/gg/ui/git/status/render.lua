@@ -7,6 +7,7 @@ local hunks = require("gg.ui.git.hunks")
 local line = require("gg.ui.lib.line")
 local model = require("gg.ui.git.status.model")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
+local progress = require("gg.ui.git.rebase.progress")
 local text = require("gg.ui.lib.text")
 
 local M = {}
@@ -146,6 +147,9 @@ local function inline(d, item, exp, width)
 end
 
 local function item_line(item, width, now, exp, graph_row, graph_cells)
+  if item.progress then
+    return progress.line(item.progress, width)
+  end
   local l = line.new():add("  ")
   if item.path then
     local open = exp ~= nil
@@ -246,7 +250,7 @@ function M.content(data, width)
       end, items))
     end
     local l = line.new():add(" "):add(folded and "▸ " or "▾ ", "GitlabDetailMuted")
-    l:add(s.title, "GitlabGitSection"):add(" "):add(tostring(#items), "GitlabDetailMuted")
+    l:add(s.title, "GitlabGitSection"):add(" "):add(s.count or tostring(#items), "GitlabDetailMuted")
     d:line(l, { kind = "section", section = s.key })
     if not folded then
       for i, item in ipairs(items) do

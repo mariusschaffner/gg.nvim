@@ -393,4 +393,72 @@ function M.checkout_in(root, remote, mr, opts)
     end)
 end
 
+---@class gg.ui.git.RebaseLocallyOpts
+---@field cwd? string default: the working directory
+---@field stack gg.ui.Stack the editor is pushed on it
+---@field cfg gg.ui.Config
+---@field alive? fun(): boolean
+
+--- Rebase merge request `mr`'s source branch onto its target branch in the
+--- local repository: the current branch must be the source branch; the
+--- target is fetched from the remote that points to the project, then the
+--- rebase editor opens on `opts.stack` onto `<remote>/<target>`. After the
+--- rebase, a push is offered (a force push asks first).
+---@param mr gg.MergeRequest
+---@param host string
+---@param project_path string
+---@param opts gg.ui.git.RebaseLocallyOpts
+function M.rebase_locally(mr, host, project_path, opts)
+  local alive = opts.alive or function()
+    return true
+  end
+  local target = mr.target_branch
+  task
+    .run(function()
+      local root = git.repo.root(opts.cwd or vim.fn.getcwd()):await()
+      if not root then
+        return { refuse = "The working directory is not a git repository" }
+      end
+      local remote = M.remote_for(root, host, project_path):await()
+      if not remote then
+        return { refuse = ("The working directory is not a clone of %s (no remote points to it)"):format(project_path) }
+      end
+      if not M.checkout_plan(mr, remote).track then
+        return { refuse = "The merge request comes from a fork: rebase it there" }
+      end
+      local current = git.refs.current(root):await()
+      if current ~= mr.source_branch then
+        return { refuse = ("Check out %s first (Check out locally in this menu)"):format(mr.source_branch) }
+      end
+      return { root = root, remote = remote }
+    end)
+    :on_done(function(r, err)
+      if not alive() then
+        return
+      end
+      if not r or r.refuse then
+        return act.refuse(r and r.refuse or act.failure("Rebase", err))
+      end
+      act.notice(("Fetching %s…"):format(target))
+      local refspec = ("+refs/heads/%s:refs/remotes/%s/%s"):format(target, r.remote, target)
+      git.remote.fetch(r.root, { remote = r.remote, refspecs = { refspec } }):on_done(function(_, ferr)
+        if not alive() then
+          return
+        end
+        if ferr then
+          return act.refuse(act.failure("Fetch", ferr))
+        end
+        local ctx = { stack = opts.stack, cfg = opts.cfg, root = r.root, alive = alive }
+        require("gg.ui.git.rebase").onto(ctx, r.remote .. "/" .. target, {
+          on_done = function(res)
+            opts.stack:changed("merge_request")
+            if res and res.done then
+              require("gg.ui.git.remote").push({ root = r.root, stack = opts.stack, alive = alive })
+            end
+          end,
+        })
+      end)
+    end)
+end
+
 return M

@@ -110,6 +110,17 @@
 
 ### Changed
 
+- The git screens' key hints: Push only when there are commits to push
+  (ahead of the upstream, or, without one, on no remote branch). Rebasing
+  a commit (`r`, `F`, `w`, `d`) is the log's only: the status's recent
+  commits no longer offer it (`r` there renames a stash). The log no
+  longer hints `y` (still copies the sha) and has no `b`.
+- File history: `l` on a file in the status opens it. `a` (every branch)
+  and the rebase keys are refused there: with every branch git's
+  `--follow` loses commits, so `:GG log --all <file>` shows the file's
+  path without following renames. New `not_remotes` for
+  `gg.git.log.list`.
+
 - Blame is a column beside the file, like gitsigns: a split on the left of
   the file's window, scroll- and cursor-bound to it, each run of a commit
   bracketed in its colour (commit, author, date, then the subject); the

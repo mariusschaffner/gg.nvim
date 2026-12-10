@@ -11,6 +11,7 @@ M.MAX = 500
 ---@class gg.ui.git.Upstream
 ---@field incoming gg.git.Commit[] only on the upstream, newest first (at most the limit)
 ---@field ahead table<string, boolean> the shas only on the branch
+---@field unpushed boolean without an upstream: the branch has commits on no remote (never pushed)
 
 --- Read both sides of `branch` (from `gg.git.status.get`). Without an
 --- upstream, or when reading fails, both are empty: the graph is drawn as
@@ -18,12 +19,21 @@ M.MAX = 500
 ---@param root string
 ---@param branch gg.git.StatusBranch|nil
 ---@param limit integer the most incoming commits to read
+---@param opts? { unpushed?: boolean } also read `unpushed`
 ---@return gg.Task resolves with gg.ui.git.Upstream
-function M.read(root, branch, limit)
+function M.read(root, branch, limit, opts)
   local task = git.task
   return task.run(function()
-    local out = { incoming = {}, ahead = {} }
-    if not branch or branch.detached or not branch.upstream then
+    local out = { incoming = {}, ahead = {}, unpushed = false }
+    if not branch or branch.detached or not branch.oid then
+      return out
+    end
+    if not branch.upstream then
+      if not (opts and opts.unpushed) then
+        return out
+      end
+      local page = git.log.list(root, { not_remotes = true, per_page = 1 }):await()
+      out.unpushed = page ~= nil and #page.items > 0
       return out
     end
     local ahead, behind = branch.ahead or 0, branch.behind or 0

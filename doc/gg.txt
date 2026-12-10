@@ -933,7 +933,9 @@ together; with `paths` each commit's parents are the nearest commits that
 are listed too), `follow` (the history of one file across renames,
 `--follow`: exactly one path; `list` sets each commit's `path`, the
 file's name there, and `old_path` where the commit renamed it; git does
-not rewrite parents then).
+not rewrite parents then; with `all` git loses commits: not together),
+`not_remotes` (leave out the commits on any remote-tracking branch, `--not
+--remotes`: the commits never pushed).
 
 gg.git.log.list({root}, {opts})                            *gg.git.log.list()*
     One page, newest first: `{ items, next }`. Pass `next` as `opts.skip`
@@ -1809,14 +1811,17 @@ Git screens                                                      *gg-ui-git*
                     section; elsewhere every change, untracked included
       `a` / `A`     on a stash: apply / pop; `n` a new branch from it
                     (`git stash branch`); `r` rename it
-      `b` `l` `B`   branches, log, blame of the file under the cursor
+      `b` `l` `B`   branches, log, blame of the file under the cursor;
+                    `l` on a file: its history (|gg-ui-git-history|)
       `f` `p` `P`   fetch, pull (fast-forward only), push; a branch
-                    without an upstream is pushed with `-u` to `origin`
+                    without an upstream is pushed with `-u` to `origin`.
+                    Push is offered only with commits to push: ahead of
+                    the upstream, or, without one, on no remote branch
       `za`          fold a section (on an inline diff: hide it)
       `gm` `gp` `gx` the branch's merge request, pipeline, merge request in
                     the browser (|gg-ui-git-gitlab|)
-      `r` `F` `w` `d` on a recent commit: rebase, fix up, reword, drop
-                    (|gg-ui-git-rebase|); `gu` undoes the last rebase
+      `gu`          undoes the last rebase; rebasing a commit is the
+                    log's (`l`, |gg-ui-git-rebase|)
     An operation in progress has the first section (|gg-git-operation|):
     - a rebase, "Rebasing topic onto 1a2b3c4  2/5": the commits done
       (`✓`), the one git stopped at (`▶`, with why: `conflict · 1 file`)
@@ -1956,8 +1961,8 @@ Git screens                                                      *gg-ui-git*
     More than 12 lines side by side end with `…`. 100 commits at a time;
     `P` (or `<CR>` on the last row) loads more. `a` shows every branch
     (and remote branch and tag), again only the current one. `<CR>` / `i`
-    opens the commit in the diff viewer, `y` copies its sha, `b` the
-    branches, `gm` / `gx` the commit's merge request (|gg-ui-git-gitlab|).
+    opens the commit in the diff viewer, `y` copies its sha, `gm` / `gx`
+    the commit's merge request (|gg-ui-git-gitlab|).
     `r` opens the rebase editor on the commits above the one under the
     cursor, `F` folds the staged changes into it, `w` rewords it, `d`
     drops it, `gu` undoes the last rebase (|gg-ui-git-rebase|).
@@ -1965,14 +1970,18 @@ Git screens                                                      *gg-ui-git*
     (|gg-ui-git-compare|).
 
     File history                                          *gg-ui-git-history*
-    `:GG log %` (or a path), or `l` in blame: the log of one file,
+    `:GG log %` (or a path), `l` on a file in the status, or `l` in
+    blame: the log of one file,
     followed across renames. The header names the file; a commit that
     renamed it ends with `← old/name`. The history is drawn as one line
     (with `--follow` git keeps no branches of it). `<CR>` / `i` on a commit
     opens its diff limited to the file (both names on a rename); the
     header says which change it is (`change 2 of 5`), and `[c` / `]c` step
     to the file's change before / after it, a time machine through the
-    file. The other keys of the log (|gg-ui-git-log|) work as usual.
+    file. The other keys of the log (|gg-ui-git-log|) work as usual, but
+    for the rebase keys (rebase from the full log) and `a`: git follows
+    renames from one start only, so `:GG log --all <file>` is the plain
+    log of the file's path, without renames.
 
     Comparing commits                                     *gg-ui-git-compare*
     Select commits in visual mode (`V`) in the log or among the status's
@@ -2021,8 +2030,7 @@ Git screens                                                      *gg-ui-git*
 
     Rebase                                                 *gg-ui-git-rebase*
     The rebase editor makes the plan of a rebase; nothing runs until `S`.
-    It opens from `r` on a commit (the log, the status's recent commits:
-    the commits above it), `o` on a branch (the current branch onto it),
+    It opens from `r` on a commit in the log (the commits above it), `o` on a branch (the current branch onto it),
     |:GG| `rebase` and a merge request's actions menu (`Rebase locally onto
     <target>`: the source branch must be checked out). One row per
     commit, newest on top, drawn as the history the plan makes:

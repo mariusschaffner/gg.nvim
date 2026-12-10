@@ -197,7 +197,7 @@ function View:load()
       if not res then
         return nil, err
       end
-      local up = upstream.read(root, res[1].branch, M.INCOMING):await()
+      local up = upstream.read(root, res[1].branch, M.INCOMING, { unpushed = true }):await()
       return {
         up = up,
         status = res[1],
@@ -216,6 +216,7 @@ function View:load()
       d.err = nil
       d.status = res.status
       d.stashes = res.stashes
+      d.unpushed = res.up.unpushed
       d.head = res.commits[1]
       self.more_commits = res.more
       d.op = res.op
@@ -438,12 +439,6 @@ function View:hints(context)
   elseif section == "commits" then
     add(k.open_item, "Diff")
     table.insert(list, { key = "V", desc = "Select to compare" })
-    if not busy then
-      add(k.git_rebase, "Rebase from here")
-      add(k.git_fixup, "Fix up")
-      add(k.git_reword, "Reword")
-      add(k.git_drop, "Drop")
-    end
     add(k.git_log, "Log")
     if self.target then
       add(k.git_mr, "Merge request")
@@ -461,6 +456,7 @@ function View:hints(context)
     add(k.open_file, "Edit")
     if section ~= "untracked" then
       add(k.git_blame, "Blame")
+      add(k.git_log, "History")
     end
   elseif files and kind == "diff" then
     if section == "staged" then
@@ -488,7 +484,7 @@ function View:hints(context)
     if (b.behind or 0) > 0 then
       add(k.git_pull, "Pull")
     end
-    if not b.upstream or b.ahead == nil or b.ahead > 0 then
+    if (b.upstream and (b.ahead or 0) > 0) or (not b.upstream and self.data.unpushed) then
       add(k.git_push, "Push")
     end
   end
@@ -1129,6 +1125,14 @@ end
 
 --- `l`: the log of HEAD.
 function View:log()
+  local info = self.h:current()
+  local item = info and info.item
+  if item and item.path and not item.stash and not item.commit then
+    if item.section == "untracked" then
+      return act.refuse("The file is not tracked yet: it has no history")
+    end
+    return require("gg.ui.git").log(self:_ctx(), { paths = { item.path } })
+  end
   require("gg.ui.git").log(self:_ctx())
 end
 
@@ -1196,30 +1200,6 @@ function View:_rebase_ctx()
     end
   end
   return ctx
-end
-
--- the commit of the row under the cursor (a recent commit)
----@private
-function View:_commit_under()
-  local info = self.h:current()
-  local c = info and info.item and info.item.commit
-  if not c then
-    act.refuse("Put the cursor on a commit")
-  end
-  return c
-end
-
---- `r`, `F`, `w`, `d` on a recent commit: the rebase editor above it, fix
---- it up with the staged changes, reword it, drop it.
----@param what "above"|"fixup"|"reword"|"drop"
-function View:rebase(what)
-  if self.data.op then
-    return act.refuse(rebase.busy(self:_ctx(), self.data.op))
-  end
-  local c = self:_commit_under()
-  if c then
-    rebase[what](self:_rebase_ctx(), c)
-  end
 end
 
 --- `P`: push the current branch; after its first push, offer a merge request.
@@ -1345,16 +1325,14 @@ function View:_maps()
   m(k.git_pipeline, function()
     self:_pipeline()
   end, "The branch's pipeline")
-  for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
-    m(k[name], function()
-      -- `r` on a stash renames it
-      local info = self.h:current()
-      if name == "git_rebase" and info and info.item and info.item.stash then
-        return self:rename_stash()
-      end
-      self:rebase(what)
-    end, ({ above = "Rebase the commits above", fixup = "Fix up the commit", reword = "Reword the commit", drop = "Drop the commit" })[what])
-  end
+  -- rebasing a commit is the log's (`l`): here `r` only renames a stash
+  m(k.git_rebase, function()
+    local info = self.h:current()
+    if info and info.item and info.item.stash then
+      return self:rename_stash()
+    end
+    act.refuse("Put the cursor on a stash")
+  end, "Rename the stash")
   m(k.git_rebase_undo, function()
     rebase.undo(self:_rebase_ctx())
   end, "Undo the last rebase")

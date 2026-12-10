@@ -57,7 +57,8 @@ function M.open(ctx, opts)
       root = ctx.root,
       rev = opts.rev,
       paths = opts.paths,
-      follow = (opts.follow ~= false and opts.paths and #opts.paths == 1) or nil,
+      -- git loses commits following renames from every ref: no follow then
+      follow = (opts.follow ~= false and not opts.all and opts.paths and #opts.paths == 1) or nil,
       all = opts.all or nil,
       commits = {},
       status = "loading",
@@ -214,9 +215,13 @@ function View:_first()
   end
 end
 
---- `a`: every branch, or back to the one shown before.
+--- `a`: every branch, or back to the one shown before. Not in a file's
+--- history: git follows a file's renames from one start only.
 function View:toggle_all()
   local d = self.data
+  if d.follow then
+    return act.refuse("A file's history follows the current branch only")
+  end
   d.all = not d.all or nil
   d.commits = {}
   self:load()
@@ -277,14 +282,14 @@ function View:hints(kind)
   if kind == "commit" or kind == "incoming" then
     add(k.open_item, "Diff")
     table.insert(list, { key = "V", desc = "Select to compare" })
-    if kind == "commit" then
-      -- a commit not pulled yet is not on the branch: nothing to rebase
+    -- a commit not pulled yet is not on the branch: nothing to rebase; in
+    -- a file's history the rows are only the commits of the file
+    if kind == "commit" and not self.data.follow then
       add(k.git_rebase, "Rebase from here")
       add(k.git_fixup, "Fix up")
       add(k.git_reword, "Reword")
       add(k.git_drop, "Drop")
     end
-    add(k.git_yank, "Copy the sha")
     if self.target then
       add(k.git_mr, "Merge request")
     end
@@ -295,8 +300,9 @@ function View:hints(kind)
     add(k.next_page, "More")
   end
   local d = self.data
-  add(k.git_log_all, not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch")
-  add(k.git_branches, "Branches")
+  if not d.follow then
+    add(k.git_log_all, not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch")
+  end
   return list
 end
 
@@ -424,9 +430,6 @@ function View:_maps()
       end
     end, browse and "The commit's merge request in the browser" or "The commit's merge request")
   end
-  h:map_all(k.git_branches, function()
-    require("gg.ui.git").branches({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now })
-  end, "Branches")
   h:map_all(k.git_log_all, function()
     self:toggle_all()
   end, "Every branch, or only the current one")
@@ -443,6 +446,9 @@ function View:_maps()
   end
   for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
     h:map_all(k[name], function()
+      if self.data.follow then
+        return act.refuse("Rebase from the full log: a file's history shows only the file's commits")
+      end
       local c = self:commit()
       if not c then
         return act.refuse("Put the cursor on a commit")

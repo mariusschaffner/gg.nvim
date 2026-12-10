@@ -127,6 +127,29 @@ T["history: the file's commits across the rename"] = function()
   end, title)):find("› history", 1, true) ~= nil, true)
 end
 
+T["history: no rebase, no every branch (git loses commits there)"] = function()
+  history()
+  local v = open("gg.ui.git.log.view", { paths = { "b.txt" } })
+  ready(v)
+  local descs = vim.tbl_map(function(x)
+    return x.desc
+  end, v:hints("commit"))
+  eq(descs, { "Diff", "Select to compare" })
+  keys("a")
+  eq(notices[#notices].msg, "gg.ui: A file's history follows the current branch only")
+  keys("r")
+  eq(notices[#notices].msg, "gg.ui: Rebase from the full log: a file's history shows only the file's commits")
+  -- the full log: rebase, every branch, no sha hint, no branches
+  s:close()
+  local full = vim.tbl_map(function(x)
+    return x.desc
+  end, open("gg.ui.git.log.view"):hints("commit"))
+  eq(full, { "Diff", "Select to compare", "Rebase from here", "Fix up", "Reword", "Drop", "All branches" })
+  -- `--all` with a file: no follow
+  s:close()
+  eq(open("gg.ui.git.log.view", { paths = { "b.txt" }, all = true }).data.follow, nil)
+end
+
 T["history: drawn as one line, the rows keep the real commits"] = function()
   local render = require("gg.ui.git.log.render")
   local function c(sha, parents)

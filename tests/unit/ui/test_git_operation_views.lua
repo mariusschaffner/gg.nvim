@@ -157,10 +157,6 @@ T["merge: its section, nothing to skip, c commits it once resolved"] = function(
   eq(notice_with("A merge has nothing to skip · [x] aborts it") ~= nil, true)
   keys("c")
   eq(notice_with("Resolve 1 conflicted file first") ~= nil, true)
-  -- no rebase while it is in progress
-  on(v, "main a")
-  keys("r")
-  wait_notice("A merge is in progress · [c] continue or [x] abort it in the status")
   -- resolve, stage, commit
   H.write(root, "a.txt", "resolved\n")
   on(v, "UU  a.txt")

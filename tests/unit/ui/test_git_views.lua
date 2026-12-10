@@ -390,6 +390,9 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("Stage", 1, true), nil)
   eq(f:find("Discard", 1, true), nil)
   eq(f:find("[V] Select to compare", 1, true) ~= nil, true)
+  -- rebasing is the log's
+  eq(f:find("Rebase", 1, true), nil)
+  eq(f:find("Fix up", 1, true), nil)
   -- fetch always; push for a branch never pushed; nothing to pull
   eq(f:find("[f] Fetch", 1, true) ~= nil, true)
   eq(f:find("[P] Push", 1, true) ~= nil, true)
@@ -699,6 +702,47 @@ local function row_text(view, pat)
   local at = row_of(view, pat)
   assert(at, "no row " .. pat .. " in\n" .. table.concat(content(view), "\n"))
   return content(view)[at]
+end
+
+T["status: push only with commits not pushed; l on a file is its history"] = function()
+  -- every commit is on a remote branch: nothing to push, upstream or not
+  H.git(root, { "update-ref", "refs/remotes/origin/main", "HEAD" })
+  local v = status()
+  H.write(root, "a.txt", { "changed" })
+  v:load()
+  reloaded(v, function()
+    return has(v, " M   a.txt")
+  end)
+  eq(footer(v):find("[P] Push", 1, true), nil)
+  H.commit_all(root, "not pushed")
+  v:load()
+  reloaded(v, function()
+    return has(v, "not pushed") and not has(v, "Unstaged")
+  end)
+  go(v, "not pushed")
+  eq(footer(v):find("[P] Push", 1, true) ~= nil, true)
+  -- l on a file: its history; on an untracked one: none
+  H.write(root, "keep.txt", { "K" })
+  H.write(root, "new.txt", { "n" })
+  v:load()
+  reloaded(v, function()
+    return has(v, " M   keep.txt") and has(v, "new.txt")
+  end)
+  go(v, " M   keep.txt")
+  eq(footer(v):find("[l] History", 1, true) ~= nil, true)
+  go(v, "new.txt")
+  keys("l")
+  eq(last_notice(), "gg.ui: The file is not tracked yet: it has no history")
+  go(v, " M   keep.txt")
+  keys("l")
+  local log = s.screens[#s.screens]
+  H.wait_for(function()
+    local buf = log.group and log.group.members.content and log.group.members.content.buf
+    return buf and table.concat(lines(buf), "\n"):find("first commit", 1, true) ~= nil
+  end)
+  local text = table.concat(lines(log.group.members.content.buf), "\n")
+  eq(text:find("not pushed", 1, true), nil)
+  eq(table.concat(lines(log.group.members.header.buf), "\n"):find("keep.txt  its history", 1, true) ~= nil, true)
 end
 
 T["status: commits not pulled come down into HEAD, commits not pushed branch away"] = function()

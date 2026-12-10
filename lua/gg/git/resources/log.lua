@@ -17,6 +17,7 @@ local M = {}
 ---@field all boolean|nil every ref instead of `rev`
 ---@field first_parent boolean|nil follow only first parents
 ---@field follow boolean|nil the history of one file across renames (`--follow`; exactly one path); `list` sets each commit's `path` (and `old_path` on a rename)
+---@field not_remotes boolean|nil leave out the commits on any remote-tracking branch (`--not --remotes`): the commits never pushed
 ---@field graph boolean|nil for drawing a graph: topological order (children before parents, a branch's commits together) and, with `paths`, parents rewritten to the nearest listed ancestors
 
 ---@class gg.git.LogPage
@@ -39,6 +40,12 @@ local function args_for(opts)
     table.insert(args, "--all")
   elseif opts.rev then
     table.insert(args, opts.rev)
+  end
+  if opts.not_remotes then
+    if not opts.rev and not opts.all then
+      table.insert(args, "HEAD")
+    end
+    vim.list_extend(args, { "--not", "--remotes" })
   end
   return common.with_paths(args, opts.paths)
 end

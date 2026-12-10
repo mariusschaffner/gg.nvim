@@ -1214,8 +1214,8 @@ It needs the hosts from |gg-setup|; its own options are separate.
                             |gg-ui-git-history|
       `:GG branches`        local and remote branches, tags
                             |gg-ui-git-branches|
-      `:GG blame`           blame of the current buffer (its unsaved text
-                            counts as "Not committed yet") |gg-ui-git-blame|
+      `:GG blame`           the blame column beside the current window
+                            (again: closes it) |gg-ui-git-blame|
       `:GG diff`            the unstaged changes in the diff viewer;
                             `--staged` the staged ones; `<rev>` the working
                             tree against <rev>; `<a>..<b>` two revisions
@@ -2010,12 +2010,25 @@ Git screens                                                      *gg-ui-git*
     undoes the last rebase when it is the last change to the branch.
 
     Blame                                                   *gg-ui-git-blame*
-    One row per line: the commit (on the first line of each run of the same
-    commit, coloured per commit), author, age, then the line. The header
-    shows the commit of the line under the cursor. `<CR>` / `i` opens that
-    commit in the diff viewer (at the file), `y` copies its sha, `gm` /
-    `gx` the commit's merge request (|gg-ui-git-gitlab|), `l` the file's
-    history (|gg-ui-git-history|).
+    Like gitsigns' blame: a column in a split on the left of the file's
+    window, scrolled and moved with it (`scrollbind`, `cursorbind`; the
+    window's `wrap` and folds are off while it is open). Each run of lines
+    from the same commit is bracketed in that commit's colour: its first
+    line has the commit, author and date, its second the subject:
+>
+      ┌ 1a2b3c4d Test User   2026-11-05 │ local M = {}
+      │ fix(parser): keep the last line │
+      └                                 │ return M
+      ╶ 9f8e7d6c Other       2026-10-21 │ -- one line
+<
+    The run under the cursor is highlighted on both sides. The blame
+    follows the buffer: its unsaved text ("Not committed yet") while it
+    is edited, the file again after a write. In the column (its keys are
+    in its statusline): `<CR>` / `i` opens the commit in the diff viewer
+    (at the file), `y` copies its sha, `gm` / `gx` the commit's merge
+    request (|gg-ui-git-gitlab|), `l` the file's history
+    (|gg-ui-git-history|), `R` blames again, `q` closes it. `:GG blame`
+    toggles it; `B` on a file in the status opens the file with it.
 
     GitLab                                                 *gg-ui-git-gitlab*
     The git screens know the repository's GitLab project when one of its
@@ -2103,7 +2116,10 @@ Highlights                                                  *gg-ui-highlights*
     (Function) `GitlabGitConflict` (DiagnosticError) `GitlabGitUntracked`
     `GitlabGitSection` (Title) `GitlabGitHead` (Function) `GitlabGitRemote`
     (Comment) `GitlabGitAhead` (DiagnosticWarn) `GitlabGitBehind`
-    (DiagnosticInfo) `GitlabGitAuthor` (Special) `GitlabGitHunkSection`
+    (DiagnosticInfo) `GitlabGitAuthor` (Special) `GitlabBlameAuthor`
+    `GitlabBlameDate` (Normal) `GitlabBlameSummary` (Comment)
+    `GitlabBlameCurrent` (CursorLine: the run under the cursor)
+    `GitlabGitHunkSection`
     (Function: the function in a hunk's header) `GitlabGitHunkRule`
     (NonText); the graph's lines `GitlabGitGraph1` … `GitlabGitGraph6`
     (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,

@@ -379,8 +379,10 @@ function View:_context()
   return "diff:" .. item.section
 end
 
---- The key hints of the row under the cursor: only the keys that do
---- something there, then commit (with something staged) and push.
+--- The key hints: first the keys that do something on the row under the
+--- cursor, then what the repository can do now: commit (something
+--- staged) or continue (an operation in progress), fetch, pull (commits
+--- not pulled), push (commits not pushed, or a branch never pushed).
 ---@param context? string default: the row under the cursor (`View:_context`)
 ---@return { key: string|nil, desc: string }[]
 function View:hints(context)
@@ -403,15 +405,17 @@ function View:hints(context)
     if kind == "item" then
       add(k.open_item, "Diff")
     end
-    add(k.git_push, "Push")
+    add(k.git_fetch, "Fetch")
     return list
   end
   if kind == "section" then
     if section == "untracked" or section == "unstaged" then
       add(k.git_stage, "Stage all")
       add(k.git_discard, section == "untracked" and "Delete all" or "Discard all")
+      add(k.git_stash, "Stash")
     elseif section == "staged" then
       add(k.git_unstage, "Unstage all")
+      add(k.git_stash, "Stash")
     elseif section == "stashes" then
       add(k.git_stash, "Stash")
     elseif section == "commits" then
@@ -431,6 +435,7 @@ function View:hints(context)
     add(k.git_discard, "Drop")
   elseif section == "commits" then
     add(k.open_item, "Diff")
+    table.insert(list, { key = "V", desc = "Select to compare" })
     if not busy then
       add(k.git_rebase, "Rebase from here")
       add(k.git_fixup, "Fix up")
@@ -450,6 +455,10 @@ function View:hints(context)
     end
     add(k.git_inline_diff, kind == "open" and "Hide diff" or "Diff")
     add(k.open_item, "Diff view")
+    add(k.open_file, "Edit")
+    if section ~= "untracked" then
+      add(k.git_blame, "Blame")
+    end
   elseif files and kind == "diff" then
     if section == "staged" then
       add(k.git_unstage, "Unstage hunk")
@@ -470,7 +479,16 @@ function View:hints(context)
   elseif model.staged_count(self.data.sections) > 0 then
     add(k.git_commit, "Commit")
   end
-  add(k.git_push, "Push")
+  add(k.git_fetch, "Fetch")
+  local b = self.data.status and self.data.status.branch
+  if not busy and b and not b.detached and b.oid then
+    if (b.behind or 0) > 0 then
+      add(k.git_pull, "Pull")
+    end
+    if not b.upstream or b.ahead == nil or b.ahead > 0 then
+      add(k.git_push, "Push")
+    end
+  end
   return list
 end
 

@@ -143,7 +143,7 @@ ours and theirs side by side on top and the file's own buffer below, kept level.
 or both for the conflict under the cursor, `]h` / `[h` move between conflicts, `gs` writes the file and marks it
 resolved, `cO` / `cT` take a whole side, `gR` writes the conflicts again. See `:help gg-ui-git-resolve`.
 
-The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
+The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame` (a gitsigns-like blame column beside the file; again to close it), `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
 directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 

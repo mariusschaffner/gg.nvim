@@ -72,6 +72,11 @@ M.LINKS = {
   { "GitlabMergeMarker", "GitlabDetailDim" },
   { "GitlabMergeFiller", "NonText" },
   { "GitlabMergeResolved", "DiagnosticOk" },
+  -- the blame column (gitsigns-like)
+  { "GitlabBlameAuthor", "Normal" },
+  { "GitlabBlameDate", "Normal" },
+  { "GitlabBlameSummary", "Comment" },
+  { "GitlabBlameCurrent", "CursorLine" },
   { "GitlabMergeConflict", "DiagnosticError" },
   -- pipelines
   { "GitlabRefDefault", "Special" },

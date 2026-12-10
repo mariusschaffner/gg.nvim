@@ -2,8 +2,9 @@
 ---
 --- `:GG` opens the status of the repository of the current buffer (else of
 --- the current directory) as the bottom of a screen stack; the log,
---- branches, blame and diff screens are pushed on top of it, or start their
---- own stack from `:GG log`, `:GG branches`, `:GG blame`, `:GG diff`.
+--- branches and diff screens are pushed on top of it, or start their
+--- own stack from `:GG log`, `:GG branches`, `:GG diff`. `:GG blame`
+--- opens (or closes) the blame column beside the current window.
 --- `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash` run without a
 --- screen. `:GG rebase <ref>` and `:GG rebase -i <commit>` open the rebase
 --- editor over the status; `:GG rebase continue|skip|abort|undo` follow or
@@ -116,14 +117,18 @@ function M.branches(ctx)
   end)
 end
 
---- Push the blame screen of `path` on `ctx.stack`.
+--- Blame `path` from the git screens: close them, edit the file and open
+--- the blame column beside it (`gg.ui.git.blame.view`).
 ---@param ctx gg.ui.git.Ctx
 ---@param path string relative to the root
----@param opts? { rev?: string, contents?: string, lnum?: integer }
----@return gg.ui.Screen|nil
-function M.blame(ctx, path, opts)
-  return push(ctx, function(c)
-    return require("gg.ui.git.blame.view").open(c, vim.tbl_extend("force", {}, opts or {}, { path = path }))
+function M.blame(ctx, path)
+  ctx.stack:close()
+  vim.schedule(function()
+    local ok, err = pcall(vim.cmd.edit, vim.fn.fnameescape(ctx.root .. "/" .. path))
+    if not ok then
+      return notify(tostring(err), vim.log.levels.ERROR)
+    end
+    require("gg.ui.git.blame.view").open({ root = ctx.root, path = path, cfg = ctx.cfg })
   end)
 end
 
@@ -210,10 +215,13 @@ function M.command(args)
   if sub == "commit" then
     return M.status({ commit = true })
   end
+  local win = vim.api.nvim_get_current_win()
+  -- `:GG blame` in the blame column closes it
+  local column = sub == "blame" and require("gg.ui.git.blame.view").get(win)
+  if column then
+    return column:close()
+  end
   local file = M.buf_file(0)
-  local lnum = vim.api.nvim_win_get_cursor(0)[1]
-  local modified = vim.bo.modified
-  local lines = modified and vim.api.nvim_buf_get_lines(0, 0, -1, false) or nil
   M.resolve(nil, function(root)
     if sub == "log" then
       local opts, why = M.log_opts(root, rest, file)
@@ -231,13 +239,10 @@ function M.command(args)
       if not file or file:sub(1, #root + 1) ~= root .. "/" then
         return act.refuse("The current buffer is not a file of the repository")
       end
-      start(root, function(ctx)
-        return require("gg.ui.git.blame.view").open(ctx, {
-          path = file:sub(#root + 2),
-          lnum = lnum,
-          contents = lines and (table.concat(lines, "\n") .. "\n") or nil,
-        })
-      end)
+      if not vim.api.nvim_win_is_valid(win) then
+        return
+      end
+      require("gg.ui.git.blame.view").toggle({ root = root, path = file:sub(#root + 2), win = win, cfg = cfg() })
     elseif sub == "diff" then
       local opts = diff_opts(root, rest)
       start(root, function(ctx)

@@ -1,152 +1,209 @@
---- The git blame screen (`B` on a file in the status view, `:GG blame`):
---- who changed each line last. The header shows the commit of the line
---- under the cursor; `<CR>` opens it in the diff viewer, `y` copies its sha,
---- `gm` opens the merge request that contains it (`gx` in the browser), `l`
---- the file's history.
+--- The git blame column (`:GG blame`, `B` on a file in the status view),
+--- like gitsigns: a split on the left of the file's window, scrolled and
+--- moved with it (`scrollbind`, `cursorbind`). Each run of lines from the
+--- same commit is bracketed in that commit's colour; the run under the
+--- cursor is highlighted on both sides.
+---
+--- In the column: `<CR>` opens the commit in the diff viewer (at the file),
+--- `y` copies its sha, `gm` opens the merge request that contains it
+--- (`gx` in the browser), `l` the file's history, `R` blames again, `q`
+--- closes it (so does `:GG blame` again). The blame follows the buffer:
+--- again after a write, and on the unsaved text while it is edited.
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
-local gitlab = require("gg.ui.git.gitlab")
+local hint = require("gg.ui.lib.hint")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
 local picker = require("gg.ui.components.picker")
 local render = require("gg.ui.git.blame.render")
-local source = require("gg.ui.git.source")
 
 local M = {}
 
-M.TAB = "main"
+M.DEBOUNCE_MS = 300
+-- the file window's options the column changes, given back on close
+M.SYNCED = { "scrollbind", "cursorbind", "wrap", "foldenable" }
 
 ---@class gg.ui.git.BlameOpts
+---@field root string
 ---@field path string relative to the root
----@field rev? string blame the file at this revision
----@field contents? string blame this text (an unsaved buffer)
----@field lnum? integer the line to start on
+---@field win? integer the file's window (default: the current one)
+---@field cfg? table the UI options (default `gg.ui.config.get()`)
 
 ---@class gg.ui.git.BlameView
----@field ctx gg.ui.git.Ctx
----@field h gg.ui.DetailHost
----@field screen gg.ui.Screen
+---@field root string
+---@field path string
+---@field file_win integer
+---@field file_buf integer
+---@field win integer the column's window
+---@field buf integer the column's buffer
 ---@field data gg.ui.git.BlameData
+---@field doc gg.ui.Doc|nil
 local View = {}
 View.__index = View
 M.View = View
 
-local function fk(k)
-  return picker.first_key(k)
-end
+-- the open columns, by file window
+local open_by_win = {}
 
---- Open the blame screen on `ctx.stack`.
----@param ctx gg.ui.git.Ctx
----@param opts gg.ui.git.BlameOpts
----@return gg.ui.git.BlameView
-function M.open(ctx, opts)
-  highlights.setup()
-  local self = setmetatable({
-    ctx = ctx,
-    root = ctx.root,
-    opts = opts,
-    data = { root = ctx.root, path = opts.path, rev = opts.rev, status = "loading", now = os.time() },
-  }, View)
-  self.h = host.new({
-    stack = ctx.stack,
-    cfg = ctx.cfg,
-    name = "git_blame",
-    on_render = function()
-      self:render()
-    end,
-    on_refresh = function()
-      self:load()
-    end,
-  })
-  self.screen = self.h.screen
-  self.screen.teardown = function()
-    if self.task then
-      self.task:cancel()
+local ns = vim.api.nvim_create_namespace("gg.ui.git.blame")
+local ns_cur = vim.api.nvim_create_namespace("gg.ui.git.blame.current")
+
+--- The column beside window `win`, if one is open.
+---@param win? integer default: the current window
+---@return gg.ui.git.BlameView|nil
+function M.get(win)
+  win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
+  local v = open_by_win[win]
+  if v and v.win == win then
+    return v
+  end
+  -- the column's own window
+  for _, x in pairs(open_by_win) do
+    if x.win == win then
+      return x
     end
   end
+  return v
+end
+
+--- Open the column beside the file's window; when it is already open,
+--- close it (a toggle).
+---@param opts gg.ui.git.BlameOpts
+---@return gg.ui.git.BlameView|nil
+function M.toggle(opts)
+  local existing = M.get(opts.win)
+  if existing then
+    existing:close()
+    return nil
+  end
+  return M.open(opts)
+end
+
+--- Open the column beside the file's window.
+---@param opts gg.ui.git.BlameOpts
+---@return gg.ui.git.BlameView
+function M.open(opts)
+  highlights.setup()
+  local file_win = (opts.win == nil or opts.win == 0) and vim.api.nvim_get_current_win() or opts.win
+  local self = setmetatable({
+    root = opts.root,
+    path = opts.path,
+    cfg = opts.cfg or require("gg.ui.config").get(),
+    file_win = file_win,
+    file_buf = vim.api.nvim_win_get_buf(file_win),
+    data = { root = opts.root, path = opts.path, status = "loading" },
+    saved = {},
+  }, View)
+  self.buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[self.buf].bufhidden = "wipe"
+  vim.bo[self.buf].filetype = "gg_ui_git_blame"
+  vim.bo[self.buf].modifiable = false
+  self.win = vim.api.nvim_open_win(self.buf, false, { split = "left", win = file_win, width = render.MIN_WIDTH })
+  for name, value in pairs({
+    number = false,
+    relativenumber = false,
+    signcolumn = "no",
+    foldcolumn = "0",
+    foldenable = false,
+    wrap = false,
+    list = false,
+    spell = false,
+    cursorline = false,
+    winfixwidth = true,
+    scrollbind = true,
+    cursorbind = true,
+  }) do
+    vim.wo[self.win][name] = value
+  end
+  for _, name in ipairs(M.SYNCED) do
+    self.saved[name] = vim.wo[file_win][name]
+  end
+  vim.wo[file_win].scrollbind = true
+  vim.wo[file_win].cursorbind = true
+  vim.wo[file_win].wrap = false
+  vim.wo[file_win].foldenable = false
+  open_by_win[file_win] = self
   self:_maps()
-  vim.api.nvim_create_autocmd("CursorMoved", {
-    group = self.h.augroup,
-    buffer = self.h:buf(M.TAB),
-    callback = function()
-      self:_header()
-    end,
-  })
+  self:_autocmds()
+  self:_statusline()
   self:render()
   self:load()
   return self
 end
 
---- (Re)load the blame. The unsaved text is used once; a reload blames the
+--- Blame again: the buffer's text when it has unsaved changes, else the
 --- file on disk.
 function View:load()
-  local d = self.data
+  if self.closed then
+    return
+  end
   if self.task then
     self.task:cancel()
   end
-  local contents = self.opts.contents
-  self.opts.contents = nil
-  local t = git.blame.file(self.root, self.opts.path, { rev = self.opts.rev, contents = contents })
+  local contents
+  if vim.api.nvim_buf_is_valid(self.file_buf) and vim.bo[self.file_buf].modified then
+    contents = table.concat(vim.api.nvim_buf_get_lines(self.file_buf, 0, -1, false), "\n") .. "\n"
+  end
+  local t = git.blame.file(self.root, self.path, { contents = contents })
   self.task = t
   t:on_done(function(b, err)
-    if self.h.closed or self.task ~= t then
+    if self.closed or self.task ~= t then
       return
     end
     self.task = nil
+    local d = self.data
     if err then
       d.status, d.err = "error", err.message or tostring(err)
-      return self:render()
+    else
+      d.status, d.err, d.blame = "ready", nil, b
     end
-    d.status, d.err, d.blame = "ready", nil, b
     self:render()
-    if not self.placed then
-      self.placed = true
-      -- the empty first line of the content comes before line 1
-      self.h:set_cursor((self.opts.lnum or 1) + 1)
-      self:_header()
-    end
   end)
 end
 
----@private
-function View:_header()
-  local h = self.h
-  if h.closed then
-    return
-  end
-  local info = h:current()
-  local body, title = render.header(self.data, h:header_width(), info and info.commit or nil)
-  h:set_header(body, title)
-end
-
---- Redraw.
+--- Redraw the column (its width follows the widest author).
 function View:render()
-  local h = self.h
-  if h.closed then
+  if self.closed or not vim.api.nvim_win_is_valid(self.win) then
     return
   end
-  self.data.now = self.ctx.now and self.ctx.now() or os.time()
-  local _, lnum = h:current()
-  h:set_content(M.TAB, render.content(self.data, h:content_width()))
-  if lnum then
-    h:set_cursor(lnum)
+  local width = self.data.blame and render.width(self.data.blame) or render.MIN_WIDTH
+  vim.api.nvim_win_set_width(self.win, width)
+  local d = render.content(self.data, width)
+  local buf = self.buf
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, d.lines)
+  vim.bo[buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, m in ipairs(d.marks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, m.row, m.col, { end_col = m.end_col, hl_group = m.hl, priority = 100, strict = false })
   end
-  self:_header()
-  local k = h.keys
-  h:set_hints(M.TAB, {
-    { key = fk(k.open_item), desc = "Diff of the commit" },
-    { key = fk(k.git_yank), desc = "Copy the sha" },
-    { key = fk(k.git_mr), desc = "Merge request" },
-    { key = fk(k.git_log), desc = "File history" },
-  })
+  self.doc = d
+  -- line up with the file again
+  local top = vim.fn.line("w0", self.file_win)
+  pcall(vim.api.nvim_win_call, self.win, function()
+    vim.fn.winrestview({ topline = top })
+  end)
+  pcall(vim.api.nvim_win_set_cursor, self.win, { math.min(vim.api.nvim_win_get_cursor(self.file_win)[1], #d.lines), 0 })
+  self:_current()
 end
 
----@private
-function View:_commit()
-  local info = self.h:current()
-  local c = info and info.commit
+--- The row of the column at line `lnum`, or nil.
+---@param lnum? integer default: the column's cursor line
+---@return table|nil
+function View:row(lnum)
+  if not self.doc then
+    return nil
+  end
+  lnum = lnum or vim.api.nvim_win_get_cursor(self.win)[1]
+  return self.doc.rows[lnum]
+end
+
+--- The commit of the line under the cursor (says why when there is none).
+---@return gg.git.BlameCommit|nil
+function View:commit()
+  local r = self:row()
+  local c = r and r.commit
   if not c then
-    act.refuse("Put the cursor on a line")
+    act.refuse("No commit here")
     return nil
   end
   if c.uncommitted then
@@ -156,33 +213,201 @@ function View:_commit()
   return c
 end
 
+-- the run under the cursor, highlighted in the column and in the file
+---@private
+function View:_current()
+  if self.closed then
+    return
+  end
+  for _, b in ipairs({ self.buf, self.file_buf }) do
+    if vim.api.nvim_buf_is_valid(b) then
+      vim.api.nvim_buf_clear_namespace(b, ns_cur, 0, -1)
+    end
+  end
+  local ok, cur = pcall(vim.api.nvim_win_get_cursor, self.file_win)
+  local r = ok and self:row(cur[1]) or nil
+  if not r or not r.run then
+    return
+  end
+  for _, b in ipairs({ self.buf, self.file_buf }) do
+    if vim.api.nvim_buf_is_valid(b) then
+      local last = vim.api.nvim_buf_line_count(b) - 1
+      for l = r.run.first - 1, math.min(r.run.last - 1, last) do
+        pcall(vim.api.nvim_buf_set_extmark, b, ns_cur, l, 0, { line_hl_group = "GitlabBlameCurrent", priority = 5 })
+      end
+    end
+  end
+end
+
+-- the keys, in the column's statusline
+---@private
+function View:_statusline()
+  local k = self.cfg.keymaps
+  local fk = picker.first_key
+  local hints = {
+    { key = fk(k.open_item), desc = "Diff" },
+    { key = fk(k.git_log), desc = "History" },
+    { key = fk(k.git_yank), desc = "Sha" },
+    { key = fk(k.git_mr), desc = "MR" },
+    { key = fk(k.close), desc = "Close" },
+  }
+  local parts = {}
+  for _, c in ipairs(hint.chunks(vim.tbl_filter(function(h)
+    return h.key ~= nil
+  end, hints), { sep = " " })) do
+    table.insert(parts, "%#" .. c[2] .. "#" .. c[1]:gsub("%%", "%%%%"))
+  end
+  vim.wo[self.win].statusline = table.concat(parts) .. "%#StatusLine#"
+end
+
+-- a context to open the git screens in, on a new stack
+---@private
+function View:_start(open)
+  local root = self.root
+  local stack = require("gg.ui.components.stack").new()
+  local ctx = { stack = stack, cfg = self.cfg, root = root }
+  return stack:push(function(s)
+    ctx.stack = s
+    return open(ctx).screen
+  end)
+end
+
 ---@private
 function View:_maps()
-  local h, k = self.h, self.h.keys
-  h:map_all(k.open_item, function()
-    local c = self:_commit()
+  local k = self.cfg.keymaps
+  local function m(key, fn, desc)
+    for _, lhs in ipairs(picker.lhs_list(key)) do
+      vim.keymap.set("n", lhs, fn, { buffer = self.buf, nowait = true, silent = true, desc = "gg: " .. desc })
+    end
+  end
+  m(k.open_item, function()
+    local c = self:commit()
     if c then
-      source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = "commit", rev = c.sha, path = c.filename })
+      self:_start(function(ctx)
+        return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, { root = self.root, kind = "commit", rev = c.sha, path = c.filename }))
+      end)
     end
   end, "Diff of the commit")
-  h:map_all(k.git_log, function()
-    require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { paths = { self.data.path } })
-  end, "The file's history")
-  h:map_all(k.git_yank, function()
-    local c = self:_commit()
+  m(k.git_yank, function()
+    local c = self:commit()
     if c then
       act.yank(c.sha)
     end
   end, "Copy the sha")
+  m(k.git_log, function()
+    self:_start(function(ctx)
+      return require("gg.ui.git.log.view").open(ctx, { paths = { self.path } })
+    end)
+  end, "The file's history")
   for key, browse in pairs({ git_mr = false, git_browse = true }) do
-    h:map_all(k[key], function()
-      local c = self:_commit()
+    m(k[key], function()
+      local c = self:commit()
       if c then
-        gitlab.commit_mr({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, c.sha, browse, function()
-          return not h.closed
+        local stack = require("gg.ui.components.stack").new()
+        require("gg.ui.git.gitlab").commit_mr({ stack = stack, cfg = self.cfg, root = self.root }, c.sha, browse, function()
+          return not self.closed
         end)
       end
     end, browse and "The commit's merge request in the browser" or "The commit's merge request")
+  end
+  m(k.refresh, function()
+    self:load()
+  end, "Blame again")
+  m(k.close, function()
+    self:close()
+  end, "Close the blame")
+end
+
+---@private
+function View:_autocmds()
+  self.augroup = vim.api.nvim_create_augroup("gg.ui.git.blame." .. self.buf, { clear = true })
+  local au = function(ev, o)
+    o.group = self.augroup
+    vim.api.nvim_create_autocmd(ev, o)
+  end
+  au("CursorMoved", {
+    buffer = self.buf,
+    callback = function()
+      self:_current()
+    end,
+  })
+  au("CursorMoved", {
+    buffer = self.file_buf,
+    callback = function()
+      if vim.api.nvim_get_current_win() == self.file_win then
+        self:_current()
+      end
+    end,
+  })
+  au("BufWritePost", {
+    buffer = self.file_buf,
+    callback = function()
+      self:load()
+    end,
+  })
+  au({ "TextChanged", "TextChangedI" }, {
+    buffer = self.file_buf,
+    callback = function()
+      if self.timer then
+        self.timer:stop()
+      end
+      self.timer = vim.defer_fn(function()
+        self.timer = nil
+        self:load()
+      end, M.DEBOUNCE_MS)
+    end,
+  })
+  -- the file's window shows another buffer, or either window closes
+  au("BufWinLeave", {
+    buffer = self.file_buf,
+    callback = function()
+      vim.schedule(function()
+        if vim.api.nvim_win_is_valid(self.file_win) and vim.api.nvim_win_get_buf(self.file_win) ~= self.file_buf then
+          self:close()
+        end
+      end)
+    end,
+  })
+  au("WinClosed", {
+    callback = function(ev)
+      local w = tonumber(ev.match)
+      if w == self.win or w == self.file_win then
+        vim.schedule(function()
+          self:close()
+        end)
+      end
+    end,
+  })
+end
+
+--- Close the column and give the file's window its options back.
+function View:close()
+  if self.closed then
+    return
+  end
+  self.closed = true
+  if self.task then
+    self.task:cancel()
+  end
+  if self.timer then
+    self.timer:stop()
+  end
+  pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
+  if open_by_win[self.file_win] == self then
+    open_by_win[self.file_win] = nil
+  end
+  if vim.api.nvim_buf_is_valid(self.file_buf) then
+    vim.api.nvim_buf_clear_namespace(self.file_buf, ns_cur, 0, -1)
+  end
+  if vim.api.nvim_win_is_valid(self.file_win) then
+    for name, value in pairs(self.saved) do
+      pcall(function()
+        vim.wo[self.file_win][name] = value
+      end)
+    end
+  end
+  if vim.api.nvim_win_is_valid(self.win) then
+    pcall(vim.api.nvim_win_close, self.win, true)
   end
 end
 

@@ -356,6 +356,8 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("[s] Stage", 1, true) ~= nil, true)
   eq(f:find("[x] Discard", 1, true) ~= nil, true)
   eq(f:find("[<Tab>] Diff", 1, true) ~= nil, true)
+  eq(f:find("[o] Edit", 1, true) ~= nil, true)
+  eq(f:find("[B] Blame", 1, true) ~= nil, true)
   eq(f:find("[u] Unstage", 1, true), nil)
   -- commit only with something staged
   eq(f:find("[c] Commit", 1, true) ~= nil, true)
@@ -386,7 +388,11 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("[l] Log", 1, true) ~= nil, true)
   eq(f:find("Stage", 1, true), nil)
   eq(f:find("Discard", 1, true), nil)
+  eq(f:find("[V] Select to compare", 1, true) ~= nil, true)
+  -- fetch always; push for a branch never pushed; nothing to pull
+  eq(f:find("[f] Fetch", 1, true) ~= nil, true)
   eq(f:find("[P] Push", 1, true) ~= nil, true)
+  eq(f:find("[p] Pull", 1, true), nil)
   -- the screen's own hints too
   eq(v:hints("item:stashes")[2], { key = "a", desc = "Apply" })
   eq(v:hints("item:conflicts")[1], { key = "i", desc = "Resolve" })
@@ -655,6 +661,18 @@ T["status: commits not pulled come down into HEAD, commits not pushed branch awa
   eq(r < l and l < f, true)
   eq(v.h:current().item.commit.subject, "local work")
   eq(v.h:current().item.incoming, nil)
+  -- diverged: pull and push
+  eq(footer(v):find("[p] Pull", 1, true) ~= nil, true)
+  eq(footer(v):find("[P] Push", 1, true) ~= nil, true)
+  -- up to date: neither
+  H.git(root, { "reset", "-q", "--hard", "origin/main" })
+  keys("R")
+  reloaded(v, function()
+    return not has(v, "local work")
+  end)
+  eq(footer(v):find("[P] Push", 1, true), nil)
+  eq(footer(v):find("[p] Pull", 1, true), nil)
+  eq(footer(v):find("[f] Fetch", 1, true) ~= nil, true)
   H.rmrf(bare)
 end
 
@@ -830,29 +848,95 @@ T["branches: create, switch, rename, delete"] = function()
   eq(last_notice(), "gg.ui: Switch to another branch first")
 end
 
-T["blame: lines with their commits, unsaved text"] = function()
-  H.write(root, "a.txt", { "one", "TWO", "three" })
-  H.commit_all(root, "second")
-  local v = open("gg.ui.git.blame.view", { path = "a.txt", lnum = 2, contents = "one\nTWO\nthree\nfour\n" })
+-- the file in the current window, and the blame column beside it
+local function blame_column(path)
+  vim.cmd("only")
+  vim.cmd.edit(vim.fn.fnameescape(root .. "/" .. path))
+  local file_win = vim.api.nvim_get_current_win()
+  local v = require("gg.ui.git.blame.view").open({ root = root, path = path, cfg = config.get() })
   H.wait_for(function()
     return v.data.status == "ready"
   end)
-  local c = content(v)
-  eq(#c, 5)
-  eq(c[2]:find("Test User", 1, true) ~= nil, true)
-  eq(vim.endswith(c[2], "│ one"), true)
-  eq(c[5]:find("Not committed yet", 1, true) ~= nil, true)
-  -- the cursor starts on line 2; the header shows its commit
-  eq(v.h:current().line.line, 2)
-  eq(lines(v.h.header_float.buf)[2]:find("second", 1, true) ~= nil, true)
-  v.h:set_cursor(5)
+  return v, file_win
+end
+
+T["blame: a column beside the file, bound to it; the run under the cursor"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.commit_all(root, "second")
+  local v, file_win = blame_column("a.txt")
+  -- left of the file, bound to it
+  eq(vim.api.nvim_win_get_position(v.win)[2] < vim.api.nvim_win_get_position(file_win)[2], true)
+  eq(vim.wo[v.win].scrollbind and vim.wo[v.win].cursorbind, true)
+  eq(vim.wo[file_win].scrollbind and vim.wo[file_win].cursorbind, true)
+  eq(vim.api.nvim_get_current_win(), file_win)
+  local c = lines(v.buf)
+  eq(#c, 3)
+  eq(c[1]:find("^╶ %x+ Test User  %d%d%d%d%-%d%d%-%d%d$") ~= nil, true)
+  eq(c[2]:find("^╶ %x+ Test User") ~= nil, true)
+  eq(c[3]:find("^╶ ") ~= nil, true)
+  eq(v:row(2).commit.summary, "second")
+  -- the run under the cursor is highlighted on both sides
+  vim.api.nvim_win_set_cursor(file_win, { 2, 0 })
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(file_win) })
+  local ns = vim.api.nvim_create_namespace("gg.ui.git.blame.current")
+  local marks = vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(file_win), ns, 0, -1, {})
+  eq(#marks, 1)
+  eq(marks[1][2], 1)
+  -- the statusline holds the keys
+  eq(vim.wo[v.win].statusline:find("[i]%#GitlabHintText# Diff", 1, true) ~= nil, true)
+  -- q closes it and gives the options back
+  vim.api.nvim_set_current_win(v.win)
+  keys("q")
+  eq(vim.api.nvim_win_is_valid(v.win), false)
+  eq(vim.wo[file_win].scrollbind, false)
+  eq(vim.wo[file_win].cursorbind, false)
+end
+
+T["blame: follows unsaved text and writes; <CR> opens the commit"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.commit_all(root, "second")
+  local v, file_win = blame_column("a.txt")
+  vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(file_win), 3, 3, false, { "four" })
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = vim.api.nvim_win_get_buf(file_win) })
+  H.wait_for(function()
+    return #lines(v.buf) == 4 and lines(v.buf)[4]:find("Not committed yet", 1, true) ~= nil
+  end)
+  vim.cmd("silent write")
+  H.wait_for(function()
+    return lines(v.buf)[4]:find("Not committed yet", 1, true) ~= nil and v.task == nil
+  end)
+  vim.api.nvim_set_current_win(v.win)
+  vim.api.nvim_win_set_cursor(v.win, { 4, 0 })
   keys("<CR>")
   eq(last_notice(), "gg.ui: The line is not committed yet")
-  v.h:set_cursor(3)
+  vim.api.nvim_win_set_cursor(v.win, { 2, 0 })
   keys("<CR>")
   H.wait_for(function()
     return table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("+ TWO", 1, true) ~= nil
   end)
+  keys("Q")
+  -- :GG blame on the file again closes the column
+  vim.api.nvim_set_current_win(file_win)
+  require("gg.ui.git.blame.view").toggle({ root = root, path = "a.txt", cfg = config.get() })
+  eq(vim.api.nvim_win_is_valid(v.win), false)
+  vim.cmd("only")
+end
+
+T["blame: B in the status edits the file with the column beside it"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.commit_all(root, "second")
+  H.write(root, "a.txt", { "one", "TWO", "three", "x" })
+  local v = status()
+  on(v, " M   a.txt")
+  keys("B")
+  local col
+  H.wait_for(function()
+    col = require("gg.ui.git.blame.view").get()
+    return col ~= nil and col.data.status == "ready"
+  end)
+  eq(vim.api.nvim_buf_get_name(col.file_buf), vim.uv.fs_realpath(root .. "/a.txt"))
+  col:close()
+  vim.cmd("only")
 end
 
 T[":GG opens the status of the current buffer's repository"] = function()

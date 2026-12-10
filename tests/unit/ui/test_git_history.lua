@@ -176,14 +176,20 @@ T["history: <CR> shows only the file; [c / ]c step through its changes"] = funct
   eq(notices[#notices].msg, "gg.ui: The file's first change")
 end
 
-T["history: l in blame opens the file's history"] = function()
+T["history: l in the blame column opens the file's history"] = function()
   history()
-  local v = open("gg.ui.git.blame.view", { path = "b.txt", lnum = 1 })
+  vim.cmd("only")
+  vim.cmd.edit(vim.fn.fnameescape(root .. "/b.txt"))
+  local v = require("gg.ui.git.blame.view").open({ root = root, path = "b.txt", cfg = config.get() })
   ready(v)
+  vim.api.nvim_set_current_win(v.win)
   keys("l")
   H.wait_for(function()
     return shows("its history, across renames") and shows("add a")
   end)
+  keys("Q")
+  v:close()
+  vim.cmd("only")
 end
 
 return T

@@ -91,6 +91,17 @@
 
 ### Changed
 
+- Blame is a column beside the file, like gitsigns: a split on the left of
+  the file's window, scroll- and cursor-bound to it, each run of a commit
+  bracketed in its colour (commit, author, date, then the subject); the
+  run under the cursor is highlighted on both sides, and the blame follows
+  unsaved edits and writes. `:GG blame` toggles it; `B` in the status
+  edits the file with it. New highlight groups `GitlabBlame*`.
+- The git status' hints: fetch always, pull only with commits to pull,
+  push only with commits to push (or a branch never pushed), nothing about
+  pushing during an operation; edit and blame on files, stash on the file
+  sections, `V` to compare on the recent commits. The log does not offer
+  rebasing on commits not pulled yet.
 - The git status header has labelled rows (`Head`, `Upstream`, `GitLab`),
   each with its state right-aligned.
 - Boxes touch: no empty row under a header and no empty column beside a

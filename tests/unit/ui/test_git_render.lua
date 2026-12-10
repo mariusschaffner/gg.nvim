@@ -367,28 +367,38 @@ T["branches render: sections, current first, upstream state"] = function()
   eq(folded.lines[3], " ▾ Remote 1")
 end
 
-T["blame render: the commit on the first line of each run"] = function()
+T["blame render: a bracket per run of a commit, like gitsigns"] = function()
   local b = {
     lines = {
-      { line = 1, orig_line = 1, sha = "aaaaaaa111", text = "one" },
-      { line = 2, orig_line = 2, sha = "aaaaaaa111", text = "two" },
-      { line = 3, orig_line = 3, sha = "0000000000", text = "three\t!" },
+      { line = 1, orig_line = 1, sha = "aaaaaaaa11", text = "one" },
+      { line = 2, orig_line = 2, sha = "aaaaaaaa11", text = "two" },
+      { line = 3, orig_line = 3, sha = "aaaaaaaa11", text = "three" },
+      { line = 4, orig_line = 4, sha = "bbbbbbbb22", text = "four" },
+      { line = 5, orig_line = 5, sha = "0000000000", text = "five" },
+      { line = 6, orig_line = 6, sha = "0000000000", text = "six" },
     },
     commits = {
-      aaaaaaa111 = { sha = "aaaaaaa111", author = { name = "Test User" }, committed_at = NOW - 7200, summary = "first" },
+      aaaaaaaa11 = { sha = "aaaaaaaa11", author = { name = "Test User" }, committed_at = 1762300800, summary = "first" },
+      bbbbbbbb22 = { sha = "bbbbbbbb22", author = { name = "Other" }, committed_at = 1762300800, summary = "second" },
       ["0000000000"] = { sha = "0000000000", uncommitted = true, author = { name = "Not Committed Yet" } },
     },
   }
-  local d = blame_render.content({ root = "/r", path = "f.txt", blame = b, status = "ready", now = NOW }, 80)
-  eq(d.lines[1], " aaaaaaa Test User        2h │ one")
-  eq(d.lines[2], "                             │ two")
-  eq(vim.startswith(d.lines[3], " Not committed yet"), true)
-  eq(vim.endswith(d.lines[3], "│ three\t!"), true)
-  eq(d.rows[1].commit.summary, "first")
-  local hd = blame_render.header({ root = "/r", path = "f.txt", now = NOW }, 60, b.commits.aaaaaaa111)
-  eq(hd.lines[1], " f.txt")
-  eq(vim.startswith(hd.lines[2], " aaaaaaa  first"), true)
-  eq(vim.endswith(hd.lines[2], "Test User · 2h ago"), true)
+  local w = blame_render.width(b)
+  eq(w, 2 + 8 + 1 + 9 + 2 + 10)
+  local d = blame_render.content({ root = "/r", path = "f.txt", blame = b, status = "ready" }, w)
+  local date = os.date("%Y-%m-%d", 1762300800)
+  eq(d.lines, {
+    "┌ aaaaaaaa Test User  " .. date,
+    "│ first",
+    "└",
+    "╶ bbbbbbbb Other      " .. date,
+    "┌ Not committed yet",
+    "└",
+  })
+  eq(d.rows[2].commit.summary, "first")
+  eq(d.rows[3].run, { first = 1, last = 3, sha = "aaaaaaaa11" })
+  eq(#blame_render.runs(b), 3)
+  eq(blame_render.content({ root = "/r", path = "f", status = "loading" }, 30).lines, { " Loading…" })
 end
 
 T["source: file specs and the diff of an untracked file"] = function()

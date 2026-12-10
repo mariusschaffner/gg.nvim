@@ -263,24 +263,27 @@ function View:render()
 end
 
 --- The key hints of the row under the cursor.
----@param kind? "commit"|"more"|"none" default: the row under the cursor
+---@param kind? "commit"|"incoming"|"more"|"none" default: the row under the cursor ("incoming": a commit not pulled yet)
 ---@return { key: string|nil, desc: string }[]
 function View:hints(kind)
   local k = self.h.keys
   if not kind then
-    local info = self.h:current()
-    kind = info and info.kind or "none"
+    kind = self:_kind()
   end
   local list = {}
   local function add(key, desc)
     table.insert(list, { key = fk(key), desc = desc })
   end
-  if kind == "commit" then
+  if kind == "commit" or kind == "incoming" then
     add(k.open_item, "Diff")
-    add(k.git_rebase, "Rebase from here")
-    add(k.git_fixup, "Fix up")
-    add(k.git_reword, "Reword")
-    add(k.git_drop, "Drop")
+    table.insert(list, { key = "V", desc = "Select to compare" })
+    if kind == "commit" then
+      -- a commit not pulled yet is not on the branch: nothing to rebase
+      add(k.git_rebase, "Rebase from here")
+      add(k.git_fixup, "Fix up")
+      add(k.git_reword, "Reword")
+      add(k.git_drop, "Drop")
+    end
     add(k.git_yank, "Copy the sha")
     if self.target then
       add(k.git_mr, "Merge request")
@@ -298,10 +301,19 @@ function View:hints(kind)
 end
 
 -- the footer's hints; on a cursor move only when the kind of row changed
+-- the kind of the row under the cursor, a commit not pulled yet apart
+---@private
+function View:_kind()
+  local info = self.h:current()
+  if info and info.kind == "commit" and info.incoming then
+    return "incoming"
+  end
+  return info and info.kind or "none"
+end
+
 ---@private
 function View:_hints(force)
-  local info = self.h:current()
-  local kind = info and info.kind or "none"
+  local kind = self:_kind()
   if kind == self.hint_kind and not force then
     return
   end

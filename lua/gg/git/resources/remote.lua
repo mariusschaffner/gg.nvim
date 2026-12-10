@@ -4,6 +4,7 @@
 --- missing credentials fail with an `auth` error. Configure a credential
 --- helper or an ssh agent. They use `remote_timeout` (default: no limit).
 local common = require("gg.git.resources.common")
+local runner = require("gg.git.runner")
 local task = require("gg.core.task")
 
 local M = {}
@@ -16,7 +17,17 @@ local function run(root, args, opts)
   if opts.on_progress then
     table.insert(args, 2, "--progress")
   end
-  return common.git(root, args, { remote = true, on_stderr = opts.on_progress })
+  if args[1] ~= "pull" then
+    return common.git(root, args, { remote = true, on_stderr = opts.on_progress })
+  end
+  -- a pull can leave conflicts
+  return task.run(function()
+    local _, err = runner.run(root, args, { remote = true, on_stderr = opts.on_progress, conflict_style = common.conflict_style() }):await()
+    if err then
+      return nil, err
+    end
+    return true
+  end)
 end
 
 -- refspecs: a non-empty list of `[+]src[:dst]`, none that looks like an option

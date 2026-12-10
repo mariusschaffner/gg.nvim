@@ -32,6 +32,7 @@ local M = {}
 ---@field ok_codes integer[]|nil exit codes besides 0 that are not failures
 ---@field on_stderr fun(line: string)|nil stderr lines (progress, split on CR and LF), on the main loop
 ---@field env table<string, string>|nil extra environment
+---@field conflict_style string|nil the command can leave conflicts: `-c merge.conflictStyle=<style>`
 
 ---@class gg.git.StreamOpts : gg.git.RunOpts
 ---@field on_records fun(records: string[]) called on the main loop with each batch of complete records
@@ -272,6 +273,9 @@ local function spawn(root, args, opts, stream)
   local ok_codes = { [0] = true }
   for _, c in ipairs(opts.ok_codes or {}) do
     ok_codes[c] = true
+  end
+  if opts.conflict_style then
+    args = vim.list_extend({ "-c", "merge.conflictStyle=" .. opts.conflict_style }, args)
   end
   local argv = M.argv(args, cfg.cmd)
 

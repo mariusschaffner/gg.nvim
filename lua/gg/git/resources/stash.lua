@@ -1,6 +1,7 @@
 --- Stashes: list, push, apply, pop, drop.
 local common = require("gg.git.resources.common")
 local parse = require("gg.git.parse.stash")
+local runner = require("gg.git.runner")
 local task = require("gg.core.task")
 
 local M = {}
@@ -66,7 +67,17 @@ local function by_index(sub, extra)
       table.insert(args, "--index")
     end
     table.insert(args, ("stash@{%d}"):format(index))
-    return common.git(root, args, { write = true })
+    if not extra then
+      return common.git(root, args, { write = true })
+    end
+    -- apply and pop can leave conflicts
+    return task.run(function()
+      local _, rerr = runner.run(root, args, { write = true, conflict_style = common.conflict_style() }):await()
+      if rerr then
+        return nil, rerr
+      end
+      return true
+    end)
   end
 end
 

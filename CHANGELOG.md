@@ -4,6 +4,14 @@
 
 ### Added
 
+- Conflicts in the git layer (`:help gg-git-conflict`,
+  `docs/git_resolve_design_spec.md`): `gg.git.conflict` lists the paths
+  in conflict and reads their base, ours and theirs versions, settles a
+  path with one side whole (`take`), deletes it (`remove`) or writes its
+  conflicts again (`restore`). Commands gg runs that can leave conflicts
+  (a rebase, continuing an operation, applying a stash, a pull) ask git
+  for the `zdiff3` conflict style (`diff3` before git 2.35), so every
+  conflict carries its base.
 - The commit graph of the log and of the status's recent commits shows
   the branch against its upstream: the commits not pushed yet branch away
   from the shared history, the commits not pulled yet (`◌`, dashed) come

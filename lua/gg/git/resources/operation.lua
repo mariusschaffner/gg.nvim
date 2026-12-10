@@ -187,7 +187,7 @@ local function step(root, flag, skip)
       return nil, errors.new("validation", "a merge cannot be skipped: abort it instead", { details = { root = root } })
     end
     local args = { COMMAND[op.kind], flag }
-    local res, rerr = runner.run(root, args, { write = true, slow = true, ok_codes = { 1 }, env = { GIT_EDITOR = "true" } }):await()
+    local res, rerr = runner.run(root, args, { write = true, slow = true, ok_codes = { 1 }, env = { GIT_EDITOR = "true" }, conflict_style = common.conflict_style() }):await()
     if not res then
       return nil, rerr
     end

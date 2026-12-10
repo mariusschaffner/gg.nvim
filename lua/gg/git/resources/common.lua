@@ -2,6 +2,7 @@
 local errors = require("gg.core.errors")
 local runner = require("gg.git.runner")
 local task = require("gg.core.task")
+local version = require("gg.git.version")
 
 local M = {}
 
@@ -88,6 +89,21 @@ function M.first(...)
     end
   end
   return nil
+end
+
+--- The conflict style gg asks git for when a command can leave conflicts:
+--- "zdiff3" from git 2.35 on, else "diff3" (both write the base part of a
+--- conflict). Inside a task: asks git for its version once.
+---@return "zdiff3"|"diff3"
+function M.conflict_style()
+  local v = version.known()
+  if not v then
+    v = version.check():await()
+  end
+  if v and version.compare(v, version.parse("2.35") --[[@as gg.git.Version]]) >= 0 then
+    return "zdiff3"
+  end
+  return "diff3"
 end
 
 --- Append `-- paths` to `args` (nothing when paths is nil).

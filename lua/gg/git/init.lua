@@ -45,6 +45,7 @@ M.patch = {
 -- resources
 M.blame = require("gg.git.resources.blame")
 M.commit = require("gg.git.resources.commit")
+M.conflict = require("gg.git.resources.conflict")
 M.diff = require("gg.git.resources.diff")
 M.log = require("gg.git.resources.log")
 M.operation = require("gg.git.resources.operation")

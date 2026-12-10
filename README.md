@@ -269,6 +269,7 @@ repository run one at a time.
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
 | `gg.git.operation` | `state` (a rebase, merge, cherry-pick or revert in progress), `continue`, `skip`, `abort` |
+| `gg.git.conflict` | `list` (the paths in conflict), `versions` (base, ours, theirs), `take` (one side whole), `remove`, `restore` (write the conflicts again), `style` |
 | `gg.git.rebase` | `range`, `start` (from a plan; no editor), `continue`, `skip`, `abort`, `state`, `undo_target`, `undo`, `fixup` |
 | `gg.git.remote` | `fetch` (also of given refspecs), `pull` (fast-forward by default), `push`, `delete_branch` |
 | `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |

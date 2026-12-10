@@ -54,11 +54,14 @@ lua/gg/
     version.lua       `git version`, MIN = 2.30
     parse/            pure parsers: status, log, refs, stash, blame, remotes,
                       rebase (the todo gg writes, the state of a rebase),
-                      operation (a merge, cherry-pick or revert in progress)
+                      operation (a merge, cherry-pick or revert in progress),
+                      unmerged (`ls-files -u`: the paths in conflict)
     patch.lua         pure: patches that stage/unstage/discard hunks and lines
     resources/        repo, status, diff, log, refs, stage, commit, remote,
                       stash, blame, show, rebase, operation (whatever is in
-                      progress: state, continue, skip, abort)
+                      progress: state, continue, skip, abort),
+                      conflict (unmerged paths: versions, take a side,
+                      restore)
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,

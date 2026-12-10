@@ -127,7 +127,7 @@ end
 -- run a rebase command; a stop (exit 1 with the rebase in progress) is a result
 local function rebase_cmd(root, gd, args, env)
   return task.run(function()
-    local res, err = runner.run(root, args, { write = true, slow = true, ok_codes = { 1 }, env = env }):await()
+    local res, err = runner.run(root, args, { write = true, slow = true, ok_codes = { 1 }, env = env, conflict_style = common.conflict_style() }):await()
     if not res then
       if not read_state(gd) then
         rmrf(gd .. "/" .. parse.DIR)

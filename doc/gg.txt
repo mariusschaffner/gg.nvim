@@ -1139,6 +1139,42 @@ gg.git.operation.abort({root})                     *gg.git.operation.abort()*
     `--abort`: the branch goes back to where it was before the operation.
 
 ------------------------------------------------------------------------------
+CONFLICTS                                                   *gg-git-conflict*
+
+The paths a merge, rebase, cherry-pick, revert or stash left in conflict
+(unmerged in the index), their three versions, and the ways to settle a
+path whole. Marking a path resolved after editing it is
+|gg.git.stage.add()|.
+
+Commands gg runs that can leave conflicts (a rebase, continuing an
+operation, applying a stash, a pull) ask git for the conflict style of
+|gg.git.conflict.style()|, so every conflict carries its base part.
+
+gg.git.conflict.list({root})                         *gg.git.conflict.list()*
+    The unmerged paths, in git's order: `{ path, stages, kind }`.
+    `stages` holds `{ mode, sha }` by stage number (1 base, 2 ours, 3
+    theirs; a missing stage is absent). `kind` is "both_modified",
+    "both_added", "both_deleted", "added_by_us", "added_by_them",
+    "deleted_by_us" or "deleted_by_them".
+gg.git.conflict.versions({root}, {path})         *gg.git.conflict.versions()*
+    `{ path, kind, base, ours, theirs }`: each version is `{ mode, sha,
+    kind, text, binary }` ("file", "symlink" or "submodule"; a submodule
+    has no `text`), nil when the path does not have that stage.
+    `not_found` when the path is not in conflict.
+gg.git.conflict.take({root}, {paths}, {side})        *gg.git.conflict.take()*
+    Settle paths with one side whole ("ours" or "theirs"): its version is
+    written and staged; a path that side deleted is deleted.
+gg.git.conflict.remove({root}, {paths})            *gg.git.conflict.remove()*
+    `git rm`: settles a conflict where one side deleted the file.
+gg.git.conflict.restore({root}, {paths})          *gg.git.conflict.restore()*
+    Write the conflicts of paths again (`checkout --conflict=<style>`),
+    discarding the edits, also for paths already marked resolved. Fails
+    with `conflict` when git has no record of a conflict for a path.
+gg.git.conflict.style()                             *gg.git.conflict.style()*
+    The conflict style gg asks for: "zdiff3" from git 2.35 on, else
+    "diff3".
+
+------------------------------------------------------------------------------
 BLAME AND FILE CONTENT                                         *gg-git-blame*
 
 gg.git.blame.file({root}, {path}, {opts})                *gg.git.blame.file()*

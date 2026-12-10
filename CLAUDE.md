@@ -76,7 +76,8 @@ lua/gg/
                       refs, variables_view; pure: layout, model, placeholders,
                       variables, mr
     diff/             the diff viewer for any source: model, render, intraline,
-                      files (tree) pure; viewed = stored marks; view (the screen,
+                      files (tree), conflict (markers), align (the merge
+                      layout's rows) pure; viewed = stored marks; view (the screen,
                       driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
     detail/           detail views: host (windows), header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
@@ -174,8 +175,8 @@ nothing outside gg.ui requires gg.ui
 - `ui/lib`, the pure parts of the pickers (`filter`, `model`, `columns`,
   `render`, and `paginate` / `cells`) under `ui/issues`,
   `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid` and
-  `queue` under `ui/components`, `model`, `render`, `intraline` and `files`
-  under `ui/diff`, everything under `ui/detail` except `view.lua`,
+  `queue` under `ui/components`, `model`, `render`, `intraline`, `files`,
+  `conflict` and `align` under `ui/diff`, everything under `ui/detail` except `view.lua`,
   `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,

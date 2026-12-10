@@ -930,7 +930,10 @@ remote branches and tags at the commit as `{ kind, name, ref, current? }`.
 `all` (every ref), `first_parent`, `graph` (for drawing a graph:
 topological order, children before their parents and a branch's commits
 together; with `paths` each commit's parents are the nearest commits that
-are listed too).
+are listed too), `follow` (the history of one file across renames,
+`--follow`: exactly one path; `list` sets each commit's `path`, the
+file's name there, and `old_path` where the commit renamed it; git does
+not rewrite parents then).
 
 gg.git.log.list({root}, {opts})                            *gg.git.log.list()*
     One page, newest first: `{ items, next }`. Pass `next` as `opts.skip`
@@ -1204,8 +1207,11 @@ It needs the hosts from |gg-setup|; its own options are separate.
     buffer's file, else of the current directory.
       `:GG`, `:GG status`   the status screen |gg-ui-git-status|
       `:GG commit`          the status screen with the commit popup open
-      `:GG log [rev]`       the log of HEAD, or of [rev]; `--all` every
-                            branch |gg-ui-git-log|
+      `:GG log [rev] [file]` the log of HEAD, or of [rev]; `--all` every
+                            branch |gg-ui-git-log|. With a file (`%`
+                            for the current buffer's, a path, or any
+                            word after `--`): its history across renames
+                            |gg-ui-git-history|
       `:GG branches`        local and remote branches, tags
                             |gg-ui-git-branches|
       `:GG blame`           blame of the current buffer (its unsaved text
@@ -1317,6 +1323,8 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
         git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
         git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
+        -- a file history's diff: the file's change before / after
+        git_history_older = "[c", git_history_newer = "]c",
         -- the rebase editor
         git_rebase_pick = "p", git_rebase_reword = "r",
         git_rebase_squash = "s", git_rebase_fixup = "f",
@@ -1933,6 +1941,16 @@ Git screens                                                      *gg-ui-git*
     In visual mode, `<CR>` / `i` shows the diff of the selected commits
     (|gg-ui-git-compare|).
 
+    File history                                          *gg-ui-git-history*
+    `:GG log %` (or a path), or `l` in blame: the log of one file,
+    followed across renames. The header names the file; a commit that
+    renamed it ends with `← old/name`. The history is drawn as one line
+    (with `--follow` git keeps no branches of it). `<CR>` / `i` on a commit
+    opens its diff limited to the file (both names on a rename); the
+    header says which change it is (`change 2 of 5`), and `[c` / `]c` step
+    to the file's change before / after it, a time machine through the
+    file. The other keys of the log (|gg-ui-git-log|) work as usual.
+
     Comparing commits                                     *gg-ui-git-compare*
     Select commits in visual mode (`V`) in the log or among the status's
     recent commits, then `<CR>` / `i`: the diff viewer shows them as one
@@ -1996,7 +2014,8 @@ Git screens                                                      *gg-ui-git*
     commit, coloured per commit), author, age, then the line. The header
     shows the commit of the line under the cursor. `<CR>` / `i` opens that
     commit in the diff viewer (at the file), `y` copies its sha, `gm` /
-    `gx` the commit's merge request (|gg-ui-git-gitlab|).
+    `gx` the commit's merge request (|gg-ui-git-gitlab|), `l` the file's
+    history (|gg-ui-git-history|).
 
     GitLab                                                 *gg-ui-git-gitlab*
     The git screens know the repository's GitLab project when one of its

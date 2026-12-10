@@ -138,6 +138,8 @@ local M = {}
 ---@field git_reword gg.ui.Keymap Git log and status: reword the commit under the cursor (default "w")
 ---@field git_drop gg.ui.Keymap Git log and status: drop the commit under the cursor (asks first) (default "d")
 ---@field git_rebase_undo gg.ui.Keymap Git log and status: undo the last rebase (asks first) (default "gu")
+---@field git_history_older gg.ui.Keymap A file history's diff: the file's change before this one (default "[c")
+---@field git_history_newer gg.ui.Keymap A file history's diff: the file's change after this one (default "]c")
 ---@field git_rebase_pick gg.ui.Keymap Rebase editor: pick (default "p")
 ---@field git_rebase_reword gg.ui.Keymap Rebase editor: reword, the message popup (default "r")
 ---@field git_rebase_squash gg.ui.Keymap Rebase editor: squash into the commit below (default "s")
@@ -328,6 +330,8 @@ local function defaults()
       git_reword = "w",
       git_drop = "d",
       git_rebase_undo = "gu",
+      git_history_older = "[c",
+      git_history_newer = "]c",
       git_rebase_pick = "p",
       git_rebase_reword = "r",
       git_rebase_squash = "s",

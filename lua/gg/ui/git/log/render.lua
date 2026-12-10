@@ -21,6 +21,7 @@ M.AGE_WIDTH = 4
 ---@field rev string|nil the revision shown (nil: HEAD)
 ---@field all boolean|nil every branch (and tag and remote branch), not only `rev`
 ---@field paths string[]|nil only commits that touch these
+---@field follow boolean|nil the history of `paths[1]` across renames
 ---@field branch gg.git.StatusBranch|nil for the header
 ---@field commits gg.git.Commit[]
 ---@field status "loading"|"ready"|"error"
@@ -64,7 +65,13 @@ function M.row(c, width, now, pipelines, graph_row, graph_cells)
     l:add(" ")
   end
   local room = math.max(1, width - l.cells - (2 + M.AUTHOR_WIDTH + 1 + M.AGE_WIDTH))
-  format.subject(l, c, room, graph_row ~= nil and graph_row.side == "behind")
+  -- a file's history: where the commit renamed the file
+  local renamed = c.old_path and c.path and c.old_path ~= c.path and ("  ← " .. c.old_path) or nil
+  local note = renamed and math.min(text.width(renamed), math.floor(room / 2)) or 0
+  format.subject(l, c, room - note, graph_row ~= nil and graph_row.side == "behind")
+  if note > 0 then
+    l:cell(renamed, note, "GitlabDetailMuted")
+  end
   l:add("  ")
   l:cell(c.author.name, M.AUTHOR_WIDTH, "GitlabGitAuthor")
   l:add(" ")
@@ -86,21 +93,37 @@ function M.header(data, width)
   else
     d:text(" ", nil)
   end
-  if data.paths and #data.paths > 0 then
+  if data.follow then
+    local l = line.new():add(" "):add(text.truncate(data.paths[1], math.max(1, width - 30)), "GitlabDetailTitle")
+    l:add("  its history, across renames", "GitlabDetailMuted")
+    d:line(l)
+  elseif data.paths and #data.paths > 0 then
     d:text(" " .. text.truncate(table.concat(data.paths, ", "), math.max(1, width - 2)), "GitlabDetailMuted")
   end
   local name = data.root:match("([^/]+)/*$") or data.root
-  local title = header.border_title(width, "git › " .. name .. " › ", "log", { { data.all and "all branches" or (data.rev or "HEAD") } })
+  local title = header.border_title(width, "git › " .. name .. " › ", data.follow and "history" or "log", { { data.all and "all branches" or (data.rev or "HEAD") } })
   return d, title
 end
 
---- The commits to draw and the graph's options: a log of HEAD shows the
+--- The commits to draw and the graph's options: a file's history is one
+--- line; a log of HEAD shows the
 --- commits not pulled yet above it, coming down into HEAD, and the commits
 --- not pushed branched away; a log of every branch only colours them.
 ---@param data gg.ui.git.LogData
 ---@return gg.git.Commit[]
 ---@return gg.ui.git.GraphOpts|nil
 function M.graph_input(data)
+  if data.follow then
+    -- git does not rewrite parents with --follow: a file's history is drawn
+    -- as one line, each commit on the one below it
+    local out = {}
+    for i, c in ipairs(data.commits) do
+      local nxt = data.commits[i + 1]
+      local parents = nxt and { nxt.sha } or (data.more and c.parents or {})
+      out[i] = setmetatable({ parents = parents, original = c }, { __index = c })
+    end
+    return out, nil
+  end
   local up = data.upstream
   if not up then
     return data.commits, nil
@@ -141,7 +164,7 @@ function M.content(data, width)
   local g = graph.layout(commits, opts)
   for i, c in ipairs(commits) do
     local side = g.rows[i].side
-    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = c, incoming = side == "behind" or nil })
+    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = rawget(c, "original") or c, incoming = side == "behind" or nil })
   end
   if data.loading_more then
     d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })

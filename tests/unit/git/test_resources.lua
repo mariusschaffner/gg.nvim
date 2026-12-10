@@ -171,6 +171,39 @@ T["log: pages, list_all with a required limit, get, unborn"] = function()
   eq(#H.await(git.log.list(root, { paths = { "missing.txt" } })).items, 0)
 end
 
+T["log: follow one file across a rename, with its path at each commit"] = function()
+  H.write(root, "a.txt", { "1" })
+  H.write(root, "other.txt", { "o" })
+  H.commit_all(root, "add a")
+  H.write(root, "other.txt", { "o2" })
+  H.commit_all(root, "only other")
+  H.write(root, "a.txt", { "1", "2" })
+  H.commit_all(root, "change a")
+  H.git(root, { "mv", "a.txt", "b.txt" })
+  H.commit_all(root, "rename")
+  H.write(root, "b.txt", { "1", "2", "3" })
+  H.commit_all(root, "change b")
+  local page = H.await(git.log.list(root, { paths = { "b.txt" }, follow = true, graph = true }))
+  local got = vim.tbl_map(function(c)
+    return { c.subject, c.path, c.old_path }
+  end, page.items)
+  eq(got, {
+    { "change b", "b.txt" },
+    { "rename", "b.txt", "a.txt" },
+    { "change a", "a.txt" },
+    { "add a", "a.txt" },
+  })
+  -- pages keep the paths
+  local p2 = H.await(git.log.list(root, { paths = { "b.txt" }, follow = true, per_page = 2, skip = 2 }))
+  eq({ p2.items[1].path, p2.items[2].path }, { "a.txt", "a.txt" })
+  -- without follow the history stops at the rename
+  eq(#H.await(git.log.list(root, { paths = { "b.txt" } })).items, 2)
+  local _, err = H.await(git.log.list(root, { follow = true }))
+  eq(err.kind, "validation")
+  _, err = H.await(git.log.list(root, { follow = true, paths = { "a", "b" } }))
+  eq(err.kind, "validation")
+end
+
 T["log: is_ancestor"] = function()
   H.commit_all(root, "c1")
   H.commit_all(root, "c2")

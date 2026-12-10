@@ -1,7 +1,8 @@
 --- The git blame screen (`B` on a file in the status view, `:GG blame`):
 --- who changed each line last. The header shows the commit of the line
 --- under the cursor; `<CR>` opens it in the diff viewer, `y` copies its sha,
---- `gm` opens the merge request that contains it (`gx` in the browser).
+--- `gm` opens the merge request that contains it (`gx` in the browser), `l`
+--- the file's history.
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
@@ -136,6 +137,7 @@ function View:render()
     { key = fk(k.open_item), desc = "Diff of the commit" },
     { key = fk(k.git_yank), desc = "Copy the sha" },
     { key = fk(k.git_mr), desc = "Merge request" },
+    { key = fk(k.git_log), desc = "File history" },
   })
 end
 
@@ -163,6 +165,9 @@ function View:_maps()
       source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = "commit", rev = c.sha, path = c.filename })
     end
   end, "Diff of the commit")
+  h:map_all(k.git_log, function()
+    require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { paths = { self.data.path } })
+  end, "The file's history")
   h:map_all(k.git_yank, function()
     local c = self:_commit()
     if c then

@@ -4,6 +4,12 @@
 
 ### Added
 
+- A file's history (`:help gg-ui-git-history`): `:GG log %` (or a path)
+  and `l` in blame open the log of one file, followed across renames.
+  `<CR>` on a commit shows only the file's diff, and `[c` / `]c` there
+  step to its change before / after (new keymaps `git_history_older`,
+  `git_history_newer`). `gg.git.log.list` takes `follow` and then sets
+  each commit's `path` and `old_path`.
 - Comparing commits (`:help gg-ui-git-compare`): select commits in visual
   mode in the git log or among the status's recent commits and press
   `<CR>`: the diff viewer shows them as one diff, from the bottom commit's

@@ -287,7 +287,11 @@ screens.
 
 ---
 
-## 8. File history
+## 8. File history — done (`:help gg-ui-git-history`)
+
+**Done:** `:GG log %`, `l` in blame, `<CR>` limited to the file, `[c` /
+`]c` stepping through its changes in the diff viewer. Still open: the
+history of a line from blame (`log -L`).
 
 **Why:** "how did this file get like this". Blame answers it per line;
 the file's history answers it per change.

@@ -64,6 +64,17 @@ T["log: commits with parents, refs, body"] = function()
   eq(commits[5].body, "")
 end
 
+T["log: a followed file's path at each commit"] = function()
+  local m = require("gg.git.parse.log").paths(fixture("log/follow"))
+  eq(m, {
+    ["53a87255df77e7279c5d102d6253c240597ec13a"] = { path = "b.txt" },
+    ["5a45df4c9f166d62abecf62a79b1c465c73e4422"] = { path = "b.txt", old_path = "a.txt" },
+    ["d9bc5c966e94600703ee87cac71999e69e79cb90"] = { path = "a.txt" },
+    ["feb86832d916f1a8baaa72bbd3f8aa85a1f3147c"] = { path = "a.txt" },
+  })
+  eq(require("gg.git.parse.log").paths(""), {})
+end
+
 T["log: ref kinds"] = function()
   local log = require("gg.git.parse.log")
   eq({ log.ref_kind("refs/heads/a/b") }, { "branch", "a/b" })

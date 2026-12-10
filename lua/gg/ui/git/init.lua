@@ -135,6 +135,51 @@ function M.diff(ctx, opts)
   return require("gg.ui.git.source").open(ctx, opts)
 end
 
+--- The log's options from the words after `:GG log`: `--all`, a rev, and
+--- a file (`%` is the current buffer's, or a path that exists, or any word
+--- after `--`): one file is its history, followed across renames.
+---@param root string
+---@param args string[]
+---@param file? string the current buffer's file (absolute)
+---@return gg.ui.git.LogOpts|nil
+---@return string|nil why not
+function M.log_opts(root, args, file)
+  local opts, paths, dashed = {}, {}, false
+  local function rel(abs)
+    abs = vim.fs.normalize(abs)
+    if abs:sub(1, #root + 1) == root .. "/" then
+      return abs:sub(#root + 2)
+    end
+  end
+  for _, a in ipairs(args) do
+    if a == "--" then
+      dashed = true
+    elseif a == "--all" and not dashed then
+      opts.all = true
+    elseif a == "%" then
+      local p = file and rel(file)
+      if not p then
+        return nil, "The current buffer is not a file of the repository"
+      end
+      table.insert(paths, p)
+    elseif dashed then
+      table.insert(paths, (a:gsub("^%./", "")))
+    elseif vim.uv.fs_stat(root .. "/" .. a) then
+      table.insert(paths, (a:gsub("^%./", "")))
+    elseif vim.startswith(a, "/") and vim.uv.fs_stat(a) and rel(a) then
+      table.insert(paths, rel(a))
+    elseif not opts.rev then
+      opts.rev = a
+    else
+      return nil, "Not a revision or a file of the repository: " .. a
+    end
+  end
+  if #paths > 0 then
+    opts.paths = paths
+  end
+  return opts
+end
+
 -- the arguments of `:GG diff`: none (unstaged), --staged, a rev, a..b
 local function diff_opts(root, args)
   local a = args[1]
@@ -171,12 +216,12 @@ function M.command(args)
   local lines = modified and vim.api.nvim_buf_get_lines(0, 0, -1, false) or nil
   M.resolve(nil, function(root)
     if sub == "log" then
+      local opts, why = M.log_opts(root, rest, file)
+      if not opts then
+        return act.refuse(why)
+      end
       start(root, function(ctx)
-        local all = vim.tbl_contains(rest, "--all")
-        local rev = vim.tbl_filter(function(a)
-          return a ~= "--all"
-        end, rest)[1]
-        return require("gg.ui.git.log.view").open(ctx, { rev = rev, all = all })
+        return require("gg.ui.git.log.view").open(ctx, opts)
       end)
     elseif sub == "branches" then
       start(root, function(ctx)

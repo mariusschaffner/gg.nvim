@@ -16,6 +16,7 @@ local M = {}
 ---@field paths string[]|nil only commits that touch these paths
 ---@field all boolean|nil every ref instead of `rev`
 ---@field first_parent boolean|nil follow only first parents
+---@field follow boolean|nil the history of one file across renames (`--follow`; exactly one path); `list` sets each commit's `path` (and `old_path` on a rename)
 ---@field graph boolean|nil for drawing a graph: topological order (children before parents, a branch's commits together) and, with `paths`, parents rewritten to the nearest listed ancestors
 
 ---@class gg.git.LogPage
@@ -26,6 +27,9 @@ local function args_for(opts)
   local args = { "log", "-z", "--decorate=full", "--no-show-signature", "--no-color", "--format=" .. parse.FORMAT }
   if opts.first_parent then
     table.insert(args, "--first-parent")
+  end
+  if opts.follow then
+    table.insert(args, "--follow")
   end
   if opts.graph then
     table.insert(args, "--topo-order")
@@ -40,7 +44,28 @@ local function args_for(opts)
 end
 
 local function check(root, opts)
-  return common.first(common.check_root(root), common.check_name("opts.rev", opts.rev, true), common.check_paths(opts.paths, true))
+  local err = common.first(common.check_root(root), common.check_name("opts.rev", opts.rev, true), common.check_paths(opts.paths, true))
+  if not err and opts.follow and not (type(opts.paths) == "table" and #opts.paths == 1) then
+    err = common.invalid("opts.follow", "needs exactly one path")
+  end
+  return err
+end
+
+-- the followed file's path at each commit of a page; a commit that does
+-- not change it (a merge) has the path of the commit below it
+local function attach_paths(commits, map, path)
+  local at = path
+  for i = #commits, 1, -1 do
+    local c = commits[i]
+    local m = map[c.sha]
+    if m then
+      c.path, c.old_path = m.path, m.old_path
+      at = m.path
+    else
+      c.path = at
+    end
+  end
+  return commits
 end
 
 -- a branch without commits has no history: an empty list, not an error
@@ -67,9 +92,30 @@ function M.list(root, opts)
     return task.failed(err)
   end
   local args = args_for(opts)
-  table.insert(args, 2, ("--max-count=%d"):format(per_page + 1))
-  table.insert(args, 2, ("--skip=%d"):format(skip))
+  -- git's --skip drops everything with --follow: read from the top and
+  -- leave the first `skip` out here
+  local drop = 0
+  if opts.follow then
+    table.insert(args, 2, ("--max-count=%d"):format(skip + per_page + 1))
+    drop = skip
+  else
+    table.insert(args, 2, ("--max-count=%d"):format(per_page + 1))
+    table.insert(args, 2, ("--skip=%d"):format(skip))
+  end
+  local names
+  if opts.follow then
+    names = { "log", "-z", "--no-show-signature", "--no-color", "--format=%x1e%H", "--name-status", "--follow" }
+    table.insert(names, 2, ("--max-count=%d"):format(skip + per_page + 1))
+    if opts.first_parent then
+      table.insert(names, "--first-parent")
+    end
+    if opts.rev then
+      table.insert(names, opts.rev)
+    end
+    names = common.with_paths(names, opts.paths)
+  end
   return task.run(function()
+    local paths_task = names and runner.run(root, names) or nil
     local res, rerr = runner.run(root, args):await()
     if not res then
       if unborn(rerr) then
@@ -78,9 +124,19 @@ function M.list(root, opts)
       return nil, rerr
     end
     local items = parse.parse(res.stdout)
+    if drop > 0 then
+      items = vim.list_slice(items, drop + 1)
+    end
     local more = #items > per_page
     if more then
       items[#items] = nil
+    end
+    if paths_task then
+      local named, nerr = paths_task:await()
+      if not named then
+        return nil, nerr
+      end
+      attach_paths(items, parse.paths(named.stdout), opts.paths[1])
     end
     return { items = items, next = more and skip + per_page or nil }
   end)

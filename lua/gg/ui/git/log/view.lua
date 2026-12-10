@@ -1,4 +1,5 @@
---- The git log screen (`l` in the status view, `:GG log [rev]`): the
+--- The git log screen (`l` in the status view, `:GG log [rev] [file]`;
+--- of one file, its history across renames: `:GG log %`, `l` in blame): the
 --- commit graph, 100 commits at a time, `P` loads more; `a` shows every
 --- branch or only the current one; `<CR>` opens a commit in the diff
 --- viewer (on commits selected in visual mode, the diff between the
@@ -26,6 +27,7 @@ M.PER_PAGE = 100
 ---@field rev? string default HEAD
 ---@field paths? string[]
 ---@field all? boolean every branch, tag and remote branch
+---@field follow? boolean the history of one file across renames (default: when `paths` holds one file)
 
 ---@class gg.ui.git.LogView
 ---@field ctx gg.ui.git.Ctx
@@ -55,6 +57,7 @@ function M.open(ctx, opts)
       root = ctx.root,
       rev = opts.rev,
       paths = opts.paths,
+      follow = (opts.follow ~= false and opts.paths and #opts.paths == 1) or nil,
       all = opts.all or nil,
       commits = {},
       status = "loading",
@@ -105,7 +108,7 @@ end
 ---@private
 function View:_page(skip, done)
   local d = self.data
-  local opts = { rev = d.rev, paths = d.paths, all = d.all, graph = true, skip = skip, per_page = M.PER_PAGE }
+  local opts = { rev = d.rev, paths = d.paths, follow = d.follow, all = d.all, graph = true, skip = skip, per_page = M.PER_PAGE }
   self:_run("page", git.log.list(self.root, opts), done)
 end
 
@@ -313,6 +316,37 @@ function View:commit()
   return info and info.commit or nil
 end
 
+--- `<CR>` on a commit: its diff; in a file's history, only the file's,
+--- and `[c` / `]c` there step to the file's change before / after it.
+---@param c gg.git.Commit
+function View:open_commit(c)
+  local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg }
+  local d = self.data
+  if not d.follow then
+    return source.open(ctx, { root = self.root, kind = "commit", rev = c.sha, commit = c })
+  end
+  local index = 1
+  for i, x in ipairs(d.commits) do
+    if x.sha == c.sha then
+      index = i
+    end
+  end
+  source.open(ctx, {
+    root = self.root,
+    kind = "commit",
+    rev = c.sha,
+    commit = c,
+    history = {
+      file = d.paths[1],
+      commits = d.commits,
+      index = index,
+      more = function()
+        return d.more
+      end,
+    },
+  })
+end
+
 --- The commits on rows `first..last`, top to bottom.
 ---@param first integer
 ---@param last integer
@@ -349,7 +383,7 @@ function View:_maps()
     end
     local c = self:commit()
     if c then
-      source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = "commit", rev = c.sha, commit = c })
+      self:open_commit(c)
     end
   end, "Diff of the commit")
   for _, lhs in ipairs(picker.lhs_list(k.open_item)) do

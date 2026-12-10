@@ -31,6 +31,14 @@ local M = {}
 ---@field to? string|nil revs: the new side (nil: the working tree)
 ---@field range? gg.ui.git.Range revs: the commits selected in the log or the status (`gg.ui.git.compare`)
 ---@field path? string the file to open on
+---@field paths? string[] commit: only these files
+---@field history? gg.ui.git.History commit: a step of a file's history (`[c` / `]c` step to its other changes)
+
+---@class gg.ui.git.History
+---@field file string the file, as it is named now
+---@field commits gg.git.Commit[] the history's commits, newest first (with `path` / `old_path`, `gg.git.log` follow)
+---@field index integer the commit shown
+---@field more? fun(): boolean the history has more commits than `commits`
 
 M.TITLES = {
   worktree = "Unstaged changes",
@@ -214,6 +222,16 @@ local function draw_header(dv, opts, state)
         m:add(" · " .. ago, "GitlabDetailMuted")
       end
       d:line(m)
+      local hist = opts.history
+      if hist then
+        local n = #hist.commits .. ((hist.more and hist.more()) and "+" or "")
+        local hl = line.new():add(" "):add(("change %d of %s"):format(#hist.commits - hist.index + 1, n), "GitlabDetailMuted")
+        hl:add("  "):add(opts.paths and opts.paths[1] or hist.file, "GitlabDetailTitle")
+        if opts.paths and opts.paths[2] then
+          hl:add("  ← " .. opts.paths[2], "GitlabDetailMuted")
+        end
+        d:line(hl)
+      end
     else
       d:text(" " .. (opts.rev or ""), "GitlabSha")
     end
@@ -222,7 +240,7 @@ local function draw_header(dv, opts, state)
   if dv.status == "ready" then
     table.insert(meta, { ("%d file%s"):format(#dv.list, #dv.list == 1 and "" or "s") })
   end
-  h:set_header(d, header.border_title(width, "git › " .. name_of(opts.root) .. " › ", "diff", meta))
+  h:set_header(d, header.border_title(width, "git › " .. name_of(opts.root) .. " › ", opts.history and "history" or "diff", meta))
 end
 
 -- the diff's sections (and the untracked files of the working tree)
@@ -247,7 +265,7 @@ local function load_task(opts)
   elseif opts.kind == "revs" then
     t = git.diff.revs(root, opts.from, opts.to)
   else
-    t = git.diff.commit(root, opts.rev)
+    t = git.diff.commit(root, opts.rev, { paths = opts.paths })
   end
   return task.run(function()
     local sections, err = t:await()
@@ -256,6 +274,19 @@ local function load_task(opts)
     end
     return { sections = sections }
   end)
+end
+
+--- The paths of a file's history at commit `c`: its name there, and its
+--- name before when `c` renamed it.
+---@param c gg.git.Commit
+---@param file string the file's name now
+---@return string[]
+function M.history_paths(c, file)
+  local out = { c.path or file }
+  if c.old_path and c.old_path ~= out[1] then
+    table.insert(out, c.old_path)
+  end
+  return out
 end
 
 --- The viewer's spec of a git diff.
@@ -344,6 +375,40 @@ function M.spec(ctx, opts)
   end
 
   local actions = {}
+  local hist = opts.kind == "commit" and opts.history or nil
+  -- show the history's commit `i`
+  local function step(dv, i)
+    local c = hist.commits[i]
+    hist.index = i
+    opts.rev, opts.paths, state.commit = c.sha, M.history_paths(c, hist.file), c
+    dv.want_path = opts.paths[1]
+    dv:load()
+    draw_header(dv, opts, state)
+  end
+  if hist then
+    opts.paths = M.history_paths(hist.commits[hist.index], hist.file)
+    opts.path = opts.path or opts.paths[1]
+    table.insert(actions, {
+      key = k.git_history_older,
+      desc = "Older",
+      run = function(dv)
+        if hist.index >= #hist.commits then
+          return act.refuse(hist.more and hist.more() and "The older changes are not loaded yet: [P] in the history" or "The file's first change")
+        end
+        step(dv, hist.index + 1)
+      end,
+    })
+    table.insert(actions, {
+      key = k.git_history_newer,
+      desc = "Newer",
+      run = function(dv)
+        if hist.index <= 1 then
+          return act.refuse("The file's latest change")
+        end
+        step(dv, hist.index - 1)
+      end,
+    })
+  end
   if opts.kind == "worktree" then
     table.insert(actions, {
       key = k.git_stage,

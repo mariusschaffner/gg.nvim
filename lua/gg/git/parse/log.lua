@@ -24,6 +24,8 @@ local M = {}
 ---@field refs gg.git.Decoration[]
 ---@field subject string
 ---@field body string the message after the subject, trimmed ("" when none)
+---@field path string|nil with `follow`: the followed file's path at this commit
+---@field old_path string|nil with `follow`: its path before, when this commit renamed or copied it
 
 local SEP = "\31"
 
@@ -118,6 +120,28 @@ function M.parse(text)
     end
   end
   return out
+end
+
+--- Parse `log -z --format=%x1e%H --name-status` of a followed file: the
+--- file's path at each commit (`old_path` too when the commit renamed or
+--- copied it). Commits without a change of the file (merges) are left out.
+---@param out string
+---@return table<string, { path: string, old_path?: string }>
+function M.paths(out)
+  local map = {}
+  for _, rec in ipairs(vim.split(out or "", "\30", { plain = true })) do
+    local sha, rest = rec:match("^(%x+)%z\n?(.*)$")
+    if sha then
+      local f = vim.split(rest, "\0", { plain = true })
+      local status = f[1] or ""
+      if status:match("^[RC]") and f[3] and f[3] ~= "" then
+        map[sha] = { path = f[3], old_path = f[2] }
+      elseif f[2] and f[2] ~= "" then
+        map[sha] = { path = f[2] }
+      end
+    end
+  end
+  return map
 end
 
 return M

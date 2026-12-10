@@ -62,6 +62,28 @@ function M.target(root)
   end)
 end
 
+--- The branches whose merge request is merged: the project's last 100
+--- merged merge requests, by source branch (the newest wins).
+---@param target { host: string, project: string }
+---@return gg.Task resolves with table<string, { iid: integer, sha: string|nil }> branch -> its merged merge request
+function M.merged_branches(target)
+  return task.run(function()
+    local page, err = gg.merge_requests
+      .list({ host = target.host, project = target.project, state = "merged", order_by = "updated_at", sort = "desc" }, { per_page = 100 })
+      :await()
+    if err then
+      return nil, err
+    end
+    local out = {}
+    for _, mr in ipairs(page.items or {}) do
+      if mr.source_branch and not out[mr.source_branch] then
+        out[mr.source_branch] = { iid = mr.iid, sha = mr.sha }
+      end
+    end
+    return out
+  end)
+end
+
 --- The remote of `root` that points to `host` / `project_path`, or nil.
 ---@param root string
 ---@param host string

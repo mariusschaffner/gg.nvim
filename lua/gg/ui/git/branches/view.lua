@@ -1,9 +1,12 @@
 --- The git branches screen (`b` in the status view, `:GG branches`): switch
 --- (`<CR>`), create (`n`), rename (`r`), delete (`x`), set the upstream
---- (`u`) and the log of a branch (`l`). See `docs/git_log_design_spec.md`.
+--- (`u`), the log of a branch (`l`), fetch with prune (`f`) and clean up
+--- (`X`: delete the merged and gone branches). See
+--- `docs/git_log_design_spec.md`.
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
+local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
 local picker = require("gg.ui.components.picker")
@@ -76,21 +79,36 @@ function View:_run(name, t, done)
   end)
 end
 
---- (Re)load the refs and the branch line.
+--- (Re)load the refs (marked merged into the default branch) and the
+--- branch line; then, with a GitLab project, the merged merge requests.
 function View:load()
   local d = self.data
   local root = self.root
   self:_run(
     "load",
-    git.task.all({ git.refs.list(root), git.status.get(root, { untracked = "no" }) }),
+    git.task.run(function()
+      local default = git.refs.default(root):await()
+      local res, err = git.task.all({ git.refs.list(root, { merged = default or nil }), git.status.get(root, { untracked = "no" }) }):await()
+      if err then
+        return nil, err
+      end
+      return { refs = res[1], status = res[2], default = default or nil }
+    end),
     function(res, err)
       if err then
         d.status, d.err = "error", err.message or tostring(err)
         return self:render()
       end
       d.status, d.err = "ready", nil
-      d.sections = render.sections(res[1])
-      d.branch = res[2].branch
+      d.refs = res.refs
+      d.default = res.default
+      d.default_local = render.default_local(res.default, res.refs)
+      d.sections = render.sections(res.refs)
+      d.branch = res.status.branch
+      if self.merged_mrs then
+        d.mrs = render.mr_merged(d.refs, self.merged_mrs)
+      end
+      self:_gitlab()
       self:render()
       if not self.placed then
         self.placed = true
@@ -185,6 +203,10 @@ function View:hints(context)
   elseif context == "section" then
     add(k.toggle_fold, "Fold")
   end
+  if #self:stale() > 0 then
+    add(k.git_cleanup, "Clean up")
+  end
+  add(k.git_fetch, "Fetch")
   return list
 end
 
@@ -197,6 +219,80 @@ function View:_hints(force)
   end
   self.hint_context = context
   self.h:set_hints(M.TAB, self:hints(context))
+end
+
+-- once per screen: the merged merge requests of the GitLab project, if
+-- the repository has one (silent without)
+---@private
+function View:_gitlab()
+  if self.gitlab_asked then
+    return
+  end
+  self.gitlab_asked = true
+  self:_run(
+    "gitlab",
+    git.task.run(function()
+      local target = gitlab.target(self.root):await()
+      if not target then
+        return false
+      end
+      return gitlab.merged_branches(target):await()
+    end),
+    function(merged)
+      if not merged then
+        return
+      end
+      self.merged_mrs = merged
+      self.data.mrs = render.mr_merged(self.data.refs or {}, merged)
+      self:render()
+    end
+  )
+end
+
+--- The local branches `X` deletes (see `render.stale`).
+---@return gg.ui.git.Stale[]
+function View:stale()
+  return render.stale(self.data.refs or {}, self.data.default, self.data.mrs)
+end
+
+--- `X`: delete the merged branches, those whose upstream is gone and those
+--- whose merge request is merged, after one confirm that lists them.
+function View:cleanup()
+  local list = self:stale()
+  if #list == 0 then
+    return act.refuse("No merged or gone branches")
+  end
+  local lines, forced = {}, 0
+  for _, s in ipairs(list) do
+    table.insert(lines, ("  %s  (%s%s)"):format(s.ref.name, s.why, s.force and ", not merged into " .. (self.data.default_local or "the default branch") or ""))
+    forced = forced + (s.force and 1 or 0)
+  end
+  local q = ("Delete %d branch%s?\n%s"):format(#list, #list == 1 and "" or "es", table.concat(lines, "\n"))
+  confirm.ask(q, function()
+    local root = self.root
+    self:_change("Clean up", function()
+      return git.task.run(function()
+        local n = 0
+        for _, s in ipairs(list) do
+          local _, err = git.refs.delete(root, s.ref.name, { force = s.force }):await()
+          if err then
+            return nil, err
+          end
+          n = n + 1
+        end
+        return n
+      end)
+    end, ("Deleted %d branch%s"):format(#list, #list == 1 and "" or "es"))
+  end)
+end
+
+--- `f`: fetch every remote and prune the remote branches that are gone.
+function View:fetch()
+  require("gg.ui.git.remote").fetch(self.ctx, { all = true, prune = true }, function()
+    if not self.h.closed then
+      self:load()
+    end
+  end)
 end
 
 --- The ref under the cursor, or nil (says why).
@@ -426,6 +522,12 @@ function View:_maps()
   m(k.toggle_fold, function()
     self:toggle_fold()
   end, "Fold the section")
+  m(k.git_cleanup, function()
+    self:cleanup()
+  end, "Delete the merged and gone branches")
+  m(k.git_fetch, function()
+    self:fetch()
+  end, "Fetch and prune")
   m(k.git_rebase_onto, function()
     local r = self:ref({ branch = true, remote = true, tag = true }, "Put the cursor on a branch or a tag")
     if not r then

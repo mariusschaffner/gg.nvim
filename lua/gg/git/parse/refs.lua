@@ -14,6 +14,7 @@ local M = {}
 ---@field ahead integer|nil commits not on the upstream
 ---@field behind integer|nil commits only on the upstream
 ---@field gone boolean the upstream is configured but no longer exists
+---@field merged boolean|nil a local branch merged into `refs.list`'s `opts.merged`
 ---@field remote string|nil for a remote branch: the remote ("origin")
 ---@field symref string|nil short name it points to (e.g. "origin/HEAD" -> "origin/main")
 ---@field subject string subject of the commit (or of the tag message)

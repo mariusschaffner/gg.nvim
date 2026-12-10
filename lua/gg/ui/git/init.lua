@@ -271,7 +271,8 @@ function M.command(args)
         end)
       end)
     elseif sub == "fetch" then
-      require("gg.ui.git.remote").fetch({ root = root }, { all = rest[1] == "--all" })
+      local prune = vim.tbl_contains(rest, "--prune") or (cfg().git or {}).fetch_prune
+      require("gg.ui.git.remote").fetch({ root = root }, { all = vim.tbl_contains(rest, "--all"), prune = prune })
     elseif sub == "pull" then
       require("gg.ui.git.remote").pull({ root = root })
     elseif sub == "push" then
@@ -335,8 +336,8 @@ function M.complete(arglead, cmdline)
         table.insert(out, s)
       end
     end
-  elseif (words[2] == "diff" or words[2] == "log" or words[2] == "rebase") and n == 2 then
-    local words_of = { diff = { "--staged" }, log = { "--all" }, rebase = M.REBASE_WORDS }
+  elseif (words[2] == "diff" or words[2] == "log" or words[2] == "rebase" or words[2] == "fetch") and n == 2 then
+    local words_of = { diff = { "--staged" }, log = { "--all" }, rebase = M.REBASE_WORDS, fetch = { "--all", "--prune" } }
     for _, s in ipairs(words_of[words[2]]) do
       if s:sub(1, #arglead) == arglead then
         table.insert(out, s)

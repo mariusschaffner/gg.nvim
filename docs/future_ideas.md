@@ -11,7 +11,10 @@ Already there, for reference:
 - **Screens:** status, log, branches, the diff viewer, the commit popup
   and the rebase editor; blame as a gitsigns-like column beside the file.
 - **Remotes:** fetch, pull and push, including a force push with a lease.
-- **Stashes:** stash everything, then apply, pop or drop a stash.
+- **Stashes:** stash a file, a selection, a section or everything; apply,
+  pop, drop, rename a stash or make a branch from it (section 9).
+- **Housekeeping:** merged and gone branches marked and cleaned up with
+  `X`; fetch with `--prune` (section 10).
 - **Branches:** create, rename, delete, switch, set the upstream.
 - **Operations:** rebase, and any merge, cherry-pick or revert in progress
   can be continued, skipped or aborted from the status (section 0).
@@ -37,8 +40,8 @@ Order of the sections = suggested priority.
 | 6 | Reflog | open |
 | 7 | Comparing two refs | partly done: commits selected in the log / status |
 | 8 | File history | done, except the history of a line (`log -L`) |
-| 9 | More stash control | open |
-| 10 | Branch housekeeping | open |
+| 9 | More stash control | done |
+| 10 | Branch housekeeping | done |
 
 ---
 
@@ -351,6 +354,12 @@ the file's history answers it per change.
 
 ## 9. More stash control
 
+**Done.** `Z` in the status stashes the file under the cursor, the
+selected files or a section (untracked; unstaged with `keep_index`;
+staged with `--staged`), always with a message prompt. On a stash, `n`
+makes a branch from it and `r` renames it (`gg.git.stash.branch`,
+`gg.git.stash.rename`). See `:help gg-ui-git-status`.
+
 **Why:** the UI stashes everything. The git layer already supports
 `paths` and `keep_index`.
 
@@ -373,6 +382,15 @@ that exist already.
 ---
 
 ## 10. Branch housekeeping
+
+**Done.** The branches view marks local branches `default`, `merged`
+(into the default branch, `gg.git.refs.default`) and, with a GitLab
+project, `!12 merged` (only when the merged MR ends at the branch's tip,
+so a branch that got new commits is not touched). `X` deletes the
+merged, MR-merged and gone branches after one confirm that lists them;
+the unmerged ones are forced. `f` there fetches with `--prune`;
+elsewhere `:GG fetch --prune` or the option `git.fetch_prune`. See
+`:help gg-ui-git-branches`.
 
 **Why:** after merge requests are merged, local branches pile up.
 

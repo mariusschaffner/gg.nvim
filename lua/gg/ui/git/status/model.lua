@@ -138,6 +138,38 @@ function M.paths(section)
   return out
 end
 
+---@class gg.ui.git.StashPlan what `Z` stashes
+---@field what string for the prompt and the notice: "a.txt", "the staged changes", ...
+---@field opts { include_untracked?: boolean, keep_index?: boolean, staged?: boolean, paths?: string[] } `gg.git.stash.push`'s
+
+--- What `Z` stashes: `files` (rows of one section, the selection or the
+--- row under the cursor), else a section's title (`section`), else every
+--- change. The unstaged changes keep the staged ones in place (they are in
+--- the stash too, `--keep-index`); the staged changes alone are `--staged`.
+---@param section? gg.ui.git.Section the section whose title is under the cursor
+---@param files? gg.ui.git.Item[] file rows of one section
+---@return gg.ui.git.StashPlan
+function M.stash_plan(section, files)
+  if files and #files > 0 then
+    local paths, untracked = {}, false
+    for _, it in ipairs(files) do
+      table.insert(paths, it.path)
+      untracked = untracked or it.section == "untracked"
+    end
+    local what = #paths == 1 and paths[1] or (#paths .. " files")
+    return { what = what, opts = { paths = paths, include_untracked = untracked or nil } }
+  end
+  local key = section and section.key
+  if key == "untracked" then
+    return { what = "the untracked files", opts = { paths = M.paths(section), include_untracked = true } }
+  elseif key == "unstaged" then
+    return { what = "the unstaged changes (the staged stay)", opts = { keep_index = true } }
+  elseif key == "staged" then
+    return { what = "the staged changes", opts = { staged = true } }
+  end
+  return { what = "every change", opts = { include_untracked = true } }
+end
+
 --- Patch parts (`gg.git.PatchPart`) from selected diff lines: each selection
 --- names a hunk index and a line index in it; lines of one hunk become one
 --- part from the first to the last selected line.

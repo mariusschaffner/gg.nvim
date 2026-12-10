@@ -3,6 +3,7 @@
 -- log, branches, blame and `:GG`.
 local H = require("tests.helpers")
 local config = require("gg.ui.config")
+local confirm = require("gg.ui.components.confirm")
 local stack = require("gg.ui.components.stack")
 local eq = MiniTest.expect.equality
 
@@ -522,7 +523,7 @@ T["status: <Esc><Esc> leaves the commit popup, asking when something was written
   vim.api.nvim_buf_set_lines(commit_popup().title.buf, 0, -1, false, { "wip" })
   answer("n")
   local asked
-  local confirm = require("gg.ui.components.confirm")
+
   local ask = confirm.ask
   confirm.ask = function(q)
     asked = q
@@ -574,6 +575,60 @@ T["status: stash, apply, pop and drop"] = function()
     return not has(v, "Stashes")
   end)
   eq(vim.trim((H.git(root, { "stash", "list" }))), "")
+end
+
+T["status: stash a file, a section, a selection; branch from and rename a stash"] = function()
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.write(root, "keep.txt", { "K" })
+  H.write(root, "b.txt", { "staged" })
+  H.git(root, { "add", "b.txt" })
+  local v = status()
+  -- the unstaged section: the staged file stays
+  on(v, "Unstaged")
+  answer("unstaged only")
+  keys("Z")
+  reloaded(v, function()
+    return has(v, "On main: unstaged only")
+  end)
+  eq(porcelain(), "A  b.txt")
+  H.git(root, { "stash", "pop" })
+  -- a selection of two unstaged files: only those
+  H.write(root, "new.txt", { "untracked" })
+  v:load()
+  reloaded(v, function()
+    return has(v, " M   keep.txt") and has(v, "new.txt")
+  end)
+  local a, b = row_of(v, " M   a.txt"), row_of(v, " M   keep.txt")
+  v.h:set_cursor(a)
+  answer("")
+  keys("V" .. (b - a) .. "jZ")
+  reloaded(v, function()
+    return has(v, " ▾ Stashes 1")
+  end)
+  eq(last_notice(), "gg.ui: Stashed 2 files")
+  eq(vim.split(porcelain(), "\n"), { "A  b.txt", "?? new.txt" })
+  -- rename, then a branch from it
+  on(v, "stash@{0}")
+  answer("renamed")
+  keys("r")
+  reloaded(v, function()
+    return has(v, "renamed")
+  end)
+  eq(vim.trim((H.git(root, { "stash", "list", "--format=%gs" }))), "renamed")
+  H.git(root, { "stash", "push", "--include-untracked", "-m", "clear" })
+  H.git(root, { "stash", "drop", "stash@{0}" })
+  v:load()
+  reloaded(v, function()
+    return not has(v, "Staged") and has(v, "renamed")
+  end)
+  on(v, "renamed")
+  answer("from-stash")
+  keys("n")
+  reloaded(v, function()
+    return vim.trim((H.git(root, { "branch", "--show-current" }))) == "from-stash" and not has(v, "Stashes")
+  end)
+  -- `stash branch` restores the index the stash recorded too
+  eq(porcelain(), "M a.txt\nA  b.txt\n M keep.txt")
 end
 
 T["status: refreshes after a write while on top"] = function()
@@ -804,7 +859,52 @@ T["branches: the hints follow the row"] = function()
   eq(tag:find("Check out", 1, true) ~= nil, true)
   eq(tag:find("Rename", 1, true), nil)
   eq(tag:find("Upstream", 1, true), nil)
-  eq(v:hints("section")[#v:hints("section")].desc, "Fold")
+  local sec = vim.tbl_map(function(x)
+    return x.desc
+  end, v:hints("section"))
+  eq(vim.list_slice(sec, #sec - 2), { "Fold", "Clean up", "Fetch" })
+end
+
+T["branches: marks merged and gone branches; X deletes them after one confirm"] = function()
+  H.git(root, { "branch", "done" })
+  H.git(root, { "switch", "-q", "-c", "open" })
+  H.write(root, "o.txt", { "o" })
+  H.commit_all(root, "open work")
+  H.git(root, { "switch", "-q", "-c", "gone" })
+  H.write(root, "g.txt", { "g" })
+  H.commit_all(root, "gone work")
+  H.git(root, { "switch", "-q", "main" })
+  H.git(root, { "remote", "add", "origin", root .. "/nowhere" })
+  H.git(root, { "config", "branch.gone.remote", "origin" })
+  H.git(root, { "config", "branch.gone.merge", "refs/heads/gone" })
+  local v = open("gg.ui.git.branches.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  eq(v.data.default_local, "main")
+  local function row(name)
+    return content(v)[row_of(v, " " .. name .. " ")]
+  end
+  eq(row("done"):find("merged", 1, true) ~= nil, true)
+  eq(row("main"):find("default", 1, true) ~= nil, true)
+  eq(row("open"):find("merged", 1, true), nil)
+  eq(row("gone"):find("gone", 1, true) ~= nil, true)
+  local asked
+  local ask = confirm.ask
+  confirm.ask = function(q, yes)
+    asked = q
+    yes()
+  end
+  keys("X")
+  confirm.ask = ask
+  eq(vim.split(asked, "\n"), { "Delete 2 branches?", "  done  (merged)", "  gone  (upstream gone, not merged into main)" })
+  H.wait_for(function()
+    return not has(v, "  done ") and not has(v, "  gone ")
+  end)
+  eq(vim.trim((H.git(root, { "branch", "--format=%(refname:short)" }))), "main\nopen")
+  eq(last_notice(), "gg.ui: Deleted 2 branches")
+  keys("X")
+  eq(last_notice(), "gg.ui: No merged or gone branches")
 end
 
 T["branches: create, switch, rename, delete"] = function()

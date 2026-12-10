@@ -119,7 +119,8 @@ local M = {}
 ---@field git_branches gg.ui.Keymap Git status: the branches screen (default "b")
 ---@field git_log gg.ui.Keymap Git status and branches: the log (default "l")
 ---@field git_blame gg.ui.Keymap Git status: blame the file under the cursor (default "B")
----@field git_fetch gg.ui.Keymap Git: fetch (default "f")
+---@field git_fetch gg.ui.Keymap Git: fetch (default "f"; in the branches view with `--prune`)
+---@field git_cleanup gg.ui.Keymap Git branches: delete the branches merged or whose upstream is gone (asks first) (default "X")
 ---@field git_pull gg.ui.Keymap Git: pull, fast-forward only (default "p")
 ---@field git_push gg.ui.Keymap Git: push the current branch (default "P")
 ---@field git_log_all gg.ui.Keymap Git log: every branch, or only the current one (default "a")
@@ -174,6 +175,7 @@ local M = {}
 ---@class gg.ui.GitConfig
 ---@field offer_merge_request boolean after the first push of a branch without a merge request, offer to create one
 ---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
+---@field fetch_prune boolean a fetch also removes the remote branches deleted on the remote (`--prune`; the branches view's `f` always does)
 
 ---@class gg.ui.Order
 ---@field top? fun(a: gg.Issue, b: gg.Issue): boolean issues without a milestone
@@ -312,6 +314,7 @@ local function defaults()
       git_log = "l",
       git_blame = "B",
       git_fetch = "f",
+      git_cleanup = "X",
       git_pull = "p",
       git_push = "P",
       git_log_all = "a",
@@ -371,6 +374,7 @@ local function defaults()
     git = {
       offer_merge_request = true,
       log_pipelines = false,
+      fetch_prune = false,
     },
   }
 end
@@ -471,7 +475,7 @@ local function check_git(g)
   if type(g) ~= "table" then
     return fail("git", "must be a table")
   end
-  local known = { offer_merge_request = true, log_pipelines = true }
+  local known = { offer_merge_request = true, log_pipelines = true, fetch_prune = true }
   for k, v in pairs(g) do
     if not known[k] then
       return fail("git." .. tostring(k), "unknown option")

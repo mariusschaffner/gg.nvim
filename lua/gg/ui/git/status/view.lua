@@ -433,6 +433,8 @@ function View:hints(context)
     add(k.git_stash_apply, "Apply")
     add(k.git_stash_pop, "Pop")
     add(k.git_discard, "Drop")
+    add(k.git_new_branch, "Branch")
+    add(k.git_rebase, "Rename")
   elseif section == "commits" then
     add(k.open_item, "Diff")
     table.insert(list, { key = "V", desc = "Select to compare" })
@@ -455,6 +457,7 @@ function View:hints(context)
     end
     add(k.git_inline_diff, kind == "open" and "Hide diff" or "Diff")
     add(k.open_item, "Diff view")
+    add(k.git_stash, "Stash")
     add(k.open_file, "Edit")
     if section ~= "untracked" then
       add(k.git_blame, "Blame")
@@ -1005,20 +1008,83 @@ end
 
 -- ---------------------------------------------------------------- stashes
 
---- `Z`: stash every change, untracked files included (asks for a message).
-function View:stash()
+--- `Z`: stash (asks for a message) the file under the cursor, the files
+--- selected (`first..last`), the changes of the section whose title is
+--- under the cursor, else every change (`model.stash_plan`).
+---@param first? integer
+---@param last? integer
+function View:stash(first, last)
   if model.clean(self.data.sections) then
     return act.refuse("Nothing to stash")
   end
-  confirm.input({ prompt = "Stash message (empty: none): " }, function(msg)
+  local files, section = {}, nil
+  if first then
+    for _, r in ipairs(self:_rows(first, last)) do
+      local it = r.kind == "item" and r.item
+      if it and it.path and (it.section == "untracked" or it.section == "unstaged" or it.section == "staged") then
+        if files[1] and files[1].section ~= it.section then
+          return act.refuse("Select files of one section")
+        end
+        table.insert(files, it)
+      end
+    end
+    if #files == 0 then
+      return act.refuse("No file selected")
+    end
+  else
+    local info = self.h:current()
+    local it = info and info.item
+    if it and it.path and (it.section == "untracked" or it.section == "unstaged" or it.section == "staged") then
+      files = { it }
+    elseif info and info.kind == "section" then
+      section = self:_section(info)
+    end
+  end
+  local plan = model.stash_plan(section, files)
+  confirm.input({ prompt = ("Stash %s · message (empty: none): "):format(plan.what) }, function(msg)
     if msg == nil then
       return
     end
     self:_change("Stash", function()
-      return git.stash.push(self.root, { message = vim.trim(msg), include_untracked = true })
+      return git.stash.push(self.root, vim.tbl_extend("force", plan.opts, { message = vim.trim(msg) }))
     end, function(ok)
-      return ok and "Stashed the changes" or "Nothing to stash"
+      return ok and ("Stashed " .. plan.what) or "Nothing to stash"
     end)
+  end)
+end
+
+--- `n` on a stash: a new branch where it was made, with it applied there
+--- (asks for the name).
+function View:branch_stash()
+  local s = self:_stash_under()
+  if not s then
+    return
+  end
+  confirm.input({ prompt = ("New branch from %s: "):format(s.ref) }, function(name)
+    name = name and vim.trim(name) or ""
+    if name == "" then
+      return
+    end
+    self:_change("Branch", function()
+      return git.stash.branch(self.root, name, s.index)
+    end, ("Switched to %s with %s applied"):format(name, s.ref))
+  end)
+end
+
+--- `r` on a stash: a new message for it (it becomes the newest stash).
+function View:rename_stash()
+  local s = self:_stash_under()
+  if not s then
+    return
+  end
+  confirm.input({ prompt = ("New message for %s: "):format(s.ref), default = s.message }, function(msg)
+    msg = msg and vim.trim(msg) or ""
+    if msg == "" or msg == s.message then
+      return
+    end
+    self:_change("Rename", function()
+      return git.stash.rename(self.root, s.index, msg)
+    end, "Renamed " .. s.ref)
   end)
 end
 
@@ -1235,7 +1301,13 @@ function View:_maps()
   end, "Amend the last commit")
   m(k.git_stash, function()
     self:stash()
-  end, "Stash every change")
+  end, "Stash: the file, the section, or every change")
+  v(k.git_stash, function(first, last)
+    self:stash(first, last)
+  end, "Stash the selected files")
+  m(k.git_new_branch, function()
+    self:branch_stash()
+  end, "A new branch from the stash")
   m(k.git_stash_apply, function()
     self:apply_stash(false)
   end, "Apply the stash")
@@ -1252,7 +1324,7 @@ function View:_maps()
     self:blame()
   end, "Blame the file")
   m(k.git_fetch, function()
-    remote.fetch(self:_remote(), nil, function()
+    remote.fetch(self:_remote(), { prune = (self.ctx.cfg.git or {}).fetch_prune }, function()
       self:load()
     end)
   end, "Fetch")
@@ -1275,6 +1347,11 @@ function View:_maps()
   end, "The branch's pipeline")
   for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
     m(k[name], function()
+      -- `r` on a stash renames it
+      local info = self.h:current()
+      if name == "git_rebase" and info and info.item and info.item.stash then
+        return self:rename_stash()
+      end
       self:rebase(what)
     end, ({ above = "Rebase the commits above", fixup = "Fix up the commit", reword = "Reword the commit", drop = "Drop the commit" })[what])
   end

@@ -956,7 +956,12 @@ gg.git.refs.list({root}, {opts})                          *gg.git.refs.list()*
     `opts.sort`, a `for-each-ref --sort` key, default "refname"). Each is
     `{ ref, name, kind, sha, commit, current, upstream, ahead, behind,
     gone, remote, symref, subject, date }`. Remote HEAD aliases are left
-    out.
+    out. With `opts.merged` (a revision) each local branch also has
+    `merged`: whether it is merged into that revision.
+gg.git.refs.default({root}, {remote})                  *gg.git.refs.default()*
+    The default branch: what `<remote>/HEAD` points to ({remote} default
+    "origin"), e.g. "origin/main"; without it the first local branch of
+    main, master and trunk; else nil.
 gg.git.refs.current({root})                            *gg.git.refs.current()*
     The current branch, or false when HEAD is detached.
 gg.git.refs.create({root}, {name}, {opts})              *gg.git.refs.create()*
@@ -1053,14 +1058,23 @@ STASHES                                                        *gg-git-stash*
 gg.git.stash.list({root})                                *gg.git.stash.list()*
     `{ index, ref, sha, date, branch, message }[]`, newest first.
 gg.git.stash.push({root}, {opts})                        *gg.git.stash.push()*
-    `opts.message`, `include_untracked`, `keep_index`, `paths`. Resolves
-    with false when there was nothing to stash.
+    `opts.message`, `include_untracked`, `keep_index`, `paths`, `staged`
+    (only the staged changes; not with `keep_index` or
+    `include_untracked`). Resolves with false when there was nothing to
+    stash.
 gg.git.stash.apply({root}, {index}, {opts})             *gg.git.stash.apply()*
 gg.git.stash.pop({root}, {index}, {opts})                 *gg.git.stash.pop()*
     Apply stash {index} (0 = the newest); `pop` also drops it.
     `opts.restore_index` stages the staged changes again. Conflicts fail
     with `conflict` and stay in the working tree.
 gg.git.stash.drop({root}, {index})                       *gg.git.stash.drop()*
+gg.git.stash.branch({root}, {name}, {index})           *gg.git.stash.branch()*
+    `git stash branch`: a new branch {name} at the commit the stash was
+    made on, switched to, with the stash applied (its index too) and
+    dropped.
+gg.git.stash.rename({root}, {index}, {message})        *gg.git.stash.rename()*
+    Give stash {index} a new message (it becomes stash@{0}). A missing
+    stash fails with `not_found`.
 
 ------------------------------------------------------------------------------
 REBASES                                                       *gg-git-rebase*
@@ -1219,7 +1233,7 @@ It needs the hosts from |gg-setup|; its own options are separate.
       `:GG diff`            the unstaged changes in the diff viewer;
                             `--staged` the staged ones; `<rev>` the working
                             tree against <rev>; `<a>..<b>` two revisions
-      `:GG fetch [--all]`, `:GG pull`, `:GG push`
+      `:GG fetch [--all] [--prune]`, `:GG pull`, `:GG push`
                             without a screen: a notice when they start,
                             git's progress, the result
       `:GG stash [message]` stash every change (untracked files included)
@@ -1319,7 +1333,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
         git_log_all = "a",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
-        git_delete_branch = "x", git_upstream = "u",
+        git_delete_branch = "x", git_upstream = "u", git_cleanup = "X",
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
         git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
         git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
@@ -1358,6 +1372,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         offer_merge_request = true, -- after a branch's first push without
                                     -- a merge request: offer to create one
         log_pipelines = false,      -- the log shows each commit's pipeline
+        fetch_prune = false,        -- `f` and `:GG fetch` also prune the
+                                    -- remote branches deleted on the
+                                    -- remote (the branches view always)
       },
     })
 <
@@ -1784,8 +1801,13 @@ Git screens                                                      *gg-ui-git*
       `o`           edit the file (closes the screens; on a diff line, at
                     that line)
       `c` / `C`     commit / amend (|gg-ui-git-commit|)
-      `Z`           stash every change, untracked files included (asks
-                    for a message); `a` / `A` on a stash: apply / pop
+      `Z`           stash (asks for a message): the file under the cursor;
+                    on a section's title: the untracked files, the
+                    unstaged changes (the staged stay) or the staged
+                    changes; in visual mode: the selected files of one
+                    section; elsewhere every change, untracked included
+      `a` / `A`     on a stash: apply / pop; `n` a new branch from it
+                    (`git stash branch`); `r` rename it
       `b` `l` `B`   branches, log, blame of the file under the cursor
       `f` `p` `P`   fetch, pull (fast-forward only), push; a branch
                     without an upstream is pushed with `-u` to `origin`
@@ -1964,7 +1986,10 @@ Git screens                                                      *gg-ui-git*
 
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
-    or `gone`), Remote and Tags.
+    or `gone`), Remote and Tags. A local branch is marked `default` (the
+    default branch, |gg.git.refs.default()|), `merged` (into it) or, with
+    a GitLab project, `!12 merged` (its merge request is merged and ends
+    at the branch's tip).
       `<CR>`  switch; a remote branch: to its local branch, or a new one
               that tracks it; a tag: detached (asks first)
       `n`     a new branch from the row (or HEAD), then switch to it
@@ -1974,6 +1999,11 @@ Git screens                                                      *gg-ui-git*
       `u`     choose the upstream of a local branch (or none)
       `o`     rebase the current branch onto the row (|gg-ui-git-rebase|)
       `l`     the log of the row
+      `X`     clean up: delete the branches marked merged, `!12 merged` or
+              whose upstream is `gone`, after one confirm that lists them
+              (those not merged into the default branch are forced); never
+              the current or the default branch
+      `f`     fetch every remote with `--prune`
 
     Rebase                                                 *gg-ui-git-rebase*
     The rebase editor makes the plan of a rebase; nothing runs until `S`.

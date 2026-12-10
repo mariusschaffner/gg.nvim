@@ -318,6 +318,61 @@ T["commit: a failing hook"] = function()
   eq(H.await(git.commit.create(root, "x", { no_verify = true })).subject, "x")
 end
 
+T["stash: only the staged changes, branch from a stash, rename"] = function()
+  H.write(root, "a.txt", "1\n")
+  H.write(root, "b.txt", "1\n")
+  H.commit_all(root, "c1")
+  H.write(root, "a.txt", "staged\n")
+  H.git(root, { "add", "a.txt" })
+  H.write(root, "b.txt", "unstaged\n")
+  eq(H.await(git.stash.push(root, { staged = true, message = "only staged" })), true)
+  -- the unstaged change stays
+  eq(vim.trim((H.git(root, { "status", "--porcelain" }))), "M b.txt")
+  local list = H.await(git.stash.list(root))
+  eq(list[1].message:find("only staged", 1, true) ~= nil, true)
+  local _, err = H.await(git.stash.push(root, { staged = true, keep_index = true }))
+  eq(err.kind, "validation")
+  -- rename: the same changes, a new message, still one stash
+  eq(H.await(git.stash.rename(root, 0, "renamed")), true)
+  list = H.await(git.stash.list(root))
+  eq(#list, 1)
+  eq(list[1].message:find("renamed", 1, true) ~= nil, true)
+  _, err = H.await(git.stash.rename(root, 5, "x"))
+  eq(err.kind, "not_found")
+  _, err = H.await(git.stash.rename(root, 0, " "))
+  eq(err.kind, "validation")
+  -- branch: a new branch with the stash applied, the stash dropped
+  H.git(root, { "checkout", "--", "b.txt" })
+  eq(H.await(git.stash.branch(root, "from-stash", 0)), true)
+  eq(vim.trim((H.git(root, { "branch", "--show-current" }))), "from-stash")
+  eq(H.read(root .. "/a.txt"), "staged\n")
+  eq(#H.await(git.stash.list(root)), 0)
+end
+
+T["refs: merged into a revision, the default branch"] = function()
+  H.commit_all(root, "c1")
+  eq(H.await(git.refs.default(root)), "main")
+  H.git(root, { "branch", "done" })
+  H.git(root, { "switch", "-q", "-c", "open" })
+  H.commit_all(root, "work")
+  H.git(root, { "switch", "-q", "main" })
+  local refs = H.await(git.refs.list(root, { kinds = { "branch" }, merged = "main" }))
+  local merged = {}
+  for _, r in ipairs(refs) do
+    merged[r.name] = r.merged
+  end
+  eq(merged, { main = true, done = true, open = false })
+  eq(H.await(git.refs.list(root, { kinds = { "branch" } }))[1].merged, nil)
+  -- a remote's HEAD wins
+  local bare = H.git_repo({ bare = true })
+  H.git(root, { "remote", "add", "origin", bare })
+  H.git(root, { "push", "-q", "origin", "open" })
+  H.git(root, { "fetch", "-q", "origin" })
+  H.git(root, { "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/open" })
+  eq(H.await(git.refs.default(root)), "origin/open")
+  H.rmrf(bare)
+end
+
 T["stash: push, list, apply, pop, drop"] = function()
   H.write(root, "a.txt", "a")
   H.commit_all(root, "one")

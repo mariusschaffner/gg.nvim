@@ -9,8 +9,10 @@ local M = {}
 local NAMESPACES = { branch = "refs/heads", remote = "refs/remotes", tag = "refs/tags" }
 
 --- List refs. Remote `HEAD` aliases (e.g. "origin/HEAD") are left out.
+--- With `opts.merged` (a revision) each local branch's `merged` says
+--- whether it is merged into it (`for-each-ref --merged`).
 ---@param root string
----@param opts? { kinds?: ("branch"|"remote"|"tag")[], sort?: string } kinds default all three; sort is a `for-each-ref --sort` key (default "refname")
+---@param opts? { kinds?: ("branch"|"remote"|"tag")[], sort?: string, merged?: string } kinds default all three; sort is a `for-each-ref --sort` key (default "refname")
 ---@return gg.Task resolves with gg.git.Ref[]
 function M.list(root, opts)
   opts = opts or {}
@@ -26,24 +28,67 @@ function M.list(root, opts)
   if not err and #namespaces == 0 then
     err = common.invalid("opts.kinds", "must list at least one kind")
   end
-  err = err or common.check_name("opts.sort", opts.sort, true)
+  err = err or common.check_name("opts.sort", opts.sort, true) or common.check_name("opts.merged", opts.merged, true)
   if err then
     return task.failed(err)
   end
   local args = { "for-each-ref", "--format=" .. parse.FORMAT, "--sort=" .. (opts.sort or "refname") }
   vim.list_extend(args, namespaces)
   return task.run(function()
+    local merged_task = opts.merged and runner.run(root, { "for-each-ref", "--format=%(refname)", "--merged=" .. opts.merged, "refs/heads" }) or nil
     local res, rerr = runner.run(root, args):await()
     if not res then
       return nil, rerr
     end
+    local merged
+    if merged_task then
+      local m, merr = merged_task:await()
+      if not m then
+        return nil, merr
+      end
+      merged = {}
+      for _, ref in ipairs(vim.split(m.stdout, "\n", { trimempty = true })) do
+        merged[ref] = true
+      end
+    end
     local out = {}
     for _, r in ipairs(parse.parse(res.stdout)) do
       if not (r.kind == "remote" and r.symref) then
+        if merged and r.kind == "branch" then
+          r.merged = merged[r.ref] == true
+        end
         table.insert(out, r)
       end
     end
     return out
+  end)
+end
+
+--- The repository's default branch: what `<remote>/HEAD` points to
+--- (e.g. "origin/main"), else the first of the local branches "main",
+--- "master", "trunk" that exists; nil when there is none.
+---@param root string
+---@param remote? string default "origin"
+---@return gg.Task resolves with string|nil
+function M.default(root, remote)
+  remote = remote or "origin"
+  local err = common.first(common.check_root(root), common.check_name("remote", remote))
+  if err then
+    return task.failed(err)
+  end
+  return task.run(function()
+    local res = runner.run(root, { "symbolic-ref", "-q", "--short", "refs/remotes/" .. remote .. "/HEAD" }, { ok_codes = { 1, 128 } }):await()
+    local name = res and res.code == 0 and vim.trim(res.stdout) or ""
+    if name ~= "" then
+      return name
+    end
+    for _, b in ipairs({ "main", "master", "trunk" }) do
+      local r = runner.run(root, { "show-ref", "--verify", "-q", "refs/heads/" .. b }, { ok_codes = { 1 } }):await()
+      if r and r.code == 0 then
+        return b
+      end
+    end
+    return nil
   end)
 end
 

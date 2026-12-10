@@ -367,6 +367,55 @@ T["branches render: sections, current first, upstream state"] = function()
   eq(folded.lines[3], " ▾ Remote 1")
 end
 
+T["branches render: the clean-up list and the marks"] = function()
+  local refs = {
+    { kind = "branch", name = "main", current = true, merged = true, sha = "m" },
+    { kind = "branch", name = "done", merged = true, sha = "d" },
+    { kind = "branch", name = "gone", upstream = "origin/gone", gone = true, sha = "g" },
+    { kind = "branch", name = "mr", sha = "r1" },
+    { kind = "branch", name = "mr-continued", sha = "c2" },
+    { kind = "branch", name = "open", sha = "o" },
+    { kind = "branch", name = "trunk", merged = true, sha = "t" },
+    { kind = "remote", name = "origin/trunk", remote = "origin", sha = "t" },
+  }
+  eq(branches_render.default_local("origin/trunk", refs), "trunk")
+  eq(branches_render.default_local("main", refs), "main")
+  eq(branches_render.default_local(nil, refs), nil)
+  local mrs = branches_render.mr_merged(refs, { mr = { iid = 7, sha = "r1" }, ["mr-continued"] = { iid = 8, sha = "c1" } })
+  eq(mrs, { mr = 7 })
+  local stale = branches_render.stale(refs, "origin/trunk", mrs)
+  eq(vim.tbl_map(function(x)
+    return { x.ref.name, x.why, x.force }
+  end, stale), { { "done", "merged", false }, { "gone", "upstream gone", true }, { "mr", "!7 merged", true } })
+  local data = { root = "/r", sections = branches_render.sections(refs), folded = {}, status = "ready", now = NOW, default_local = "trunk", mrs = mrs }
+  local d = branches_render.content(data, 100)
+  local function row(name)
+    for _, l in ipairs(d.lines) do
+      if (l .. " "):find(" " .. name .. " ", 1, true) then
+        return l
+      end
+    end
+  end
+  eq(row("done"):find("merged", 1, true) ~= nil, true)
+  eq(row("mr"):find("!7 merged", 1, true) ~= nil, true)
+  eq(row("trunk"):find("default", 1, true) ~= nil, true)
+  eq(row("main"):find("merged", 1, true), nil)
+  eq(row("open"):find("merged", 1, true), nil)
+end
+
+T["status model: what Z stashes"] = function()
+  local files = {
+    { path = "a.txt", section = "unstaged" },
+    { path = "n.txt", section = "untracked" },
+  }
+  eq(model.stash_plan(nil, { files[1] }), { what = "a.txt", opts = { paths = { "a.txt" } } })
+  eq(model.stash_plan(nil, files), { what = "2 files", opts = { paths = { "a.txt", "n.txt" }, include_untracked = true } })
+  eq(model.stash_plan({ key = "unstaged" }).opts, { keep_index = true })
+  eq(model.stash_plan({ key = "staged" }).opts, { staged = true })
+  eq(model.stash_plan({ key = "untracked", items = { files[2] } }).opts.include_untracked, true)
+  eq(model.stash_plan(nil), { what = "every change", opts = { include_untracked = true } })
+end
+
 T["blame render: a bracket per run of a commit, like gitsigns"] = function()
   local b = {
     lines = {

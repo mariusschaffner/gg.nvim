@@ -128,7 +128,7 @@ upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged
   staged files and their diffs. `C` amends, starting from the last commit's subject (its body is kept).
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
-- `Z` stashes (`a` / `A` apply / pop a stash), `b` the branches, `l` the log, `B` blame, `f` / `p` / `P` fetch, pull
+- `Z` stashes the file, the selected files or a section (`a` / `A` apply / pop a stash, `n` a branch from it, `r` renames it), `b` the branches (`X` deletes the merged and gone ones), `l` the log, `B` blame, `f` / `p` / `P` fetch, pull
   (fast-forward) and push (with `-u` to `origin` for a new branch; a branch that diverged after a rebase is
   force-pushed after asking, with a lease).
 
@@ -270,14 +270,14 @@ repository run one at a time.
 | `gg.git.status` | `get` |
 | `gg.git.diff` | `worktree`, `index`, `revs`, `commit` |
 | `gg.git.log` | `list` (one page), `list_all` (streamed, required limit), `get` |
-| `gg.git.refs` | `list`, `current`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
+| `gg.git.refs` | `list`, `current`, `default`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
 | `gg.git.operation` | `state` (a rebase, merge, cherry-pick or revert in progress), `continue`, `skip`, `abort` |
 | `gg.git.conflict` | `list` (the paths in conflict), `versions` (base, ours, theirs), `take` (one side whole), `remove`, `restore` (write the conflicts again), `style` |
 | `gg.git.rebase` | `range`, `start` (from a plan; no editor), `continue`, `skip`, `abort`, `state`, `undo_target`, `undo`, `fixup` |
 | `gg.git.remote` | `fetch` (also of given refspecs), `pull` (fast-forward by default), `push`, `delete_branch` |
-| `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop` |
+| `gg.git.stash` | `list`, `push`, `apply`, `pop`, `drop`, `branch`, `rename` |
 | `gg.git.blame` | `file` (also of an unsaved buffer) |
 | `gg.git.show` | `file` (at a revision or in the index) |
 

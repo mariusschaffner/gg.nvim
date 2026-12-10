@@ -4,6 +4,19 @@
 
 ### Added
 
+- Stash control in the git status: `Z` stashes the file under the
+  cursor, the selected files (visual mode) or a section (the untracked
+  files; the unstaged changes, the staged ones staying; the staged
+  changes), with a message. On a stash, `n` makes a branch from it and
+  `r` renames it. New `gg.git.stash.branch`, `gg.git.stash.rename` and
+  `staged` for `gg.git.stash.push`.
+- Branch housekeeping in the branches view: local branches are marked
+  `default`, `merged` (into the default branch) and, with a GitLab
+  project, `!12 merged`; `X` deletes the merged, MR-merged and gone
+  branches after one confirm that lists them; `f` fetches with
+  `--prune`. `:GG fetch --prune` and the option `git.fetch_prune` prune
+  elsewhere. New keymap `git_cleanup`, `gg.git.refs.default`, and
+  `merged` for `gg.git.refs.list`.
 - A file's history (`:help gg-ui-git-history`): `:GG log %` (or a path)
   and `l` in blame open the log of one file, followed across renames.
   `<CR>` on a commit shows only the file's diff, and `[c` / `]c` there

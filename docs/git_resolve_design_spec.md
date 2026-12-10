@@ -9,8 +9,7 @@ side layouts. The two sides are on top, the file itself below, and one key
 takes a side for a conflict.
 
 Shared foundation: `docs/detail_views_design_spec.md`, the diff viewer
-(`gg.ui.diff`), the operation in progress (`gg.git.operation`,
-`docs/future_ideas.md` section 0).
+(`gg.ui.diff`), the operation in progress (`gg.git.operation`).
 
 ## Words
 

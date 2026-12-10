@@ -128,7 +128,7 @@ upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged
   staged files and their diffs. `C` amends, starting from the last commit's subject (its body is kept).
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
-- `Z` stashes the file, the selected files or a section (`a` / `A` apply / pop a stash, `n` a branch from it, `r` renames it), `b` the branches (`X` deletes the merged and gone ones), `l` the log, `B` blame, `f` / `p` / `P` fetch, pull
+- `Z` stashes the file, the selected files or a section (`a` / `A` apply / pop a stash, `n` a branch from it, `r` renames it), `b` the branches (`d` compares one with the current branch, `X` deletes the merged and gone ones), `l` the log, `B` blame, `f` / `p` / `P` fetch, pull
   (fast-forward) and push (with `-u` to `origin` for a new branch; a branch that diverged after a rebase is
   force-pushed after asking, with a lease).
 

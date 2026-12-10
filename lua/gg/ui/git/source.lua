@@ -30,6 +30,9 @@ local M = {}
 ---@field from? string revs: the old side
 ---@field to? string|nil revs: the new side (nil: the working tree)
 ---@field range? gg.ui.git.Range revs: the commits selected in the log or the status (`gg.ui.git.compare`)
+---@field merge_base? boolean revs: from the merge base of `from` and `to` (`from...to`)
+---@field compare? { base: string, head: string } revs: a branch compared with the current one (`gg.ui.git.compare.branch`)
+---@field commits_rev? string revs: the log range of the diff's commits ("a..b"): the Commits pane, where `<CR>` narrows the diff to one commit
 ---@field path? string the file to open on
 ---@field paths? string[] commit: only these files
 ---@field history? gg.ui.git.History commit: a step of a file's history (`[c` / `]c` step to its other changes)
@@ -168,7 +171,10 @@ local function split_lines(s)
 end
 
 -- the revision the new side of `opts` is at; nil: the working tree, "": the index
-local function new_side(opts)
+local function new_side(opts, state)
+  if state and state.only then
+    return state.only.sha
+  end
   if opts.kind == "worktree" then
     return nil
   elseif opts.kind == "index" then
@@ -195,6 +201,35 @@ local function draw_header(dv, opts, state)
     local l = line.new():add(" "):add(s and s.ref or "stash", "GitlabSha"):add("  ")
     l:add(text.truncate(s and s.message or "", math.max(1, width - l.cells - 1)))
     d:line(l)
+  elseif opts.kind == "revs" and (opts.range or opts.compare) and state.only then
+    local c, n, i = state.only, #state.commits, 0
+    for j, x in ipairs(state.commits) do
+      if x.sha == c.sha then
+        i = j
+      end
+    end
+    local l = line.new():add(" "):add(("commit %d of %d%s"):format(n - i + 1, n, state.commits_more and "+" or ""), "GitlabDetailMuted")
+    l:add(opts.compare and ("  of %s compared with %s"):format(opts.compare.head, opts.compare.base) or "  of the selected commits", "GitlabDetailMuted")
+    d:line(l)
+    local s = line.new():add(" "):add(c.short_sha, "GitlabSha"):add("  ")
+    s:add(text.truncate(c.subject, math.max(1, width - s.cells - 1)))
+    d:line(s)
+    local ago = format.ago(c.committed_at, os.time())
+    local m = line.new():add(" "):add(c.author.name, "GitlabGitAuthor")
+    if ago ~= "" then
+      m:add(" · " .. ago, "GitlabDetailMuted")
+    end
+    d:line(m)
+  elseif opts.kind == "revs" and opts.compare then
+    local cmp = opts.compare
+    local l = line.new():add(" "):add(cmp.head, "GitlabBranchSource")
+    l:add("  compared with ", "GitlabDetailMuted"):add(cmp.base, "GitlabGitHead")
+    l:add(", since their merge base", "GitlabDetailMuted")
+    d:line(l)
+    if state.commits then
+      local n = #state.commits
+      d:line(line.new():add(" "):add(("%d%s commit%s on %s that %s does not have"):format(n, state.commits_more and "+" or "", n == 1 and "" or "s", cmp.head, cmp.base), "GitlabDetailMuted"))
+    end
   elseif opts.kind == "revs" and opts.range then
     local r = opts.range
     local l = line.new():add(" "):add(r.bottom.short_sha .. (r.span and "^" or ""), "GitlabSha")
@@ -244,8 +279,17 @@ local function draw_header(dv, opts, state)
 end
 
 -- the diff's sections (and the untracked files of the working tree)
-local function load_task(opts)
+local function load_task(opts, state)
   local root = opts.root
+  if state and state.only then
+    return task.run(function()
+      local sections, err = git.diff.commit(root, state.only.sha):await()
+      if not sections then
+        return nil, err
+      end
+      return { sections = sections }
+    end)
+  end
   if opts.kind == "worktree" then
     return task.run(function()
       local res, err = task.all({ git.diff.worktree(root), git.status.get(root, { untracked = "all" }) }):await()
@@ -263,7 +307,7 @@ local function load_task(opts)
   if opts.kind == "index" then
     t = git.diff.index(root)
   elseif opts.kind == "revs" then
-    t = git.diff.revs(root, opts.from, opts.to)
+    t = git.diff.revs(root, opts.from, opts.to, { merge_base = opts.merge_base })
   else
     t = git.diff.commit(root, opts.rev, { paths = opts.paths })
   end
@@ -274,6 +318,38 @@ local function load_task(opts)
     end
     return { sections = sections }
   end)
+end
+
+--- The Commits pane of a diff of several commits: "All" first, then the
+--- commits newest first; the one the diff is narrowed to (else All) is
+--- marked.
+---@param commits gg.git.Commit[]|nil nil: still loading
+---@param only gg.git.Commit|nil
+---@param width integer
+---@param now integer
+---@param more? boolean more commits than listed
+---@return gg.ui.Doc
+function M.commits_doc(commits, only, width, now, more)
+  local d = doc.new()
+  if not commits then
+    d:text(" Loading…", "GitlabDetailMuted")
+    return d
+  end
+  local function mark(on)
+    return on and "▶ " or "  "
+  end
+  local all = line.new():add(" "):add(mark(not only), "GitlabGitHead")
+  all:add(("All %d%s commits"):format(#commits, more and "+" or ""), only and "GitlabDetailMuted" or "GitlabDetailTitle")
+  d:line(all, { kind = "all" })
+  for _, c in ipairs(commits) do
+    local on = only and only.sha == c.sha
+    local l = line.new():add(" "):add(mark(on), "GitlabGitHead"):add(c.short_sha, "GitlabSha"):add(" ")
+    local ago = format.ago(c.committed_at, now)
+    local room = math.max(1, width - l.cells - text.width(ago) - 2)
+    l:cell(c.subject, room, on and "GitlabDetailTitle" or nil):add(" "):add(ago, "GitlabDetailMuted")
+    d:line(l, { kind = "commit", commit = c })
+  end
+  return d
 end
 
 --- The paths of a file's history at commit `c`: its name there, and its
@@ -297,6 +373,7 @@ function M.spec(ctx, opts)
   local root = opts.root
   local state = { commit = opts.commit, stash = opts.stash }
   local k = ctx.cfg.keymaps
+  local COMMITS_MAX = 500
 
   local function reload(dv)
     if not dv.h.closed then
@@ -409,6 +486,79 @@ function M.spec(ctx, opts)
       end,
     })
   end
+  -- the diff narrowed to commit `c` of the Commits pane (nil: every commit)
+  local function narrow(dv, c)
+    if (state.only and state.only.sha) == (c and c.sha) then
+      return
+    end
+    state.only = c
+    dv:load()
+  end
+  local pane
+  if opts.kind == "revs" and opts.commits_rev then
+    local function step(dv, by)
+      local list = state.commits
+      if not list or #list == 0 then
+        return act.refuse("No commits")
+      end
+      local i
+      if state.only then
+        for j, x in ipairs(list) do
+          if x.sha == state.only.sha then
+            i = j
+          end
+        end
+      end
+      -- from All, older shows the newest commit; newer than the newest is All
+      if not i and by < 0 then
+        return act.refuse("Every commit is shown")
+      end
+      local to = i and i + by or 1
+      if to < 1 then
+        return narrow(dv, nil)
+      end
+      if to > #list then
+        return act.refuse("The oldest commit of the diff")
+      end
+      narrow(dv, list[to])
+    end
+    table.insert(actions, {
+      key = k.git_history_older,
+      desc = "Older commit",
+      run = function(dv)
+        step(dv, 1)
+      end,
+    })
+    table.insert(actions, {
+      key = k.git_history_newer,
+      desc = "Newer commit",
+      run = function(dv)
+        step(dv, -1)
+      end,
+    })
+    pane = {
+      name = "commits",
+      render = function(dv, width)
+        local n = state.commits and (#state.commits .. (state.commits_more and "+" or "")) or ""
+        return M.commits_doc(state.commits, state.only, width, os.time(), state.commits_more),
+          { { (" Commits %s "):format(n), "GitlabDetailTabActive" } },
+          { { " [<CR>] Show ", "GitlabDetailMuted" } }
+      end,
+      maps = function(dv, _, m)
+        m(k.open_item, function()
+          local f = dv.h.group.members.commits
+          if not (f and vim.api.nvim_win_is_valid(f.win)) then
+            return
+          end
+          local d = dv.h.docs[f.buf]
+          local info = d and d.rows[vim.api.nvim_win_get_cursor(f.win)[1]]
+          if info then
+            narrow(dv, info.kind == "commit" and info.commit or nil)
+          end
+        end, "Narrow the diff to the commit")
+      end,
+    }
+  end
   if opts.kind == "worktree" then
     table.insert(actions, {
       key = k.git_stage,
@@ -457,12 +607,15 @@ function M.spec(ctx, opts)
       end,
     })
   end
-  if opts.kind == "commit" or opts.kind == "stash" then
+  if opts.kind == "commit" or opts.kind == "stash" or pane then
     table.insert(actions, {
       key = k.git_yank,
       desc = "Copy the sha",
       run = function()
-        local sha = state.commit and state.commit.sha or (state.stash and state.stash.sha) or opts.rev
+        if pane and not state.only then
+          return act.refuse("Show one commit first ([<CR>] in Commits)")
+        end
+        local sha = (state.only and state.only.sha) or (state.commit and state.commit.sha) or (state.stash and state.stash.sha) or opts.rev
         act.yank(sha)
       end,
     })
@@ -479,7 +632,20 @@ function M.spec(ctx, opts)
     viewed = false,
     empty = opts.kind == "worktree" and "No unstaged changes" or (opts.kind == "index" and "Nothing staged" or "No changes"),
     files_title = "Files",
+    pane = pane,
     load = function(dv)
+      -- (a reload cancels a load still running: it starts again here)
+      if pane and not state.commits then
+        dv:run("commits", git.log.list(root, { rev = opts.commits_rev, per_page = COMMITS_MAX }), function(page, err)
+          if err then
+            state.commits = {}
+          else
+            state.commits, state.commits_more = page.items, page.next ~= nil
+          end
+          draw_header(dv, opts, state)
+          dv:render()
+        end)
+      end
       if opts.kind == "commit" and not state.commit then
         dv:run("commit", git.log.get(root, opts.rev), function(c)
           if c then
@@ -488,7 +654,7 @@ function M.spec(ctx, opts)
           end
         end)
       end
-      dv:run("diff", load_task(opts), function(res, err)
+      dv:run("diff", load_task(opts, state), function(res, err)
         if err then
           return dv:fail(err.message or tostring(err))
         end
@@ -510,7 +676,7 @@ function M.spec(ctx, opts)
       if file.status == "D" then
         return false, "The file was deleted"
       end
-      local rev = new_side(opts)
+      local rev = new_side(opts, state)
       if rev == nil then
         local lines, err = read_lines(root .. "/" .. file.new_path)
         done(lines, err)

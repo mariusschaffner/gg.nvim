@@ -1,5 +1,8 @@
 --- Comparing commits: the commits selected in visual mode in the log or
---- the status's recent commits, shown in the diff viewer as one diff.
+--- the status's recent commits, shown in the diff viewer as one diff; and
+--- a branch compared with the current one (`d` in the branches view).
+--- Both have the viewer's Commits pane, where `<CR>` narrows the diff to
+--- one commit.
 ---
 --- The ends are the top and the bottom commit of the selection (rows are
 --- in graph order, children above their parents). When the bottom one is
@@ -51,6 +54,40 @@ function M.from(range)
   return b.sha .. "^"
 end
 
+--- The log range of the commits a range's diff is made of: nil when the
+--- two ends are compared directly (the diff is not their commits').
+---@param range gg.ui.git.Range
+---@return string|nil
+function M.commits_rev(range)
+  if not range.span then
+    return nil
+  end
+  local b = range.bottom
+  if b.parents and #b.parents == 0 then
+    return range.top.sha
+  end
+  return b.sha .. "^.." .. range.top.sha
+end
+
+--- Compare branch `head` with `base` (the current branch, or HEAD): what
+--- `head` has since their merge base (`base...head`), like a merge request
+--- of `head` into `base`.
+---@param ctx { stack: gg.ui.Stack, cfg: table, now?: fun(): integer }
+---@param root string
+---@param base string
+---@param head string
+function M.branch(ctx, root, base, head)
+  require("gg.ui.git.source").open(ctx, {
+    root = root,
+    kind = "revs",
+    from = base,
+    to = head,
+    merge_base = true,
+    compare = { base = base, head = head },
+    commits_rev = base .. ".." .. head,
+  })
+end
+
 --- Open the diff of the selected commits on `ctx.stack`: one commit opens
 --- that commit's diff, several the diff between the ends.
 ---@param ctx { stack: gg.ui.Stack, cfg: table, now?: fun(): integer }
@@ -75,7 +112,7 @@ function M.open(ctx, root, commits, alive)
       return act.refuse(act.failure("Compare", err))
     end
     local range = { top = top, bottom = bottom, span = span }
-    source.open(ctx, { root = root, kind = "revs", from = M.from(range), to = top.sha, range = range })
+    source.open(ctx, { root = root, kind = "revs", from = M.from(range), to = top.sha, range = range, commits_rev = M.commits_rev(range) })
   end)
 end
 

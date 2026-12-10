@@ -113,6 +113,47 @@ T["ends and the old side"] = function()
   eq(compare.from({ top = a, bottom = b, span = false }), b.sha)
 end
 
+T["the commits of a range"] = function()
+  local a = { sha = ("a"):rep(40), parents = { ("0"):rep(40) } }
+  local b = { sha = ("b"):rep(40), parents = {} }
+  eq(compare.commits_rev({ top = b, bottom = a, span = true }), a.sha .. "^.." .. b.sha)
+  eq(compare.commits_rev({ top = a, bottom = b, span = true }), a.sha)
+  eq(compare.commits_rev({ top = a, bottom = b, span = false }), nil)
+end
+
+T["the Commits pane's rows"] = function()
+  local source = require("gg.ui.git.source")
+  local c1 = { sha = "1111", short_sha = "1111", subject = "one", committed_at = 0 }
+  local c2 = { sha = "2222", short_sha = "2222", subject = "two", committed_at = 0 }
+  local d = source.commits_doc({ c2, c1 }, nil, 40, 0)
+  eq(d.lines[1], " ▶ All 2 commits")
+  eq(vim.startswith(d.lines[2], "   2222 two"), true)
+  eq(d.rows[3].commit, c1)
+  d = source.commits_doc({ c2, c1 }, c1, 40, 0, true)
+  eq(d.lines[1], "   All 2+ commits")
+  eq(vim.startswith(d.lines[3], " ▶ 1111 one"), true)
+  eq(source.commits_doc(nil, nil, 40, 0).lines[1], " Loading…")
+end
+
+-- the window whose buffer has a line starting with `prefix`
+local function win_with(prefix)
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    for i, l in ipairs(lines(vim.api.nvim_win_get_buf(w))) do
+      if vim.startswith(l, prefix) then
+        return w, i
+      end
+    end
+  end
+  return nil
+end
+
+-- the files listed in the files pane
+local function files_shown(want)
+  H.wait_for(function()
+    return not shows("Loading") and shows(want)
+  end)
+end
+
 -- ---------------------------------------------------------------- log
 
 T["log: V on commits, <CR> diffs them: the bottom one's changes included"] = function()
@@ -128,6 +169,42 @@ T["log: V on commits, <CR> diffs them: the bottom one's changes included"] = fun
   eq(shows("a.txt"), false)
   eq(shows("d.txt"), false)
   eq(shows("^ → "), true)
+end
+
+T["log: the Commits pane narrows the diff to one commit; [c / ]c step"] = function()
+  history()
+  local v = open("gg.ui.git.log.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  select_open(v, row_of(v, " c3"), row_of(v, " c2"))
+  loaded("the selected commits")
+  H.wait_for(function()
+    return win_with(" ▶ All 2 commits") ~= nil
+  end)
+  -- numbered oldest first: the newest is commit 2 of 2
+  keys("[c")
+  files_shown("commit 2 of 2")
+  eq(shows("c3"), true)
+  eq(shows("c.txt"), true)
+  eq(shows("b.txt"), false)
+  keys("[c")
+  files_shown("commit 1 of 2")
+  eq(shows("b.txt"), true)
+  eq(shows("c.txt"), false)
+  keys("[c")
+  eq(notices[#notices].msg, "gg.ui: The oldest commit of the diff")
+  keys("]c]c")
+  files_shown("the selected commits")
+  eq(shows("b.txt") and shows("c.txt"), true)
+  -- <CR> on a commit of the pane
+  local w = win_with(" ▶ All 2 commits")
+  vim.api.nvim_set_current_win(w)
+  local _, at = win_with("   " .. vim.trim((H.git(root, { "rev-parse", "--short", "HEAD~2" }))))
+  vim.api.nvim_win_set_cursor(w, { at, 0 })
+  keys("<CR>")
+  files_shown("commit 1 of 2")
+  eq(shows("c.txt"), false)
 end
 
 T["log: down to the root commit"] = function()
@@ -196,6 +273,36 @@ T["status: V on the recent commits, <CR> diffs them; files refused"] = function(
   eq(shows("c.txt"), true)
   eq(shows("d.txt"), true)
   eq(shows("b.txt"), false)
+end
+
+-- ---------------------------------------------------------------- branches
+
+T["branches: d compares a branch with the current one, since their merge base"] = function()
+  H.write(root, "a.txt", { "a" })
+  H.commit_all(root, "base")
+  H.git(root, { "switch", "-q", "-c", "topic" })
+  H.write(root, "t1.txt", { "t" })
+  H.commit_all(root, "topic one")
+  H.write(root, "t2.txt", { "t" })
+  H.commit_all(root, "topic two")
+  H.git(root, { "switch", "-q", "main" })
+  H.write(root, "m.txt", { "m" })
+  H.commit_all(root, "main moves on")
+  local v = open("gg.ui.git.branches.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  v.h:set_cursor(row_of(v, "  topic"))
+  keys("d")
+  files_shown("2 commits on topic that main does not have")
+  eq(shows("topic  compared with main"), true)
+  eq(shows("t1.txt") and shows("t2.txt"), true)
+  eq(shows("m.txt"), false)
+  eq(win_with(" ▶ All 2 commits") ~= nil, true)
+  keys("[c")
+  files_shown("commit 2 of 2")
+  eq(shows("t1.txt"), false)
+  eq(shows("t2.txt"), true)
 end
 
 return T

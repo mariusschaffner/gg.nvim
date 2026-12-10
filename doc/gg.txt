@@ -1334,6 +1334,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_log_all = "a",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u", git_cleanup = "X",
+        git_compare = "d",
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
         git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
         git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
@@ -1984,6 +1985,17 @@ Git screens                                                      *gg-ui-git*
     directly. The header names both ends with their subjects. One commit
     selected opens that commit, as in normal mode.
 
+    `d` on a branch or tag in the branches view (|gg-ui-git-branches|)
+    compares it with the current branch: what it has since their merge
+    base (`current...branch`), the diff a merge request of it would show.
+
+    Commits pane: a diff of several commits (the selected commits on one
+    line of history, or a branch compared) lists them below the files
+    pane, "All" first. `<CR>` on a commit narrows the diff to that commit,
+    on "All" shows every commit again; in the diff `[c` / `]c` step to the
+    older / newer commit (newer than the newest is "All"), and `y` copies
+    the sha of the commit shown.
+
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`
     or `gone`), Remote and Tags. A local branch is marked `default` (the
@@ -1999,6 +2011,8 @@ Git screens                                                      *gg-ui-git*
       `u`     choose the upstream of a local branch (or none)
       `o`     rebase the current branch onto the row (|gg-ui-git-rebase|)
       `l`     the log of the row
+      `d`     compare the row with the current branch, since their merge
+              base (|gg-ui-git-compare|)
       `X`     clean up: delete the branches marked merged, `!12 merged` or
               whose upstream is `gone`, after one confirm that lists them
               (those not merged into the default branch are forced); never

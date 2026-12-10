@@ -91,7 +91,8 @@ lua/gg/
     git/              the local repository screens (:GG): init (entry points,
                       :GG subcommands), act (run a change, notices), remote
                       (fetch/pull/push), source (git as a gg.ui.diff source),
-                      compare (commits selected in visual mode: their diff),
+                      compare (commits selected in visual mode, a branch
+                      against the current one: their diff),
                       resolve (git as the source of the merge layout:
                       the files in conflict),
                       gitlab (the repository's GitLab project: branch MR and

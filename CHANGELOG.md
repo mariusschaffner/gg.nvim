@@ -4,6 +4,12 @@
 
 ### Added
 
+- Comparing a branch (`:help gg-ui-git-compare`): `d` on a branch or tag
+  in the branches view shows what it has since its merge base with the
+  current branch (new keymap `git_compare`). A diff of several commits
+  (this, or commits selected in the log / status) has a Commits pane
+  below the files: `<CR>` narrows the diff to one commit, `[c` / `]c`
+  step through them.
 - Stash control in the git status: `Z` stashes the file under the
   cursor, the selected files (visual mode) or a section (the untracked
   files; the unstaged changes, the staged ones staying; the staged

@@ -1,6 +1,7 @@
 --- The git branches screen (`b` in the status view, `:GG branches`): switch
 --- (`<CR>`), create (`n`), rename (`r`), delete (`x`), set the upstream
---- (`u`), the log of a branch (`l`), fetch with prune (`f`) and clean up
+--- (`u`), the log of a branch (`l`), compare it with the current one
+--- (`d`), fetch with prune (`f`) and clean up
 --- (`X`: delete the merged and gone branches). See
 --- `docs/git_log_design_spec.md`.
 local act = require("gg.ui.git.act")
@@ -198,6 +199,9 @@ function View:hints(context)
   if context == "branch" or context == "remote" or context == "tag" then
     add(k.git_rebase_onto, "Rebase onto")
   end
+  if context == "branch" or context == "remote" or context == "tag" then
+    add(k.git_compare, "Compare")
+  end
   if ref then
     add(k.git_log, "Log")
   elseif context == "section" then
@@ -284,6 +288,20 @@ function View:cleanup()
       end)
     end, ("Deleted %d branch%s"):format(#list, #list == 1 and "" or "es"))
   end)
+end
+
+--- `d`: what the ref under the cursor has that the current branch (or
+--- HEAD) does not, since their merge base, in the diff viewer.
+function View:compare()
+  local r = self:ref({ branch = true, remote = true, tag = true }, "Put the cursor on a branch or a tag")
+  if not r then
+    return
+  end
+  if r.current then
+    return act.refuse("That is the current branch")
+  end
+  local base = (self.data.branch and self.data.branch.head) or "HEAD"
+  require("gg.ui.git.compare").branch({ stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }, self.root, base, r.name)
 end
 
 --- `f`: fetch every remote and prune the remote branches that are gone.
@@ -522,6 +540,9 @@ function View:_maps()
   m(k.toggle_fold, function()
     self:toggle_fold()
   end, "Fold the section")
+  m(k.git_compare, function()
+    self:compare()
+  end, "Compare with the current branch")
   m(k.git_cleanup, function()
     self:cleanup()
   end, "Delete the merged and gone branches")

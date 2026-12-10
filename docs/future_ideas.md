@@ -20,7 +20,8 @@ Already there, for reference:
   can be continued, skipped or aborted from the status (section 0).
 - **Conflicts:** resolved in the diff viewer's merge layout (section 2).
 - **Diffs:** `:GG diff a..b`; commits selected in the log or the status
-  shown as one diff (section 7).
+  shown as one diff; a branch compared with the current one; a Commits
+  pane to narrow such a diff to one commit (section 7).
 - **File history:** `:GG log %`, `[c` / `]c` through its changes
   (section 8).
 - **GitLab:** the MR and pipeline of the branch, and checking out an MR.
@@ -38,7 +39,7 @@ Order of the sections = suggested priority.
 | 4 | Reset to a commit | open |
 | 5 | Tags | open |
 | 6 | Reflog | open |
-| 7 | Comparing two refs | partly done: commits selected in the log / status |
+| 7 | Comparing two refs | done |
 | 8 | File history | done, except the history of a line (`log -L`) |
 | 9 | More stash control | done |
 | 10 | Branch housekeeping | done |
@@ -293,15 +294,18 @@ that reset / rebase / amend". The rebase undo is a special case of it.
 
 ---
 
-## 7. Comparing two refs — partly done
+## 7. Comparing two refs — done
 
 > Done: commits selected in visual mode (`V`, then `<CR>`) in the log and
 > the status's recent commits open as one diff, from the bottom commit's
 > parent to the top one, or the two compared directly when they are not
-> on one line of history (`ui/git/compare.lua`, `gg.git.log.is_ancestor`,
-> `:help gg-ui-git-compare`). Still open: the branches view key
-> (`current...branch`) and the diff viewer's "Commits" pane. `diff.revs`
-> already has `merge_base`.
+> on one line of history. `d` on a branch or tag in the branches view
+> compares it with the current branch (`current...branch`). A diff of
+> several commits has a Commits pane below the files: `<CR>` narrows it
+> to one commit, `[c` / `]c` step through them (`ui/git/compare.lua`,
+> `ui/git/source.lua`, `:help gg-ui-git-compare`). Not done: picking both
+> sides of a branch compare freely (`:GG diff a...b`-style from a key);
+> `:GG diff a..b` covers it.
 
 **Why:** "what is on my branch that is not on main" is the same question
 as a merge request's diff, but asked locally before pushing.

@@ -1,7 +1,7 @@
 --- The git branches screen (`b` in the status view, `:GG branches`): switch
 --- (`<CR>`), create (`n`), rename (`r`), delete (`x`), set the upstream
 --- (`u`), the log of a branch (`l`), compare it with the current one
---- (`d`), fetch with prune (`f`) and clean up
+--- (`d`) or with any branch or tag (`D`), fetch with prune (`f`) and clean up
 --- (`X`: delete the merged and gone branches). See
 --- `docs/git_log_design_spec.md`.
 local act = require("gg.ui.git.act")
@@ -203,6 +203,9 @@ function View:hints(context)
     add(k.git_compare, "Compare")
   end
   if ref then
+    add(k.git_compare_with, "Compare with…")
+  end
+  if ref then
     add(k.git_log, "Log")
   elseif context == "section" then
     add(k.toggle_fold, "Fold")
@@ -302,6 +305,32 @@ function View:compare()
   end
   local base = (self.data.branch and self.data.branch.head) or "HEAD"
   require("gg.ui.git.compare").branch({ stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }, self.root, base, r.name)
+end
+
+--- `D`: what the ref under the cursor has that a branch or tag picked
+--- from a list does not, since their merge base.
+function View:compare_with()
+  local r = self:ref(nil, "Put the cursor on a branch or a tag")
+  if not r then
+    return
+  end
+  local choices = {}
+  for _, s in ipairs(self.data.sections) do
+    for _, o in ipairs(s.refs) do
+      if o.name ~= r.name then
+        table.insert(choices, o.name)
+      end
+    end
+  end
+  if #choices == 0 then
+    return act.refuse("No other branch or tag")
+  end
+  confirm.select(choices, { prompt = ("Compare %s with"):format(r.name) }, function(base)
+    if not base or self.h.closed then
+      return
+    end
+    require("gg.ui.git.compare").branch({ stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }, self.root, base, r.name)
+  end)
 end
 
 --- `f`: fetch every remote and prune the remote branches that are gone.
@@ -543,6 +572,9 @@ function View:_maps()
   m(k.git_compare, function()
     self:compare()
   end, "Compare with the current branch")
+  m(k.git_compare_with, function()
+    self:compare_with()
+  end, "Compare with a branch or tag")
   m(k.git_cleanup, function()
     self:cleanup()
   end, "Delete the merged and gone branches")

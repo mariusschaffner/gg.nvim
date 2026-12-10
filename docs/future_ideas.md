@@ -182,22 +182,6 @@ has a diff after each commit, to be parsed apart from the commit fields.
 
 ---
 
-## 7. Comparing any two refs
-
-**Why:** the rest of "comparing two refs". A branch is compared with
-the current one (`d` in the branches view) and commits selected in the
-log are diffed, but any two refs can only be compared with
-`:GG diff a..b` / `a...b`.
-
-**UI ideas**
-
-- **Branches view:** a second key picks both sides (the row, then any
-  branch or tag from a select).
-- **Log:** mark one commit, then a key on another commit diffs the two,
-  for commits too far apart to select in visual mode.
-
----
-
 ## Later / niche
 
 - **Worktrees:**

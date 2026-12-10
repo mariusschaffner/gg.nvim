@@ -32,6 +32,7 @@ M.AGE_WIDTH = 4
 ---@field more_key? string the key that loads more, for the last row
 ---@field upstream? gg.ui.git.Upstream what HEAD and its upstream do not share (a log of HEAD, or of every branch)
 ---@field pipelines? table<string, gg.Pipeline> each commit's latest pipeline, by sha (nil: no pipeline column)
+---@field marked? gg.git.Commit the commit marked to compare (`m`)
 
 --- One commit's row, exactly `width` cells (author and age on the right).
 --- With `pipelines`, the commit's pipeline icon follows the sha (a blank
@@ -44,9 +45,15 @@ M.AGE_WIDTH = 4
 ---@param pipelines? table<string, gg.Pipeline>
 ---@param graph_row? gg.ui.git.GraphRow
 ---@param graph_cells? integer
+---@param marked? boolean marked to compare (`m`): a bar in the first cell
 ---@return gg.ui.Line
-function M.row(c, width, now, pipelines, graph_row, graph_cells)
-  local l = line.new():add(" ")
+function M.row(c, width, now, pipelines, graph_row, graph_cells, marked)
+  local l = line.new()
+  if marked then
+    l:add("▌", "GitlabGitMarked")
+  else
+    l:add(" ")
+  end
   if graph_row then
     for _, sg in ipairs(graph_row.segs) do
       l:add(sg[1], sg[2])
@@ -164,7 +171,8 @@ function M.content(data, width)
   local g = graph.layout(commits, opts)
   for i, c in ipairs(commits) do
     local side = g.rows[i].side
-    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells), { kind = "commit", commit = rawget(c, "original") or c, incoming = side == "behind" or nil })
+    local orig = rawget(c, "original") or c
+    d:line(M.row(c, width, data.now, data.pipelines, g.rows[i], g.cells, data.marked ~= nil and orig.sha == data.marked.sha), { kind = "commit", commit = rawget(c, "original") or c, incoming = side == "behind" or nil })
   end
   if data.loading_more then
     d:text(" Loading more…", "GitlabDetailMuted", { kind = "more" })

@@ -4,6 +4,11 @@
 
 ### Added
 
+- Comparing any two refs (`:help gg-ui-git-compare`): `m` in the log
+  marks a commit, `m` on another shows the diff of the two; `D` in the
+  branches view compares the row with a branch or tag picked from a
+  list. New keymaps `git_mark`, `git_compare_with` and highlight group
+  `GitlabGitMarked`.
 - Comparing a branch (`:help gg-ui-git-compare`): `d` on a branch or tag
   in the branches view shows what it has since its merge base with the
   current branch (new keymap `git_compare`). A diff of several commits

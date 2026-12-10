@@ -131,6 +131,8 @@ local M = {}
 ---@field git_delete_branch gg.ui.Keymap Git branches: delete the branch (asks first) (default "x")
 ---@field git_upstream gg.ui.Keymap Git branches: set the branch's upstream (default "u")
 ---@field git_compare gg.ui.Keymap Git branches: compare the branch with the current one, since their merge base (default "d")
+---@field git_compare_with gg.ui.Keymap Git branches: compare the branch with a branch or tag picked from a list (default "D")
+---@field git_mark gg.ui.Keymap Git log: mark a commit; on another commit: the diff of the two (default "m")
 ---@field git_mr gg.ui.Keymap Git status: the branch's merge request (creates one when there is none); log and blame: the merge request of the commit (default "gm")
 ---@field git_browse gg.ui.Keymap Git status: the branch's merge request in the browser; log and blame: the commit's (default "gx")
 ---@field git_pipeline gg.ui.Keymap Git status: the branch's latest pipeline (default "gp")
@@ -326,6 +328,8 @@ local function defaults()
       git_delete_branch = "x",
       git_upstream = "u",
       git_compare = "d",
+      git_compare_with = "D",
+      git_mark = "m",
       git_mr = "gm",
       git_browse = "gx",
       git_pipeline = "gp",

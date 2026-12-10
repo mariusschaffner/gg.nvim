@@ -1336,7 +1336,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_log_all = "a",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u", git_cleanup = "X",
-        git_compare = "d",
+        git_compare = "d", git_compare_with = "D", git_mark = "m",
         git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
         git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
         git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
@@ -1966,7 +1966,8 @@ Git screens                                                      *gg-ui-git*
     `r` opens the rebase editor on the commits above the one under the
     cursor, `F` folds the staged changes into it, `w` rewords it, `d`
     drops it, `gu` undoes the last rebase (|gg-ui-git-rebase|).
-    In visual mode, `<CR>` / `i` shows the diff of the selected commits
+    In visual mode, `<CR>` / `i` shows the diff of the selected commits;
+    `m` marks a commit, `m` on another shows the diff of the two
     (|gg-ui-git-compare|).
 
     File history                                          *gg-ui-git-history*
@@ -1994,9 +1995,14 @@ Git screens                                                      *gg-ui-git*
     directly. The header names both ends with their subjects. One commit
     selected opens that commit, as in normal mode.
 
+    Commits too far apart to select: `m` in the log marks a commit (a bar
+    in its first column), `m` on another commit shows the diff of the two
+    as above; `m` on the marked one unmarks it.
+
     `d` on a branch or tag in the branches view (|gg-ui-git-branches|)
     compares it with the current branch: what it has since their merge
     base (`current...branch`), the diff a merge request of it would show.
+    `D` compares it with any branch or tag picked from a list instead.
 
     Commits pane: a diff of several commits (the selected commits on one
     line of history, or a branch compared) lists them below the files
@@ -2021,7 +2027,8 @@ Git screens                                                      *gg-ui-git*
       `o`     rebase the current branch onto the row (|gg-ui-git-rebase|)
       `l`     the log of the row
       `d`     compare the row with the current branch, since their merge
-              base (|gg-ui-git-compare|)
+              base (|gg-ui-git-compare|); `D` with a branch or tag picked
+              from a list
       `X`     clean up: delete the branches marked merged, `!12 merged` or
               whose upstream is `gone`, after one confirm that lists them
               (those not merged into the default branch are forced); never
@@ -2166,7 +2173,8 @@ Highlights                                                  *gg-ui-highlights*
     Git: `GitlabGitAdded` (DiagnosticOk) `GitlabGitDeleted`
     (DiagnosticError) `GitlabGitModified` (DiagnosticWarn) `GitlabGitRenamed`
     (Function) `GitlabGitConflict` (DiagnosticError) `GitlabGitUntracked`
-    `GitlabGitSection` (Title) `GitlabGitHead` (Function) `GitlabGitRemote`
+    `GitlabGitSection` (Title) `GitlabGitHead` (Function) `GitlabGitMarked`
+    (DiagnosticWarn) `GitlabGitRemote`
     (Comment) `GitlabGitAhead` (DiagnosticWarn) `GitlabGitBehind`
     (DiagnosticInfo) `GitlabGitAuthor` (Special) `GitlabBlameAuthor`
     `GitlabBlameDate` (Normal) `GitlabBlameSummary` (Comment)

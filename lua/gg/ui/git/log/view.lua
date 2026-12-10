@@ -282,6 +282,13 @@ function View:hints(kind)
   if kind == "commit" or kind == "incoming" then
     add(k.open_item, "Diff")
     table.insert(list, { key = "V", desc = "Select to compare" })
+    local marked = self.data.marked
+    if not marked then
+      add(k.git_mark, "Mark to compare")
+    else
+      local c = self:commit()
+      add(k.git_mark, (c and c.sha == marked.sha) and "Unmark" or ("Compare with " .. marked.short_sha))
+    end
     -- a commit not pulled yet is not on the branch: nothing to rebase; in
     -- a file's history the rows are only the commits of the file
     if kind == "commit" and not self.data.follow then
@@ -320,11 +327,16 @@ end
 ---@private
 function View:_hints(force)
   local kind = self:_kind()
+  local m = self.data.marked
+  if m then
+    local c = self:commit()
+    kind = kind .. ((c and c.sha == m.sha) and ":marked" or ":other")
+  end
   if kind == self.hint_kind and not force then
     return
   end
   self.hint_kind = kind
-  self.h:set_hints(M.TAB, self:hints(kind))
+  self.h:set_hints(M.TAB, self:hints((kind:gsub(":.*$", ""))))
 end
 
 --- The commit under the cursor, or nil.
@@ -391,6 +403,42 @@ function View:compare(first, last)
   end)
 end
 
+--- `m`: mark the commit under the cursor; `m` on another commit then
+--- shows the diff of the two (like selecting from one to the other), on
+--- the marked one unmarks it.
+function View:mark()
+  local c = self:commit()
+  if not c then
+    return act.refuse("Put the cursor on a commit")
+  end
+  local d = self.data
+  local marked = d.marked
+  if not marked then
+    d.marked = c
+    self:render()
+    return act.notice(("Marked %s · [%s] on another commit compares the two"):format(c.short_sha, fk(self.h.keys.git_mark)))
+  end
+  d.marked = nil
+  self:render()
+  if marked.sha == c.sha then
+    return
+  end
+  -- the two in the order they are shown: the upper one is the newer side
+  local doc = self.h.docs[self.h:buf(M.TAB)]
+  local at = {}
+  for lnum = 1, doc and #doc.lines or 0 do
+    local r = doc.rows[lnum]
+    if r and r.commit and (r.commit.sha == marked.sha or r.commit.sha == c.sha) and not at[r.commit.sha] then
+      at[r.commit.sha] = lnum
+    end
+  end
+  local pair = (at[marked.sha] or 0) < (at[c.sha] or 0) and { marked, c } or { c, marked }
+  local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
+  require("gg.ui.git.compare").open(ctx, self.root, pair, function()
+    return not self.h.closed
+  end)
+end
+
 ---@private
 function View:_maps()
   local h, k = self.h, self.h.keys
@@ -430,6 +478,9 @@ function View:_maps()
       end
     end, browse and "The commit's merge request in the browser" or "The commit's merge request")
   end
+  h:map_all(k.git_mark, function()
+    self:mark()
+  end, "Mark a commit to compare, or compare with the marked one")
   h:map_all(k.git_log_all, function()
     self:toggle_all()
   end, "Every branch, or only the current one")

@@ -179,6 +179,7 @@ M.LINKS = {
   { "GitlabGitUntracked", "GitlabDetailDim" },
   { "GitlabGitSection", "Title" },
   { "GitlabGitHead", "Function" },
+  { "GitlabGitMarked", "DiagnosticWarn" },
   { "GitlabGitRemote", "Comment" },
   { "GitlabGitAhead", "DiagnosticWarn" },
   { "GitlabGitBehind", "DiagnosticInfo" },

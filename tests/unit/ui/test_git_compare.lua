@@ -305,4 +305,61 @@ T["branches: d compares a branch with the current one, since their merge base"] 
   eq(shows("t2.txt"), true)
 end
 
+T["log: m marks a commit, m on another diffs the two"] = function()
+  history()
+  local v = open("gg.ui.git.log.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  -- mark the older one first: the order on screen decides the sides
+  v.h:set_cursor(row_of(v, " c2"))
+  keys("m")
+  eq(notices[#notices].msg:find("Marked ", 1, true) ~= nil, true)
+  eq(vim.startswith(lines(v.h:buf("main"))[row_of(v, " c2")], "▌"), true)
+  eq(v:hints("commit")[3].desc, "Unmark")
+  v.h:set_cursor(row_of(v, " c4"))
+  eq(v:hints("commit")[3].desc, "Compare with " .. v.data.marked.short_sha)
+  keys("m")
+  loaded("the selected commits")
+  eq(shows("b.txt") and shows("c.txt") and shows("d.txt"), true)
+  eq(shows("a.txt"), false)
+  eq(v.data.marked, nil)
+  -- m twice on one commit: unmarked
+  keys("q")
+  v.h:set_cursor(row_of(v, " c3"))
+  keys("mm")
+  eq(v.data.marked, nil)
+end
+
+T["branches: D compares a branch with one picked from a list"] = function()
+  H.write(root, "a.txt", { "a" })
+  H.commit_all(root, "base")
+  H.git(root, { "tag", "v1" })
+  H.git(root, { "switch", "-q", "-c", "topic" })
+  H.write(root, "t.txt", { "t" })
+  H.commit_all(root, "topic work")
+  H.git(root, { "switch", "-q", "main" })
+  H.write(root, "m.txt", { "m" })
+  H.commit_all(root, "main moves on")
+  local v = open("gg.ui.git.branches.view")
+  H.wait_for(function()
+    return v.data.status == "ready"
+  end)
+  local offered
+  local confirm = require("gg.ui.components.confirm")
+  local select = confirm.select
+  confirm.select = function(items, _, cb)
+    offered = vim.deepcopy(items)
+    cb("v1")
+  end
+  v.h:set_cursor(row_of(v, "● main"))
+  keys("D")
+  confirm.select = select
+  eq(vim.tbl_contains(offered, "topic") and vim.tbl_contains(offered, "v1"), true)
+  eq(vim.tbl_contains(offered, "main"), false)
+  files_shown("main  compared with v1")
+  eq(shows("m.txt"), true)
+  eq(shows("t.txt"), false)
+end
+
 return T

@@ -7,14 +7,16 @@
 --- `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash` run without a
 --- screen. `:GG rebase <ref>` and `:GG rebase -i <commit>` open the rebase
 --- editor over the status; `:GG rebase continue|skip|abort|undo` follow or
---- undo a rebase. `:GG gitlab [project]` opens the GitLab picker (as `:Gitlab`).
+--- undo a rebase. `:GG resolve [path]` opens the files in conflict in the
+--- diff viewer's merge layout. `:GG gitlab [project]` opens the GitLab
+--- picker (as `:Gitlab`).
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
 
 local M = {}
 
 --- The subcommands of `:GG`, in completion order.
-M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "continue", "skip", "abort", "fetch", "pull", "push", "stash", "gitlab" }
+M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "resolve", "continue", "skip", "abort", "fetch", "pull", "push", "stash", "gitlab" }
 
 --- The words after `:GG rebase` besides a ref.
 M.REBASE_WORDS = { "continue", "skip", "abort", "undo", "-i" }
@@ -195,6 +197,28 @@ function M.command(args)
       local opts = diff_opts(root, rest)
       start(root, function(ctx)
         return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, opts))
+      end)
+    elseif sub == "resolve" then
+      local path = rest[1]
+      if not path and file and file:sub(1, #root + 1) == root .. "/" then
+        path = file:sub(#root + 2)
+      end
+      git.conflict.list(root):on_done(function(list, err)
+        if err then
+          return act.refuse(act.failure("Resolve", err))
+        end
+        if #list == 0 then
+          return act.refuse("No conflicts to resolve")
+        end
+        local want
+        for _, c in ipairs(list) do
+          if c.path == path then
+            want = path
+          end
+        end
+        start(root, function(ctx)
+          return require("gg.ui.diff").open(ctx, require("gg.ui.git.resolve").spec(ctx, { root = root, path = want }))
+        end)
       end)
     elseif sub == "fetch" then
       require("gg.ui.git.remote").fetch({ root = root }, { all = rest[1] == "--all" })

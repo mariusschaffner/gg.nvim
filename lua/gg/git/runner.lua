@@ -372,7 +372,7 @@ local function spawn(root, args, opts, stream)
         env = env,
         stdin = opts.stdin,
         text = false,
-        stdout = stream and on_stdout or true,
+        stdout = stream and on_stdout or nil, -- nil collects it (0.10 has no `true`)
         stderr = on_stderr,
         detach = opts.remote or nil,
       }, on_exit)

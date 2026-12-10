@@ -77,7 +77,8 @@ lua/gg/
                       variables, mr
     diff/             the diff viewer for any source: model, render, intraline,
                       files (tree), conflict (markers), align (the merge
-                      layout's rows) pure; viewed = stored marks; view (the screen,
+                      layout's rows) pure; merge (the merge layout: a
+                      conflicted file's sides and its own buffer); viewed = stored marks; view (the screen,
                       driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
     detail/           detail views: host (windows), header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
@@ -90,6 +91,8 @@ lua/gg/
     git/              the local repository screens (:GG): init (entry points,
                       :GG subcommands), act (run a change, notices), remote
                       (fetch/pull/push), source (git as a gg.ui.diff source),
+                      resolve (git as the source of the merge layout:
+                      the files in conflict),
                       gitlab (the repository's GitLab project: branch MR and
                       pipeline, MR of a commit, MR after a push, MR checkout),
                       upstream (the commits not pushed / not pulled),
@@ -199,7 +202,10 @@ nothing outside gg.ui requires gg.ui
   `content`, `sides`, `annotations`, `actions`, `pane`, ...; see
   `ui/diff/view.lua`); the viewer requires only `gg.diff`, `ui/lib`,
   `ui/components`, `ui/highlights` and the detail host (enforced by
-  `test_architecture.lua`).
+  `test_architecture.lua`). A conflicted file (status "U") of a source
+  with `spec.merge` is shown in the merge layout instead
+  (`ui/diff/merge.lua`): the sides on top, the file's own buffer below
+  as the result; `ui/git/resolve.lua` is its git source.
 - The review (`gg.ui.detail.review`, `gd` in the merge request view) is the
   GitLab source of the diff viewer. The diff text and line numbers always
   come from GitLab (`gg.gitlab.mr_changes.diffs_all` + `gg.diff.parse`), so

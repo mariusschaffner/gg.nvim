@@ -35,7 +35,7 @@ The two sides are named from the operation in progress:
 | rebase | what it rebases onto (`main`, else `onto 1a2b3c4`) | the commit being replayed (`1a2b3c4 Add the parser`) |
 | cherry-pick | the current branch | the commit picked (`1a2b3c4 Add the parser`) |
 | revert | the current branch | `revert of 1a2b3c4` |
-| none (a stash applied with conflicts) | `HEAD` | `stash` |
+| none (a stash applied with conflicts) | `HEAD` | `incoming` |
 
 A box title carries the name, then the git word, muted: `main · ours`.
 
@@ -49,8 +49,9 @@ most informative style when it runs a command that can leave conflicts
 moves lines both sides share out of the region, so regions are smaller.
 
 Files whose markers have no base part (a conflict left by git run outside
-gg with the default style) still work: `ca` (take the base) is refused for
-such a region with `No base in the markers · [gR] recreate the conflict`.
+gg with the default style) still work: `cm` (take the base) is refused for
+such a region with `No base in the markers · [gR] writes the conflict again
+with it`.
 
 ## The merge layout
 
@@ -145,10 +146,10 @@ belongs to):
 | `ct` | take theirs |
 | `cb` | take both: ours, then theirs |
 | `cB` | take both: theirs, then ours |
-| `cn` | take none (delete the region) |
-| `ca` | take the base |
+| `c0` | take none (delete the region) |
+| `cm` | take the base |
 | `<CR>` (side box) | take that side for the region |
-| `O` / `T` | the whole file as ours / theirs (confirm; `checkout --ours/--theirs`, then staged) |
+| `cO` / `cT` | the whole file as ours / theirs (confirm; `checkout --ours/--theirs`, then staged) |
 | `gs` | write the result and stage it; asks first when markers are left (`2 conflict markers are left in src/parser.lua · stage anyway?`). Then the next unresolved file. |
 | `gR` | recreate the conflict (`checkout -m`, in the style above); confirm: `Discard your changes to src/parser.lua and recreate its conflicts?` |
 | `gb` | show / hide the base box |
@@ -158,6 +159,12 @@ belongs to):
 
 Taking a side edits the buffer (one undo step); nothing is written until
 `:w` or `gs`.
+
+The result buffer is the user's own, so only these keys are added to it:
+the `c…` takes, `]h` / `[h`, `<Tab>`, `gs`, `gR`, `gb`, `gV`. `q`, `i`,
+`f`, `R` and `<CR>` stay the user's (they edit text); a buffer-local
+mapping of the user's on one of the added keys is put back when the
+viewer closes. Every key is a `merge_*` keymap option.
 
 ## Files pane
 
@@ -172,7 +179,7 @@ for the whole visit, so resolved files stay in the list.
 | `⊘` | the special cases below |
 
 When the last file is resolved the notice says what is next:
-`All conflicts resolved · [c] continue the merge in the status`.
+`All conflicts resolved · continue in the status`.
 
 ## Special cases
 
@@ -181,11 +188,11 @@ what happened and the choices instead.
 
 | Case (stages) | Result box | Keys |
 |---|---|---|
-| deleted by them (1, 2) | `topic deleted src/old.lua; main changed it` | `[k] keep main's file` (`add`), `[d] delete it` (`rm`) |
-| deleted by us (1, 3) | `main deleted src/old.lua; topic changed it` | `[k] keep topic's file` (`checkout --theirs` + `add`), `[d] delete it` |
-| added by both (2, 3) | the merge layout, no base | `gb` and `ca` refused |
-| binary | `Binary file: take one side` | `O` / `T` |
-| symlink, submodule | `<kind>: take one side` | `O` / `T` |
+| deleted by them (1, 2) | `topic deleted src/old.lua; main changed it.` | `[cO] keep main's file` (`add`), `[cT] delete it` (`rm`) |
+| deleted by us (1, 3) | `main deleted src/old.lua; topic changed it.` | `[cO] delete it`, `[cT] keep topic's file` (`checkout --theirs` + `add`) |
+| added by both (2, 3) | the merge layout, no base | `gb` and `cm` refused |
+| binary | `Binary file: take one side whole.` | `cO` / `cT` |
+| symlink, submodule | `<Kind>: take one side whole.` | `cO` / `cT` |
 
 ## Opening it
 
@@ -194,10 +201,11 @@ what happened and the choices instead.
 | status, Conflicts section | `<CR>` on a file | that file (`o` still opens the file itself) |
 | status, Conflicts section | `<CR>` on the section title | the first file |
 | `:GG resolve [path]` | — | `path`, else the first file |
-| a notice "stopped on a conflict" | `[R] resolve` hint; `R` in the status | the first file |
-| `:GG diff` / unstaged changes | an unmerged file in the list | the merge layout too |
+| `:GG resolve` in a buffer of a file in conflict | — | that file |
 
-Refused with a notice: `No conflicts to resolve`.
+Refused with a notice: `No conflicts to resolve`. (Not done: an `R` key in
+the status, which is its reload key, and the merge layout in `:GG diff`,
+whose `git diff` has no diff for an unmerged file.)
 
 ## Git layer: `gg.git.conflict`
 
@@ -229,7 +237,8 @@ ui/diff/align.lua     pure: line maps and filler rows (vim.diff)
 ui/diff/render.lua    + render_merge: the ours / theirs / base docs (pure)
 ui/diff/merge.lua     the result box: attach, decorate, re-parse, detach
 ui/diff/view.lua      chooses the layout; the merge boxes and keys
-ui/git/source.lua     + kind "conflicts" and spec.merge for unmerged files
+ui/git/resolve.lua    the git source: the files in conflict, spec.merge,
+                      the side names, gs / cO / cT / gR
 ```
 
 The viewer stays git-agnostic; a source gives a conflicted file with:
@@ -239,18 +248,22 @@ The viewer stays git-agnostic; a source gives a conflicted file with:
 
 ---@class gg.ui.diff.Merge
 ---@field path string            absolute path of the result
----@field ours gg.ui.diff.Side|nil   nil: that side deleted the file
----@field theirs gg.ui.diff.Side|nil
----@field base gg.ui.diff.Side|nil   nil: no common ancestor
+---@field ours gg.ui.diff.MergeSide
+---@field theirs gg.ui.diff.MergeSide
+---@field base gg.ui.diff.MergeSide|nil   nil: no common ancestor
 ---@field labels { ours: string, theirs: string, base?: string }
 
----@class gg.ui.diff.Side
----@field lines string[]|nil     nil: binary
----@field kind? "file"|"symlink"|"submodule"
+---@field message? string      not merged line by line: the result box says why
+---@field choices? gg.ui.Hint[]  under the message: the source's keys
+
+---@class gg.ui.diff.MergeSide
+---@field lines string[]|nil     nil: no text (binary, deleted, a submodule)
+---@field note? string           shown instead ("deleted in topic", "binary file")
 ```
 
 and its actions (take a whole side, stage, recreate) through
-`spec.actions`, its file marks through `spec.badges`.
+`spec.actions` (`merge = true`: also in the result buffer), its file marks
+through `spec.badges`.
 
 ## Highlights
 
@@ -261,6 +274,7 @@ All `default = true` links:
 | `GitlabMergeOurs` | `DiffChange` |
 | `GitlabMergeTheirs` | `DiffAdd` |
 | `GitlabMergeBase` | `DiffText` |
+| `GitlabMergeOursSign` / `GitlabMergeTheirsSign` | the sign of a side's changed lines |
 | `GitlabMergeCurrent` | `Visual` |
 | `GitlabMergeMarker` | `Comment` |
 | `GitlabMergeFiller` | `NonText` |
@@ -268,6 +282,8 @@ All `default = true` links:
 | `GitlabMergeConflict` | `DiagnosticError` |
 
 ## Phases
+
+All four are done.
 
 1. `gg.git.conflict` and the runner's conflict style; tests against real
    repositories (content, add/add, delete/modify, binary).

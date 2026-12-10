@@ -166,7 +166,9 @@ function M.render(input)
       for _, b in ipairs(badges[f.path] or {}) do
         table.insert(right, b)
       end
-      if f.additions == nil then
+      if f.status == "U" then
+        -- a conflict: the source's badges say how it stands
+      elseif f.additions == nil then
         table.insert(right, { "±?", "GitlabDetailMuted" })
       else
         if f.additions > 0 then
@@ -176,7 +178,7 @@ function M.render(input)
           table.insert(right, { "−" .. f.deletions, "GitlabDiffDelete" })
         end
       end
-      if f.status ~= "M" then
+      if f.status ~= "M" and not (f.status == "U" and badges[f.path]) then
         table.insert(right, { f.status, STATUS_HL[f.status] or "GitlabDetailMuted" })
       end
       local right_w = 0

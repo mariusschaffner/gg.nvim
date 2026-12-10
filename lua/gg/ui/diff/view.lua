@@ -8,6 +8,11 @@
 --- loaded once), `gx` viewed, `gV` side by side (the side panes hidden;
 --- `<Tab>` switches between the two boxes). In the files pane `<CR>` opens a
 --- file and `za` opens or closes a directory.
+---
+--- A conflicted file (status "U") of a source with `spec.merge` is shown in
+--- the merge layout instead (`gg.ui.diff.merge`): its two sides on top, the
+--- file's own buffer below; `]h` / `[h` move between its conflicts, `co` /
+--- `ct` / `cb` take a side, `gV` puts the boxes in columns.
 local confirm = require("gg.ui.components.confirm")
 local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.detail.edit")
@@ -19,6 +24,7 @@ local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local host = require("gg.ui.detail.host")
 local layout = require("gg.ui.components.layout")
+local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
 local picker = require("gg.ui.components.picker")
 local render = require("gg.ui.diff.render")
@@ -45,6 +51,7 @@ M.PANE_WIN_OPTS = {
 ---@field key gg.ui.Keymap
 ---@field desc string
 ---@field run fun(dv: gg.ui.DiffView)
+---@field merge? boolean also a key of the merge layout's result buffer
 ---@field visual? fun(dv: gg.ui.DiffView, first: integer, last: integer) in visual mode: the selected buffer lines
 
 ---@class gg.ui.diff.Pane a box of the source's own below the files pane
@@ -73,6 +80,7 @@ M.PANE_WIN_OPTS = {
 ---@field files_actions? gg.ui.diff.Action[] keys in the files pane
 ---@field pane? gg.ui.diff.Pane
 ---@field on_fold? fun(dv: gg.ui.DiffView, info: table): boolean `za` on a row that is not the diff's: true when handled
+---@field merge? fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, done: fun(m: gg.ui.diff.Merge|nil, err: table|nil)) the versions of a conflicted file (status "U"): it is shown in the merge layout
 ---@field cursor_hint? fun(dv: gg.ui.DiffView, info: table, lnum: integer, rows: table): any the hint drawn on the row under the cursor
 ---@field before_render? fun(dv: gg.ui.DiffView)
 ---@field teardown? fun(dv: gg.ui.DiffView)
@@ -90,9 +98,13 @@ M.PANE_WIN_OPTS = {
 ---@field status "loading"|"ready"|"error"
 ---@field viewed table<string, boolean>
 ---@field viewed_key string|nil
+---@field mode "merge"|nil the layout of the file shown: nil, the diff (unified or side by side)
+---@field mg gg.ui.diff.MergeState
 local View = {}
 View.__index = View
 M.View = View
+View.TAB = M.TAB
+View.PANE_WIN_OPTS = M.PANE_WIN_OPTS
 
 local function fk(k)
   return picker.first_key(k)
@@ -119,6 +131,7 @@ function M.open(ctx, spec)
     content = {}, -- path -> { status, lines }
     syn_ns = vim.api.nvim_create_namespace("gg.ui.diff.syntax"),
   }, View)
+  self.mg = merge.new(self)
   self.h = host.new({
     stack = ctx.stack,
     cfg = ctx.cfg,
@@ -131,6 +144,10 @@ function M.open(ctx, spec)
     rects = function(r)
       if r.sidebar and spec.pane then
         r.sidebar, r[spec.pane.name] = layout.split(r.sidebar)
+      end
+      -- the merge layout: ours, theirs (and the base) on top, the result below
+      if self.mode == "merge" then
+        return self.mg:rects(r)
       end
       -- side by side: the old file in the content box, the new one beside it
       if self.split and r.content then
@@ -151,6 +168,7 @@ function M.open(ctx, spec)
   self.screen = self.h.screen
   self.screen.teardown = function()
     self:cancel()
+    self.mg:teardown()
     if spec.teardown then
       spec.teardown(self)
     end
@@ -201,9 +219,15 @@ function View:_maps()
     self:step_file(-1)
   end, "Previous file")
   m(k.next_hunk, function()
+    if self.mode == "merge" then
+      return self.mg:jump(1)
+    end
     self:jump("hunk", 1)
   end, "Next hunk")
   m(k.prev_hunk, function()
+    if self.mode == "merge" then
+      return self.mg:jump(-1)
+    end
     self:jump("hunk", -1)
   end, "Previous hunk")
   m(k.next_thread, function()
@@ -213,7 +237,9 @@ function View:_maps()
     self:jump("thread", -1)
   end, "Previous thread")
   m(k.review_focus, function()
-    if self.split then
+    if self.mode == "merge" then
+      self.mg:cycle()
+    elseif self.split then
       -- side by side: the other box, on the same line
       self:switch_side()
     elseif h:has_sidebar() then
@@ -224,13 +250,20 @@ function View:_maps()
     self:pick_file()
   end, "Pick a file")
   m(k.open_item, function()
+    if self.mode == "merge" then
+      return self.mg:take_box_side()
+    end
     self:toggle_fold()
   end, "Expand")
   m(k.toggle_fold, function()
-    self:toggle_fold()
+    if self.mode ~= "merge" then
+      self:toggle_fold()
+    end
   end, "Expand / fold")
   m(k.toggle_all_folds, function()
-    self:toggle_all()
+    if self.mode ~= "merge" then
+      self:toggle_all()
+    end
   end, "Expand the whole file")
   if self.spec.viewed ~= false then
     m(k.toggle_viewed, function()
@@ -238,8 +271,26 @@ function View:_maps()
     end, "Viewed")
   end
   m(k.toggle_split, function()
+    if self.mode == "merge" then
+      return self.mg:toggle_columns()
+    end
     self:toggle_split()
   end, "Side by side / unified")
+  -- the merge layout's keys (a no-op on a diff)
+  if self.spec.merge then
+    for _, t in ipairs(merge.TAKES) do
+      m(k[t.name], function()
+        if self.mode == "merge" then
+          self.mg:take(t.how)
+        end
+      end, t.desc)
+    end
+    m(k.merge_base_box, function()
+      if self.mode == "merge" then
+        self.mg:toggle_base()
+      end
+    end, "Base")
+  end
   -- the source's keys come last: they win over the viewer's (`i` comments
   -- in a review where `<CR>` and `i` would expand)
   for _, a in ipairs(self.spec.actions or {}) do
@@ -256,6 +307,9 @@ function View:_maps()
     group = h.augroup,
     callback = function(ev)
       local win = tonumber(ev.match)
+      if self.mode == "merge" and win == self.mg:result_win() then
+        return self.mg:follow_result()
+      end
       for _, p in ipairs(self:panes()) do
         if p.win == win then
           self:_follow(p)
@@ -266,7 +320,14 @@ function View:_maps()
   vim.api.nvim_create_autocmd("WinEnter", {
     group = h.augroup,
     callback = function()
-      if not self.split or h.closed then
+      if h.closed then
+        return
+      end
+      if self.mode == "merge" then
+        self.mg:_current()
+        return self.mg:chrome()
+      end
+      if not self.split then
         return
       end
       local cur = vim.api.nvim_get_current_win()
@@ -322,6 +383,9 @@ function View:_side_maps(buf)
     self:step_file(-1)
   end, "Previous file")
   m(k.toggle_split, function()
+    if self.mode == "merge" then
+      return self.mg:toggle_columns()
+    end
     self:toggle_split()
   end, "Side by side")
   for _, a in ipairs(self.spec.files_actions or {}) do
@@ -409,6 +473,7 @@ end
 --- (Re)load through the source.
 function View:load()
   self:cancel()
+  self.mg:reset()
   self.status = "loading"
   self.reload_path = self:file() and self:file().path or self.want_path
   self.spec.load(self)
@@ -694,7 +759,8 @@ end
 function View:_sync_split_pane()
   local h = self.h
   local g = h.group
-  if self.split and not g.members.right then
+  local want = self.split or self.mode == "merge"
+  if want and not g.members.right then
     local buf = h:buf("right")
     g:add({
       name = "right",
@@ -712,7 +778,10 @@ function View:_sync_split_pane()
       end, "right")
     end
     g:relayout()
-  elseif not self.split and g.members.right then
+  elseif not want and g.members.right then
+    if vim.api.nvim_get_current_win() == g.members.right.win then
+      g:focus("content")
+    end
     g:remove("right")
     g:relayout()
   end
@@ -782,6 +851,29 @@ function View:render()
   end
   if self.spec.before_render then
     self.spec.before_render(self)
+  end
+  local file0 = self.status == "ready" and self:file() or nil
+  if self.mg:wants(file0) then
+    local entering = self.mode ~= "merge"
+    self.mode = "merge"
+    if entering then
+      h:want_sidebar_shown(not self.mg.columns)
+      h.group:relayout()
+    end
+    if self.spec.header then
+      self.spec.header(self)
+    end
+    self:_side()
+    self:_pane_box()
+    self.mg:draw()
+    self:_draw_hints()
+    return
+  end
+  if self.mode == "merge" then
+    self.mode = nil
+    self.mg:leave()
+    h:want_sidebar_shown(not self.split)
+    h.group:relayout()
   end
   self:_sync_split_pane()
   if self.spec.header then
@@ -904,11 +996,28 @@ end
 function View:panes()
   local h = self.h
   local out = { { name = "content", win = h.content_float.win, buf = h:buf(M.TAB) } }
-  local r = self.split and h.group.members.right
+  local r = (self.split or self.mode == "merge") and h.group.members.right
   if r and vim.api.nvim_win_is_valid(r.win) then
     table.insert(out, { name = "right", win = r.win, buf = r.buf })
   end
+  local b = self.mode == "merge" and h.group.members.base
+  if b and vim.api.nvim_win_is_valid(b.win) then
+    table.insert(out, { name = "base", win = b.win, buf = b.buf })
+  end
   return out
+end
+
+--- The name of the rendered diff box ("content", "right", "base") that
+--- window `win` is, else nil.
+---@param win integer
+---@return string|nil
+function View:_side_box_win(win)
+  for _, p in ipairs(self:panes()) do
+    if p.win == win then
+      return p.name
+    end
+  end
+  return nil
 end
 
 --- The diff box with the focus, else the one that had it last.
@@ -946,6 +1055,9 @@ end
 -- the other box's cursor and view follow box `p` (side by side)
 ---@private
 function View:_follow(p)
+  if self.mode == "merge" then
+    return self.mg:follow_side(p.win)
+  end
   if self._following or not self.split then
     return
   end
@@ -1068,6 +1180,9 @@ end
 
 --- The cursor to the first change of the file (else its first line).
 function View:first_change()
+  if self.mode == "merge" then
+    return self.mg:first()
+  end
   if not self:go(function(info)
     return info.kind == "line" and info.type ~= "context"
   end) then

@@ -416,10 +416,13 @@ function View:hints(context)
       add(k.git_stash, "Stash")
     elseif section == "commits" then
       add(k.git_log, "Log")
+    elseif section == "conflicts" then
+      add(k.open_item, "Resolve")
     end
     add(k.git_inline_diff, "Fold")
   elseif section == "conflicts" then
-    add(k.open_file, "Resolve")
+    add(k.open_item, "Resolve")
+    add(k.open_file, "Edit")
     add(k.git_stage, "Mark resolved")
   elseif section == "stashes" then
     add(k.open_item, "Diff")
@@ -868,7 +871,8 @@ function View:toggle_fold()
   self:_hints()
 end
 
---- `<CR>`: the diff viewer on the file's section, the stash or the commit.
+--- `<CR>`: the diff viewer on the file's section, the stash or the commit;
+--- on a conflict, the conflicts in the merge layout.
 function View:open()
   local info = self.h:current()
   local item = info and info.item
@@ -893,7 +897,8 @@ function View:open()
   end
   local section = item and item.section or (info and info.section)
   if section == "conflicts" then
-    return self:edit_file()
+    -- the merge layout of the diff viewer, on the file under the cursor
+    return require("gg.ui.git.resolve").open(ctx, { root = self.root, path = item and item.path or nil })
   end
   if section == "staged" then
     return source.open(ctx, { root = self.root, kind = "index", path = item and item.path })

@@ -150,6 +150,17 @@ local M = {}
 ---@field git_rebase_plan_redo gg.ui.Keymap Rebase editor: redo (default "<C-r>")
 ---@field git_rebase_reset gg.ui.Keymap Rebase editor: reset the plan (asks first) (default "X")
 ---@field git_rebase_start gg.ui.Keymap Rebase editor: start the rebase (default "S")
+---@field merge_ours gg.ui.Keymap Resolving a conflict: take ours for the conflict under the cursor (default "co")
+---@field merge_theirs gg.ui.Keymap Resolving a conflict: take theirs (default "ct")
+---@field merge_both gg.ui.Keymap Resolving a conflict: take both, ours first (default "cb")
+---@field merge_both_reverse gg.ui.Keymap Resolving a conflict: take both, theirs first (default "cB")
+---@field merge_none gg.ui.Keymap Resolving a conflict: take neither (default "c0")
+---@field merge_base gg.ui.Keymap Resolving a conflict: take the base (default "cm")
+---@field merge_ours_file gg.ui.Keymap Resolving conflicts: the whole file as ours, staged (asks first) (default "cO")
+---@field merge_theirs_file gg.ui.Keymap Resolving conflicts: the whole file as theirs, staged (asks first) (default "cT")
+---@field merge_stage gg.ui.Keymap Resolving conflicts: write the file and mark it resolved (default "gs")
+---@field merge_restore gg.ui.Keymap Resolving conflicts: write the file's conflicts again (asks first) (default "gR")
+---@field merge_base_box gg.ui.Keymap Resolving conflicts: show or hide the base (default "gb")
 
 ---@class gg.ui.ArtifactsConfig
 ---@field show_expired boolean show expired artifacts (dimmed, not browsable)
@@ -329,6 +340,17 @@ local function defaults()
       git_rebase_plan_redo = "<C-r>",
       git_rebase_reset = "X",
       git_rebase_start = "S",
+      merge_ours = "co",
+      merge_theirs = "ct",
+      merge_both = "cb",
+      merge_both_reverse = "cB",
+      merge_none = "c0",
+      merge_base = "cm",
+      merge_ours_file = "cO",
+      merge_theirs_file = "cT",
+      merge_stage = "gs",
+      merge_restore = "gR",
+      merge_base_box = "gb",
     },
     order = {},
     pipeline_refresh_ms = 10000,

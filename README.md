@@ -138,7 +138,12 @@ Messages are written in the commit popup before `S` starts it, so git never open
 status shows the rebase's progress, `c` continues, `s` / `x` skip or abort. Without the editor, on a commit, `F` folds
 the staged changes into it, `w` rewords it, `d` drops it; `gu` undoes the last rebase. See `:help gg-ui-git-rebase`.
 
-The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev]`, `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]`, `:GG commit` and `:GG rebase <branch> | -i <commit>` open a screen
+Conflicts are resolved in the diff viewer: `<CR>` on a conflict in the status (or `:GG resolve`) shows the file with
+ours and theirs side by side on top and the file's own buffer below, kept level. `co` / `ct` / `cb` take ours, theirs
+or both for the conflict under the cursor, `]h` / `[h` move between conflicts, `gs` writes the file and marks it
+resolved, `cO` / `cT` take a whole side, `gR` writes the conflicts again. See `:help gg-ui-git-resolve`.
+
+The log draws the commit graph (`a` or `:GG log --all` for every branch). `:GG log [rev]`, `:GG branches`, `:GG blame`, `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
 directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 

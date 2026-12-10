@@ -61,6 +61,18 @@ M.LINKS = {
   { "GitlabDiffGap", "GitlabDetailDim" },
   { "GitlabDiffViewed", "DiagnosticOk" },
   { "GitlabDiffCurrent", "Function" },
+  -- resolving conflicts: the sides, the base, the markers, the conflict
+  -- under the cursor, filler rows and the files' marks
+  { "GitlabMergeOurs", "DiffChange" },
+  { "GitlabMergeTheirs", "DiffAdd" },
+  { "GitlabMergeBase", "DiffText" },
+  { "GitlabMergeOursSign", "GitlabPipelineRunning" },
+  { "GitlabMergeTheirsSign", "GitlabPipelineSuccess" },
+  { "GitlabMergeCurrent", "Visual" },
+  { "GitlabMergeMarker", "GitlabDetailDim" },
+  { "GitlabMergeFiller", "NonText" },
+  { "GitlabMergeResolved", "DiagnosticOk" },
+  { "GitlabMergeConflict", "DiagnosticError" },
   -- pipelines
   { "GitlabRefDefault", "Special" },
   { "GitlabRefTag", "Constant" },

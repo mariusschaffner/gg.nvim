@@ -389,7 +389,8 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("[P] Push", 1, true) ~= nil, true)
   -- the screen's own hints too
   eq(v:hints("item:stashes")[2], { key = "a", desc = "Apply" })
-  eq(v:hints("item:conflicts")[1], { key = "o", desc = "Resolve" })
+  eq(v:hints("item:conflicts")[1], { key = "i", desc = "Resolve" })
+  eq(v:hints("item:conflicts")[2], { key = "o", desc = "Edit" })
 end
 
 -- the commit popup's floats: title, body, side (nil while it is not open)

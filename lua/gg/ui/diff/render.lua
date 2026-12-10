@@ -286,4 +286,51 @@ function M.render_split(input)
   return left, right
 end
 
+-- the merge layout: the tint and the sign colour of a side's changed lines
+local MERGE_LINE_HL = { ours = "GitlabMergeOurs", theirs = "GitlabMergeTheirs" }
+local MERGE_SIGN_HL = { ours = "GitlabMergeOursSign", theirs = "GitlabMergeTheirsSign", base = "GitlabDetailMuted" }
+
+M.MERGE_SIGN = "▌"
+M.MERGE_FILLER = "┄"
+
+---@class gg.ui.diff.MergeRenderInput
+---@field layout gg.ui.diff.Layout the rows (`gg.ui.diff.align.layout`)
+---@field sides table<string, string[]> each side's lines, by name ("ours", "theirs", "base")
+---@field changed? table<string, table<integer, true>> by side: its lines that differ from the base
+
+--- Render the sides of the merge layout: one doc per side, row for row
+--- the layout's rows (the same number in every doc). A row of a line has
+--- its number, a sign when the side changed it, and its text; a filler row
+--- faces a line only another side (or the result) has.
+---@param input gg.ui.diff.MergeRenderInput
+---@return table<string, gg.ui.Doc>
+function M.render_merge(input)
+  local out = {}
+  for name, rows in pairs(input.layout.rows) do
+    local lines = input.sides[name] or {}
+    local changed = (input.changed or {})[name] or {}
+    local w = math.max(M.MIN_DIGITS, #tostring(#lines))
+    local d = doc.new()
+    for _, row in ipairs(rows) do
+      local l = line.new():add(" ")
+      if row.line then
+        l:add(rjust(row.line, w), "GitlabDiffLineNr"):add(" ")
+        local is_changed = changed[row.line] == true
+        l:add(is_changed and M.MERGE_SIGN or " ", MERGE_SIGN_HL[name]):add(" ")
+        local col = l.bytes
+        l:add(((lines[row.line] or ""):gsub("\r$", "")))
+        local lnum = d:line(l, { kind = "line", type = "context", side = name, line = row.line, result = row.result, region = row.region, col = col })
+        if is_changed and MERGE_LINE_HL[name] then
+          d:line_tint(lnum, MERGE_LINE_HL[name])
+        end
+      else
+        l:add(string.rep(" ", w + 1)):add(M.MERGE_FILLER:rep(2), "GitlabMergeFiller")
+        d:line(l, { kind = "filler", side = name, result = row.result, region = row.region })
+      end
+    end
+    out[name] = d
+  end
+  return out
+end
+
 return M

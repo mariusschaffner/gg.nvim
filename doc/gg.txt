@@ -1218,6 +1218,9 @@ It needs the hosts from |gg-setup|; its own options are separate.
                             <ref> (|gg-ui-git-rebase|), over the status
       `:GG rebase -i <commit>` the rebase editor on the commits above
                             <commit>
+      `:GG resolve [path]`  the files in conflict in the diff viewer's
+                            merge layout (|gg-ui-git-resolve|), on [path]
+                            or the current buffer's file when it is one
       `:GG continue`, `:GG skip`, `:GG abort`
                             go on with whatever is in progress (a rebase,
                             a merge, a cherry-pick, a revert), as `c`, `s`
@@ -1318,6 +1321,11 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_rebase_message = "m", git_rebase_plan_undo = "u",
         git_rebase_plan_redo = "<C-r>", git_rebase_reset = "X",
         git_rebase_start = "S",
+        -- resolving conflicts (|gg-ui-git-resolve|)
+        merge_ours = "co", merge_theirs = "ct", merge_both = "cb",
+        merge_both_reverse = "cB", merge_none = "c0", merge_base = "cm",
+        merge_ours_file = "cO", merge_theirs_file = "cT",
+        merge_stage = "gs", merge_restore = "gR", merge_base_box = "gb",
       },
       order = {},            -- { top?, milestones?, issues? } comparators
       pipeline_refresh_ms = 10000,    -- live refresh of active pipelines in
@@ -1751,7 +1759,8 @@ Git screens                                                      *gg-ui-git*
                     files, index for staged ones); again, or on a line of
                     the diff, to hide it; on a section's title: fold it
       `<CR>`, `i`   the diff viewer on the file's section (at that file),
-                    on a stash or on a commit
+                    on a stash or on a commit; on a conflict: the
+                    conflicts in the merge layout (|gg-ui-git-resolve|)
       `o`           edit the file (closes the screens; on a diff line, at
                     that line)
       `c` / `C`     commit / amend (|gg-ui-git-commit|)
@@ -1825,6 +1834,58 @@ Git screens                                                      *gg-ui-git*
     under the cursor or the lines selected in visual mode; on staged
     changes `u` unstages them; `o` edits the file at the line. A commit's
     or stash's `y` copies its sha.
+
+    Resolving conflicts                                  *gg-ui-git-resolve*
+    `<CR>` on a file in the status's Conflicts section, or `:GG resolve`,
+    opens the files in conflict in the diff viewer, each in its merge
+    layout: the two sides on top, side by side, and the file itself below.
+>
+      ╭ Conflicts 3 ─╮╭ main · ours ──────────╮╭ topic · theirs ────────╮
+       ▸ a.txt  ✗ 1    1   one                   1   one
+         b.txt  ✗ 1    2 ▌ two main              ┄┄
+         d.txt     ⊘   ┄┄                         2 ▌ TWO topic
+                      ╰───────────────────────╯╰───────────────────────╯
+                      ╭ Result · a.txt ───────────────── conflict 1/1 ╮
+                        <<<<<<< HEAD    main · ours  [co] ours • ...
+                        two main
+                        ||||||| base
+                        two
+                        =======
+                        TWO topic
+                        >>>>>>> topic
+                      ╰ [co] Ours • [ct] Theirs • [cb] Both • [gs] ... ╯
+<
+    The sides are named after the operation in progress: the branch and
+    what is merged; in a rebase what it rebases onto and the commit being
+    replayed; in a cherry-pick or revert the branch and the commit. Lines
+    a side changed against the base have a sign and a tint; each side is
+    kept level with the result, with filler rows (`┄┄`) where a side has
+    lines the other boxes do not. The result box is the file's own buffer:
+    `:w`, undo, the LSP and your mappings work in it. gg adds its keys to
+    it while the viewer is open (a mapping of yours on the same key comes
+    back when it closes) and parses the conflicts again as you edit.
+      `]h` / `[h`   next / previous conflict
+      `co` `ct`     take ours / theirs for the conflict under the cursor
+      `cb` `cB`     take both, ours first / theirs first
+      `c0` `cm`     take neither / the base
+      `<CR>`        in a side box: take that side
+      `<Tab>`       ours → base → theirs → result → files
+      `gs`          write the file and mark it resolved (asks first while
+                    conflicts are left), then on to the next file
+      `cO` `cT`     the whole file as ours / theirs, marked resolved (asks
+                    first); for a file one side deleted: keep or delete it
+      `gR`          write the file's conflicts again (asks first; also for
+                    a file already marked resolved)
+      `gb`          the base, between the two sides
+      `gV`          three columns, ours | result | theirs, the files
+                    hidden; again for stacked
+    A conflict already taken can take another side: the parts are kept.
+    The files pane keeps every file that was in conflict: `✗ 2` (two
+    conflicts left), `●` (none left, not marked resolved yet), `⊘` (one
+    side deleted it, or it is binary: `cO` / `cT`), `✓` (resolved; it
+    shows what it now stages). Commands gg runs that can leave conflicts
+    ask git for the `zdiff3` style, so the markers carry the base and `cm`
+    can take it; for markers without one, `gR` writes them again with it.
 
     Log                                                       *gg-ui-git-log*
     One row per commit: the commit graph, short sha, decorations (`HEAD →
@@ -1972,6 +2033,13 @@ Highlights                                                  *gg-ui-highlights*
     characters that changed inside a line) `GitlabDiffLineNr` (LineNr) `GitlabDiffHunk`
     `GitlabDiffGap` `GitlabDiffViewed` `GitlabDiffCurrent`
     `GitlabBadgePending` `GitlabBadgeOutdated`.
+    Resolving conflicts (|gg-ui-git-resolve|): `GitlabMergeOurs`
+    (DiffChange) `GitlabMergeTheirs` (DiffAdd) `GitlabMergeBase` (DiffText)
+    `GitlabMergeOursSign` `GitlabMergeTheirsSign` (the gutter of the
+    lines a side changed) `GitlabMergeCurrent` (Visual: the conflict under
+    the cursor) `GitlabMergeMarker` `GitlabMergeFiller` (NonText)
+    `GitlabMergeResolved` (DiagnosticOk) `GitlabMergeConflict`
+    (DiagnosticError).
     Pipelines: `GitlabRefDefault` (Special) `GitlabRefTag` (Constant)
     `GitlabSha` (DiagnosticWarn) `GitlabPipelineSource` (Comment)
     `GitlabPipelineSourceSchedule` (DiagnosticWarn).

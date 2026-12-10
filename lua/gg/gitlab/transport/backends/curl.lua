@@ -267,7 +267,7 @@ function M.send(req, on_done)
   local ok, proc = pcall(vim.system, built.argv, {
     stdin = built.stdin,
     stdout = on_stdout,
-    stderr = true,
+    stderr = nil, -- nil collects it (0.10 has no `true`)
     text = false,
   }, function(obj)
     if cancelled then

@@ -4,6 +4,18 @@
 
 ### Added
 
+- Resolving conflicts in the diff viewer (`:help gg-ui-git-resolve`,
+  `docs/git_resolve_design_spec.md`): `<CR>` on a conflict in the git
+  status, or `:GG resolve [path]`, shows each file in conflict in the
+  viewer's new merge layout: ours and theirs side by side on top, kept
+  level with the file's own buffer below. `co` / `ct` / `cb` / `cB` /
+  `c0` / `cm` take ours, theirs, both, neither or the base for the
+  conflict under the cursor (`<CR>` in a side box takes that side), `]h`
+  / `[h` move between conflicts, `gs` writes the file and marks it
+  resolved, `cO` / `cT` take a whole side (also for a file one side
+  deleted), `gR` writes the conflicts again, `gb` shows the base, `gV`
+  three columns. New keymaps `merge_*` and highlight groups
+  `GitlabMerge*`.
 - Conflicts in the git layer (`:help gg-git-conflict`,
   `docs/git_resolve_design_spec.md`): `gg.git.conflict` lists the paths
   in conflict and reads their base, ours and theirs versions, settles a
@@ -84,6 +96,12 @@
 - The key hints of the git status, log and branches follow the cursor: only
   the keys that do something on the row under it (no stage / unstage on a
   commit, no rename on a tag). The log's cursor starts on the first commit.
+
+### Fixed
+
+- Git and curl no longer fail to start on Neovim 0.10: the runner and the
+  curl backend passed `true` for a collected output, which `vim.system`
+  accepts only from 0.11.
 
 ## 2.0.0 (unreleased: merged, not tagged yet)
 

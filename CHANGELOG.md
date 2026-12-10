@@ -120,6 +120,8 @@
   `--follow` loses commits, so `:GG log --all <file>` shows the file's
   path without following renames. New `not_remotes` for
   `gg.git.log.list`.
+- The diff viewer no longer hints `y` (copy the commit's or stash's sha);
+  the key still works.
 
 - Blame is a column beside the file, like gitsigns: a split on the left of
   the file's window, scroll- and cursor-bound to it, each run of a commit

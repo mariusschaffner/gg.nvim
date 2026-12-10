@@ -52,6 +52,7 @@ M.PANE_WIN_OPTS = {
 ---@field desc string
 ---@field run fun(dv: gg.ui.DiffView)
 ---@field merge? boolean also a key of the merge layout's result buffer
+---@field hint? boolean false: a key without a hint in the footer (default shown)
 ---@field visual? fun(dv: gg.ui.DiffView, first: integer, last: integer) in visual mode: the selected buffer lines
 
 ---@class gg.ui.diff.Pane a box of the source's own below the files pane

@@ -611,6 +611,7 @@ function M.spec(ctx, opts)
     table.insert(actions, {
       key = k.git_yank,
       desc = "Copy the sha",
+      hint = false,
       run = function()
         if pane and not state.only then
           return act.refuse("Show one commit first ([<CR>] in Commits)")
@@ -623,7 +624,9 @@ function M.spec(ctx, opts)
 
   local own = {}
   for _, a in ipairs(actions) do
-    table.insert(own, { key = picker.first_key(a.key), desc = a.desc })
+    if a.hint ~= false then
+      table.insert(own, { key = picker.first_key(a.key), desc = a.desc })
+    end
   end
 
   return {

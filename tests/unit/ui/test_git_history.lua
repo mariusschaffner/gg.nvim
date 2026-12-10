@@ -197,6 +197,15 @@ T["history: <CR> shows only the file; [c / ]c step through its changes"] = funct
   end)
   keys("[c")
   eq(notices[#notices].msg, "gg.ui: The file's first change")
+  -- `y` copies the sha, without a hint
+  local footers = {}
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    for _, c in ipairs(vim.api.nvim_win_get_config(w).footer or {}) do
+      table.insert(footers, c[1])
+    end
+  end
+  eq(table.concat(footers):find("[[c] Older", 1, true) ~= nil, true)
+  eq(table.concat(footers):find("Copy the sha", 1, true), nil)
 end
 
 T["history: l in the blame column opens the file's history"] = function()

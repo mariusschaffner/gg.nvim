@@ -8,15 +8,37 @@ below are suggestions only.
 
 Already there, for reference:
 
-- **Screens:** status, log, branches, blame, the diff viewer, the commit
-  popup and the rebase editor.
+- **Screens:** status, log, branches, the diff viewer, the commit popup
+  and the rebase editor; blame as a gitsigns-like column beside the file.
 - **Remotes:** fetch, pull and push, including a force push with a lease.
 - **Stashes:** stash everything, then apply, pop or drop a stash.
 - **Branches:** create, rename, delete, switch, set the upstream.
-- **Diffs:** `:GG diff a..b`.
+- **Operations:** rebase, and any merge, cherry-pick or revert in progress
+  can be continued, skipped or aborted from the status (section 0).
+- **Conflicts:** resolved in the diff viewer's merge layout (section 2).
+- **Diffs:** `:GG diff a..b`; commits selected in the log or the status
+  shown as one diff (section 7).
+- **File history:** `:GG log %`, `[c` / `]c` through its changes
+  (section 8).
 - **GitLab:** the MR and pipeline of the branch, and checking out an MR.
 
 Order of the sections = suggested priority.
+
+**State:**
+
+| # | Idea | State |
+|---|---|---|
+| 0 | Operation in progress model | done |
+| 1 | Merge | open |
+| 2 | Resolving conflicts | done |
+| 3 | Cherry-pick and revert | open |
+| 4 | Reset to a commit | open |
+| 5 | Tags | open |
+| 6 | Reflog | open |
+| 7 | Comparing two refs | partly done: commits selected in the log / status |
+| 8 | File history | done, except the history of a line (`log -L`) |
+| 9 | More stash control | open |
+| 10 | Branch housekeeping | open |
 
 ---
 
@@ -105,6 +127,14 @@ status only as conflicts.
 ---
 
 ## 2. Resolving conflicts — done (`docs/git_resolve_design_spec.md`)
+
+> Implemented: `gg.git.conflict` (list, versions, take a side, remove,
+> restore; gg's own merging commands ask for `zdiff3` / `diff3`) and the
+> diff viewer's merge layout (`ui/diff/merge.lua`, `conflict`, `align`;
+> `ui/git/resolve.lua` the git source): ours and theirs on top, the file's
+> own buffer below, `co` / `ct` / `cb` / … per conflict, `gs` to mark
+> resolved. `<CR>` on a conflict in the status, `:GG resolve [path]`. The
+> notes below are the original idea.
 
 **Why:** the biggest remaining gap. gg lists conflicted files and lets you
 mark them resolved, but the resolving itself happens in the raw buffer
@@ -262,10 +292,13 @@ that reset / rebase / amend". The rebase undo is a special case of it.
 
 ## 7. Comparing two refs — partly done
 
-**Done:** commits selected in visual mode in the log and the status's
-recent commits open as one diff (`ui/git/compare.lua`, `:help
-gg-ui-git-compare`). Still open: the branches view key, the diff viewer's
-"Commits" pane.
+> Done: commits selected in visual mode (`V`, then `<CR>`) in the log and
+> the status's recent commits open as one diff, from the bottom commit's
+> parent to the top one, or the two compared directly when they are not
+> on one line of history (`ui/git/compare.lua`, `gg.git.log.is_ancestor`,
+> `:help gg-ui-git-compare`). Still open: the branches view key
+> (`current...branch`) and the diff viewer's "Commits" pane. `diff.revs`
+> already has `merge_base`.
 
 **Why:** "what is on my branch that is not on main" is the same question
 as a merge request's diff, but asked locally before pushing.
@@ -289,9 +322,12 @@ screens.
 
 ## 8. File history — done (`:help gg-ui-git-history`)
 
-**Done:** `:GG log %`, `l` in blame, `<CR>` limited to the file, `[c` /
-`]c` stepping through its changes in the diff viewer. Still open: the
-history of a line from blame (`log -L`).
+> Done: `:GG log %` (or a path) and `l` in the blame column open the log
+> of the file across renames (`log.list` `follow`: each commit's `path` /
+> `old_path`; drawn as one line, git keeps no parents with `--follow`).
+> `<CR>` shows the commit limited to the file, and `[c` / `]c` step through
+> its changes in the diff viewer (instead of whole versions in one
+> window). Still open: the history of a line from blame (`log -L`).
 
 **Why:** "how did this file get like this". Blame answers it per line;
 the file's history answers it per change.

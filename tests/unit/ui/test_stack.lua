@@ -152,7 +152,7 @@ T["host: tabs swap buffers, R reloads, the sidebar follows the width"] = functio
   end
   h:set_header(hd, { { " crumb ", "X" } })
   eq(vim.api.nvim_win_get_height(h.header_float.win), 5)
-  eq(vim.api.nvim_win_get_config(h.content_float.win).row, 8) -- 5 + border + gap
+  eq(vim.api.nvim_win_get_config(h.content_float.win).row, 7) -- 5 + border
   -- narrow: the sidebar goes, wide again: it comes back
   vim.o.columns = 90
   vim.api.nvim_exec_autocmds("VimResized", {})

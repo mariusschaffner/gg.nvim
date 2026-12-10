@@ -85,6 +85,10 @@
 
 ### Changed
 
+- The git status header has labelled rows (`Head`, `Upstream`, `GitLab`),
+  each with its state right-aligned.
+- Boxes touch: no empty row under a header and no empty column beside a
+  sidebar, so the buffer behind no longer shows through between them.
 - Committing (`c` / `C` in the git status, `:GG commit`) happens in a popup in
   the design of the creation popups instead of a composer docked under the
   status: the one-line commit message on top with its length (a warning past

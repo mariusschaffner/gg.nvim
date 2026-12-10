@@ -50,10 +50,10 @@ function M.stack(items, opts)
 end
 
 M.SIDEBAR_WIDTH = 34 -- outer, border included
-M.SIDEBAR_GAP = 1
+M.SIDEBAR_GAP = 0 -- boxes touch: a gap would show the buffer behind
 M.NARROW = 100 -- below this many columns there is no sidebar
 M.HEADER_MAX = 0.55 -- the header takes at most this share of the height
-M.DETAIL_GAP = 1 -- empty rows between the header and the boxes below it
+M.DETAIL_GAP = 0 -- empty rows between the header and the boxes below it (none: a gap would show the buffer behind)
 
 --- True when a detail view has room for its sidebar.
 ---@param area? { columns: integer, lines: integer }

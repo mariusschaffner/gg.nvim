@@ -154,8 +154,18 @@ end
 
 T["render: header with the branch, HEAD and the operation"] = function()
   local d, title = render.header(data({ operation = "merging" }), 80)
-  eq(d.lines[1], " ⎇ main → origin/main  ↑2  ↓1")
-  eq(d.lines[2], " 1234567 first commit · 2h ago · merging")
+  eq(d.lines[1], " Head      main  1234567 first commit" .. (" "):rep(26) .. "merging · 2h ago")
+  eq(d.lines[2], " Upstream  origin/main" .. (" "):rep(52) .. "↑2 ↓1")
+  for _, l in ipairs(d.lines) do
+    eq(text.width(l), 79) -- the state ends one cell before the border
+  end
+  -- detached: no upstream row
+  local det = render.header(data({ status = vim.tbl_extend("force", STATUS, { branch = { detached = true, oid = "1234567" } }) }), 80)
+  eq(#det.lines, 1)
+  eq(det.lines[1]:find("^ Head      detached  1234567 first commit +2h ago$") ~= nil, true)
+  -- too narrow for the state: it goes, the left side is cut
+  local narrow = render.header(data(), 24)
+  eq(narrow.lines[1], " Head      main  12345…")
   local t = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, title))
@@ -416,17 +426,17 @@ T["status header: the GitLab line (merge request, pipeline, loading, error)"] = 
   end
   local mr = { iid = 12, title = "Rotate the credentials", draft = false }
   local p = { status = "SUCCESS", sha = "abc", short_sha = "abc" }
-  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = mr, pipeline = p }, "abc", 80)), " !12 Rotate the credentials · ✓ passed")
-  eq(str(render.gitlab_line({ status = "ready", branch = "b", pipeline = vim.tbl_extend("force", p, { status = "RUNNING" }) }, "def", 80)), " No merge request · ◐ running (abc)")
-  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = vim.tbl_extend("force", mr, { draft = true }) }, "abc", 80)), " !12 Draft: Rotate the credentials")
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = mr, pipeline = p }, "abc", 80)), " GitLab    !12 Rotate the credentials" .. (" "):rep(25) .. "pipeline ✓ passed")
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", pipeline = vim.tbl_extend("force", p, { status = "RUNNING" }) }, "def", 80)), " GitLab    no merge request" .. (" "):rep(28) .. "pipeline ◐ running (abc)")
+  eq(str(render.gitlab_line({ status = "ready", branch = "b", mr = vim.tbl_extend("force", mr, { draft = true }) }, "abc", 80)), " GitLab    !12 Draft: Rotate the credentials")
   -- a long title is cut, the pipeline stays
   local l = str(render.gitlab_line({ status = "ready", branch = "b", mr = vim.tbl_extend("force", mr, { title = string.rep("x", 100) }), pipeline = p }, "abc", 40))
   eq(text.width(l) <= 40, true)
-  eq(l:sub(-#"· ✓ passed"), "· ✓ passed")
-  eq(str(render.gitlab_line({ status = "loading", branch = "b" }, nil, 80)), " GitLab: loading…")
-  eq(str(render.gitlab_line({ status = "error", branch = "b", err = "401 Unauthorized" }, nil, 80)), " GitLab: 401 Unauthorized")
+  eq(l:sub(-#"pipeline ✓ passed"), "pipeline ✓ passed")
+  eq(str(render.gitlab_line({ status = "loading", branch = "b" }, nil, 80)), " GitLab    loading…")
+  eq(str(render.gitlab_line({ status = "error", branch = "b", err = "401 Unauthorized" }, nil, 80)), " GitLab    401 Unauthorized")
   -- reloading keeps what it had
-  eq(str(render.gitlab_line({ status = "loading", branch = "b", mr = mr }, nil, 80)), " !12 Rotate the credentials")
+  eq(str(render.gitlab_line({ status = "loading", branch = "b", mr = mr }, nil, 80)), " GitLab    !12 Rotate the credentials")
 end
 
 T["log: a pipeline column when pipelines are known"] = function()

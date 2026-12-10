@@ -1744,10 +1744,17 @@ Git screens                                                      *gg-ui-git*
     something on its row (on a commit, nothing about staging).
 
     Status                                                *gg-ui-git-status*
-    The header has the branch (`⎇ main → origin/main  ↑2  ↓1`, `no
-    upstream`, `gone`, `detached at 1a2b3c4`, `no commits yet`) and HEAD's
-    commit, with `· merging` (rebasing, cherry-picking, reverting) during
-    such an operation. Below, each when it has entries: Conflicts,
+    The header has labelled rows, each with its state right-aligned:
+>
+      Head      main  1a2b3c4 Fix the parser            merging · 2h ago
+      Upstream  origin/main                                       ↑2 ↓1
+      GitLab    !12 Rotate the credentials            pipeline ✓ passed
+<
+    Head is the branch (or `detached`) and HEAD's commit, with its age
+    and the operation in progress (`merging`, `rebasing 2/5`,
+    `cherry-picking`, `reverting`). Upstream is `none`, or the upstream
+    with `✓ up to date`, `↑2 ↓1` or `gone` (no row while detached).
+    GitLab: see |gg-ui-git-gitlab|. Below, each when it has entries: Conflicts,
     Untracked, Unstaged, Staged, Stashes and the recent commits: as many
     as the window has room for below the rest (at least 10).
     A file in both the index and the working tree is in both sections.
@@ -1998,7 +2005,8 @@ Git screens                                                      *gg-ui-git*
     parts below.
     - The status header shows the current branch's open merge request and
       its pipeline (the merge request's head pipeline, else the branch's
-      latest): `!12 Title · ✓ passed`, or `No merge request · ◐ running`.
+      latest) on its GitLab row: `!12 Title … pipeline ✓ passed`, or
+      `no merge request … pipeline ◐ running`.
       A pipeline that ran for another commit than HEAD shows its sha. It is
       asked again when the branch or HEAD changes, after a push, when a
       merge request or pipeline changed on a screen above, and at most

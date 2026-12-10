@@ -202,9 +202,10 @@ end
 T["layout.detail: header, content and sidebar rects"] = function()
   local r = layout.detail({ header_h = 4, sidebar = true, area = { columns = 160, lines = 40 } })
   eq(r.header, { row = 0, col = 0, width = 158, height = 4 })
-  -- one empty row between the header and the boxes below
-  eq(r.content, { row = 7, col = 0, width = 123, height = 31 })
-  eq(r.sidebar, { row = 7, col = 126, width = 32, height = 31 })
+  -- the boxes right under the header and beside each other: no gap shows
+  -- the buffer behind
+  eq(r.content, { row = 6, col = 0, width = 124, height = 32 })
+  eq(r.sidebar, { row = 6, col = 126, width = 32, height = 32 })
   -- narrow: no sidebar
   r = layout.detail({ header_h = 4, sidebar = true, area = { columns = 90, lines = 40 } })
   eq(r.sidebar, nil)

@@ -11,26 +11,30 @@ screen (diff, log, branches, blame) is pushed on top of it, `q` goes back,
 
 - **Border:** `git › <repository name>` on the left; the root path (with
   `~`) on the right.
-- **Branch line:**
+- **Rows:** a dim label column (`Head`, `Upstream`, `GitLab`), what the
+  row is about on the left (cut to fit), its state right-aligned. When the
+  box is too narrow for both, the state goes.
 
-  | State | Line |
-  |---|---|
-  | on a branch with an upstream | `⎇ main → origin/main  ↑2 ↓1` (only the non-zero arrows; `✓ up to date` when both are 0) |
-  | on a branch without one | `⎇ main  no upstream` |
-  | upstream gone | `⎇ main → origin/main  gone` |
-  | detached | `⎇ detached at 1a2b3c4` |
-  | no commit yet | `⎇ main  no commits yet` |
+  ```
+  Head      main  1a2b3c4 Fix the parser            merging · 2h ago
+  Upstream  origin/main                                       ↑2 ↓1
+  GitLab    !12 Rotate the credentials            pipeline ✓ passed
+  ```
 
-- **Head line:** `1a2b3c4 subject · 2 hours ago` of HEAD (dim), when there
-  is a commit.
-- During a merge, rebase, cherry-pick or revert the head line ends with
-  `· merging` (etc.).
-- **GitLab line** (only when a remote is a project on a configured host,
-  and on a branch): `!12 Title · ✓ passed` (the open MR and its head
-  pipeline), `No merge request · ◐ running (1a2b3c4d)` (the branch's
-  latest pipeline; its sha when it is not HEAD), `GitLab: loading…` the
-  first time, `GitLab: <error>` dimmed. A reload keeps the old values
-  until the new ones come.
+- **Head:** the branch (`detached` when detached) and HEAD's short sha and
+  subject; on the right its age, preceded by the operation in progress
+  (`merging`, `rebasing 2/5`, …). No commit yet: `no commits yet` on the
+  right.
+- **Upstream** (not while detached or before the first commit): the
+  upstream, with `✓ up to date`, the non-zero `↑2 ↓1`, or `gone` on the
+  right; `none` without one.
+- **GitLab** (only when a remote is a project on a configured host, and on
+  a branch): the open MR (`!12 Title`) or `no merge request`; on the right
+  `pipeline ✓ passed` (the MR's head pipeline, else the branch's latest;
+  its sha when it is not HEAD). `loading…` the first time, the error in
+  red. A reload keeps the old values until the new ones come.
+- The header box sits right on the boxes below: no gap, so nothing of the
+  buffer behind shows through.
 
 ## Content
 

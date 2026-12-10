@@ -132,7 +132,7 @@ T["status: the branch's merge request and its pipeline; gm opens it, gx in the b
     return header(v):find("!88", 1, true) ~= nil
   end, 4000)
   local hl = lines(v.h.header_float.buf)
-  eq(hl[#hl], " !88 Rotate Terraform state backend credentials · ✓ passed")
+  eq(hl[#hl]:find("^ GitLab    !88 Rotate Terraform state backend credentials +pipeline ✓ passed$") ~= nil, true)
   -- the merge request in the browser
   local opened
   vim.ui.open = function(url)
@@ -152,11 +152,11 @@ T["status: no merge request, the branch's pipeline; gp opens it, gm creates a me
   fake:add({ mr_list({}), pipelines(nil, nil, { ref = BRANCH }) })
   local v = open("gg.ui.git.status.view")
   H.wait_for(function()
-    return header(v):find("No merge request", 1, true) ~= nil
+    return header(v):find("no merge request", 1, true) ~= nil
   end, 4000)
   local hl = lines(v.h.header_float.buf)
   -- the pipeline ran for another commit than HEAD: its sha shows
-  eq(hl[#hl], " No merge request · ✓ passed (c298159b)")
+  eq(hl[#hl]:find("^ GitLab    no merge request +pipeline ✓ passed %(c298159b%)$") ~= nil, true)
   keys("gx")
   eq(has_notice("No merge request for " .. BRANCH), true)
   keys("gp")
@@ -187,10 +187,10 @@ T["status: a GitLab error shows in the header, dimmed"] = function()
   fake:add({ ["repeat"] = true, request = { operation = "MergeRequestsListProject" }, response = { status = 401, body = { message = "401 Unauthorized" } } })
   local v = open("gg.ui.git.status.view")
   H.wait_for(function()
-    return header(v):find("GitLab: ", 1, true) ~= nil and not header(v):find("loading", 1, true)
+    return header(v):find("401", 1, true) ~= nil
   end, 4000)
   local hl = lines(v.h.header_float.buf)
-  eq(hl[#hl]:find("^ GitLab: ") ~= nil, true)
+  eq(hl[#hl]:find("^ GitLab    .*401") ~= nil, true)
 end
 
 T["push: the first push of a branch offers a merge request; the popup opens on yes"] = function()
@@ -203,7 +203,7 @@ T["push: the first push of a branch offers a merge request; the popup opens on y
   fake:add({ mr_list({}), pipelines(nil, nil, { ref = BRANCH }), project })
   local v = open("gg.ui.git.status.view")
   H.wait_for(function()
-    return header(v):find("No merge request", 1, true) ~= nil
+    return header(v):find("no merge request", 1, true) ~= nil
   end, 4000)
   local asked
   vim.ui.input = function(opts, cb)
@@ -253,7 +253,7 @@ T["push: no offer on the default branch"] = function()
   })
   local v = open("gg.ui.git.status.view")
   H.wait_for(function()
-    return header(v):find("No merge request", 1, true) ~= nil
+    return header(v):find("no merge request", 1, true) ~= nil
   end, 4000)
   local asked
   vim.ui.input = function(opts, cb)

@@ -434,8 +434,8 @@ end
 
 T["layout: the sidebar on the left"] = function()
   local r = layout.detail({ header_h = 3, sidebar = true, left = true, area = { columns = 120, lines = 40 } })
-  eq(r.sidebar, { row = 6, col = 0, width = 32, height = 32 })
-  eq(r.content, { row = 6, col = 35, width = 83, height = 32 })
+  eq(r.sidebar, { row = 5, col = 0, width = 32, height = 33 })
+  eq(r.content, { row = 5, col = 34, width = 84, height = 33 })
   eq(layout.detail({ header_h = 3, sidebar = true, left = true, area = { columns = 90, lines = 40 } }).sidebar, nil)
   -- no gap under the header; the side pane split in two boxes
   local tight = layout.detail({ header_h = 3, sidebar = true, left = true, gap = 0, area = { columns = 120, lines = 40 } })

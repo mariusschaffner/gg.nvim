@@ -39,7 +39,63 @@ local M = {}
 ---@field ahead? table<string, boolean> the shas of the commits not pushed yet
 ---@field rows? integer the rows the content has on screen: the recent commits fill what the other sections leave (at least `MIN_COMMITS`)
 
---- The header body and its border title.
+-- the header's label column: " Upstream  "
+M.LABEL = 10
+
+--- One labelled row of the header: what it is on the left (cut to fit),
+--- its state right-aligned.
+---
+---   Head      main  1a2b3c4 Fix the parser                  2h ago
+---@param label string
+---@param left { [1]: string, [2]: string|nil }[]
+---@param right { [1]: string, [2]: string|nil }[]
+---@param width integer
+---@return gg.ui.Line
+function M.header_row(label, left, right, width)
+  local l = line.new():add(" "):add(label, "GitlabDetailMuted"):pad_to(1 + M.LABEL)
+  local rw = format.width(right)
+  local room = width - l.cells - 1 - (rw > 0 and rw + 2 or 0)
+  if room < 8 then
+    -- too narrow for both: the state goes
+    right, room = {}, width - l.cells - 1
+  end
+  l:segments(left, math.max(1, math.min(room, format.width(left))))
+  if #right > 0 then
+    l:pad_to(width - 1 - format.width(right))
+    for _, c in ipairs(right) do
+      l:add(c[1], c[2])
+    end
+  end
+  return l
+end
+
+-- the branch's upstream state: "✓ up to date", "↑2 ↓1", "gone"
+local function upstream_state(b)
+  if b.ahead == nil then
+    return { { "gone", "GitlabDetailError" } }
+  end
+  if b.ahead == 0 and (b.behind or 0) == 0 then
+    return { { "✓ up to date", "GitlabDetailPositive" } }
+  end
+  local out = {}
+  if b.ahead > 0 then
+    table.insert(out, { ("↑%d"):format(b.ahead), "GitlabGitAhead" })
+  end
+  if (b.behind or 0) > 0 then
+    if #out > 0 then
+      table.insert(out, { " " })
+    end
+    table.insert(out, { ("↓%d"):format(b.behind), "GitlabGitBehind" })
+  end
+  return out
+end
+
+--- The header body and its border title: labelled rows, each with its
+--- state right-aligned.
+---
+---   Head      main  1234567 first commit                    2h ago
+---   Upstream  origin/main                                   ↑2 ↓1
+---   GitLab    !12 Rotate the credentials           pipeline ✓ passed
 ---@param data gg.ui.git.StatusData
 ---@param width integer
 ---@return gg.ui.Doc body
@@ -47,34 +103,55 @@ local M = {}
 function M.header(data, width)
   local d = doc.new()
   local name = data.root:match("([^/]+)/*$") or data.root
-  if data.status then
-    d:segments(vim.list_extend({ { " " } }, format.branch(data.status.branch)))
-  else
+  local b = data.status and data.status.branch
+  if not b then
     d:text(" Loading…", "GitlabDetailMuted")
-  end
-  if data.head then
-    local l = line.new():add(" ")
-    l:add(data.head.short_sha, "GitlabSha"):add(" ")
-    local ago = format.ago(data.head.committed_at, data.now)
-    local tail = (ago ~= "" and (" · " .. ago) or "") .. (data.operation and (" · " .. data.operation) or "")
-    local room = math.max(10, width - l.cells - text.width(tail) - 1)
-    l:add(text.truncate(data.head.subject, room))
-    l:add(tail, data.operation and "GitlabDetailError" or "GitlabDetailMuted")
-    d:line(l)
-  elseif data.operation then
-    d:text(" " .. data.operation, "GitlabDetailError")
+  else
+    local left = {}
+    if b.detached then
+      table.insert(left, { "detached", "GitlabDetailMuted" })
+    else
+      table.insert(left, { b.head or "?", "GitlabGitHead" })
+    end
+    local right = {}
+    if data.head then
+      table.insert(left, { "  " })
+      table.insert(left, { data.head.short_sha, "GitlabSha" })
+      table.insert(left, { " " .. data.head.subject })
+      local ago = format.ago(data.head.committed_at, data.now)
+      if ago ~= "" then
+        table.insert(right, { ago, "GitlabDetailMuted" })
+      end
+    elseif not b.oid then
+      table.insert(right, { "no commits yet", "GitlabDetailMuted" })
+    end
+    if data.operation then
+      if #right > 0 then
+        table.insert(right, 1, { " · ", "GitlabDetailMuted" })
+      end
+      table.insert(right, 1, { data.operation, "GitlabDetailError" })
+    end
+    d:line(M.header_row("Head", left, right, width))
+    if not b.detached and b.oid then
+      if b.upstream then
+        d:line(M.header_row("Upstream", { { b.upstream, "GitlabGitRemote" } }, upstream_state(b), width))
+      else
+        d:line(M.header_row("Upstream", { { "none", "GitlabDetailMuted" } }, {}, width))
+      end
+    end
   end
   if data.gitlab then
-    d:line(M.gitlab_line(data.gitlab, data.status and data.status.branch.oid or nil, width))
+    d:line(M.gitlab_line(data.gitlab, b and b.oid or nil, width))
   end
   local title = header.border_title(width, "git › ", name, { { format.home(data.root) } })
   return d, title
 end
 
---- The header's GitLab line: the branch's merge request and pipeline.
+--- The header's GitLab row: the branch's merge request, its pipeline
+--- right-aligned.
 ---
----   !12 Rotate the credentials · ✓ passed
----   No merge request · ◐ running (1a2b3c4d)
+---   GitLab    !12 Rotate the credentials           pipeline ✓ passed
+---   GitLab    no merge request            pipeline ◐ running (1a2b3c4d)
 ---
 --- The pipeline's short sha shows when it ran for another commit than HEAD.
 ---@param gl gg.ui.git.GitlabState
@@ -82,37 +159,35 @@ end
 ---@param width integer
 ---@return gg.ui.Line
 function M.gitlab_line(gl, head, width)
-  local l = line.new():add(" ")
   if gl.status == "loading" and not gl.mr and not gl.pipeline then
-    return l:add("GitLab: loading…", "GitlabDetailMuted")
+    return M.header_row("GitLab", { { "loading…", "GitlabDetailMuted" } }, {}, width)
   end
   if gl.status == "error" and not gl.mr and not gl.pipeline then
-    return l:add(text.truncate("GitLab: " .. (gl.err or "error"), math.max(1, width - 2)), "GitlabDetailMuted")
+    return M.header_row("GitLab", { { gl.err or "error", "GitlabDetailError" } }, {}, width)
   end
-  local tail = {}
+  local right = {}
   local p = gl.pipeline
   if p then
     local icon, hl = pipeline_status.icon(p.status)
-    table.insert(tail, { " · ", "GitlabDetailMuted" })
-    table.insert(tail, { icon .. " " .. pipeline_status.word(p.status), hl })
+    table.insert(right, { "pipeline ", "GitlabDetailMuted" })
+    table.insert(right, { icon .. " " .. pipeline_status.word(p.status), hl })
     if p.sha and head and p.sha ~= head then
-      table.insert(tail, { " (" .. (p.short_sha or p.sha:sub(1, 8)) .. ")", "GitlabDetailMuted" })
+      table.insert(right, { " (" .. (p.short_sha or p.sha:sub(1, 8)) .. ")", "GitlabDetailMuted" })
     end
   end
+  local left = {}
   local mr = gl.mr
   if mr then
-    l:add("!" .. mr.iid, "GitlabDetailRef"):add(" ")
+    table.insert(left, { "!" .. mr.iid, "GitlabDetailRef" })
+    table.insert(left, { " " })
     if mr.draft then
-      l:add("Draft: ", "GitlabDraft")
+      table.insert(left, { "Draft: ", "GitlabDraft" })
     end
-    l:add(text.truncate(mr.title or "", math.max(1, width - l.cells - format.width(tail) - 1)))
+    table.insert(left, { mr.title or "" })
   else
-    l:add("No merge request", "GitlabDetailMuted")
+    table.insert(left, { "no merge request", "GitlabDetailMuted" })
   end
-  for _, c in ipairs(tail) do
-    l:add(c[1], c[2])
-  end
-  return l
+  return M.header_row("GitLab", left, right, width)
 end
 
 --- Columns of an inline diff: it starts under the file's status letter.

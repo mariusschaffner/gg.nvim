@@ -1,7 +1,8 @@
 --- The git log screen (`l` in the status view, `:GG log [rev]`): the
 --- commit graph, 100 commits at a time, `P` loads more; `a` shows every
 --- branch or only the current one; `<CR>` opens a commit in the diff
---- viewer, `y` copies its sha, `gm` opens the merge request that contains
+--- viewer (on commits selected in visual mode, the diff between the
+--- top and the bottom one: `gg.ui.git.compare`), `y` copies its sha, `gm` opens the merge request that contains
 --- it (`gx` in the browser); `r` opens the rebase editor on the commits
 --- above it, `F` / `w` / `d` fix it up, reword or drop it, `gu` undoes the
 --- last rebase. With `git.log_pipelines` each commit shows its
@@ -312,6 +313,32 @@ function View:commit()
   return info and info.commit or nil
 end
 
+--- The commits on rows `first..last`, top to bottom.
+---@param first integer
+---@param last integer
+---@return gg.git.Commit[]
+function View:commits(first, last)
+  local d = self.h.docs[self.h:buf(M.TAB)]
+  local out = {}
+  for lnum = first, last do
+    local r = d and d.rows[lnum]
+    if r and r.kind == "commit" and r.commit then
+      table.insert(out, r.commit)
+    end
+  end
+  return out
+end
+
+--- `<CR>` in visual mode: the diff of the commits on rows `first..last`.
+---@param first integer
+---@param last integer
+function View:compare(first, last)
+  local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
+  require("gg.ui.git.compare").open(ctx, self.root, self:commits(first, last), function()
+    return not self.h.closed
+  end)
+end
+
 ---@private
 function View:_maps()
   local h, k = self.h, self.h.keys
@@ -325,6 +352,13 @@ function View:_maps()
       source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = "commit", rev = c.sha, commit = c })
     end
   end, "Diff of the commit")
+  for _, lhs in ipairs(picker.lhs_list(k.open_item)) do
+    vim.keymap.set("x", lhs, function()
+      local first, last = vim.fn.line("v"), vim.fn.line(".")
+      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
+      self:compare(math.min(first, last), math.max(first, last))
+    end, { buffer = h:buf(M.TAB), nowait = true, silent = true, desc = "Diff of the selected commits" })
+  end
   h:map_all(k.git_yank, function()
     local c = self:commit()
     if c then

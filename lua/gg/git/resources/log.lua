@@ -159,4 +159,24 @@ function M.get(root, rev)
   end)
 end
 
+--- Whether commit `a` is an ancestor of commit `b` (a commit is its own
+--- ancestor).
+---@param root string
+---@param a string
+---@param b string
+---@return gg.Task resolves with boolean
+function M.is_ancestor(root, a, b)
+  local err = common.first(common.check_root(root), common.check_name("a", a), common.check_name("b", b))
+  if err then
+    return task.failed(err)
+  end
+  return task.run(function()
+    local res, rerr = runner.run(root, { "merge-base", "--is-ancestor", a, b }, { ok_codes = { 1 } }):await()
+    if not res then
+      return nil, rerr
+    end
+    return res.code == 0
+  end)
+end
+
 return M

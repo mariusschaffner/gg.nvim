@@ -29,6 +29,7 @@ local M = {}
 ---@field stash? gg.git.Stash the stash, when known (stash)
 ---@field from? string revs: the old side
 ---@field to? string|nil revs: the new side (nil: the working tree)
+---@field range? gg.ui.git.Range revs: the commits selected in the log or the status (`gg.ui.git.compare`)
 ---@field path? string the file to open on
 
 M.TITLES = {
@@ -186,6 +187,17 @@ local function draw_header(dv, opts, state)
     local l = line.new():add(" "):add(s and s.ref or "stash", "GitlabSha"):add("  ")
     l:add(text.truncate(s and s.message or "", math.max(1, width - l.cells - 1)))
     d:line(l)
+  elseif opts.kind == "revs" and opts.range then
+    local r = opts.range
+    local l = line.new():add(" "):add(r.bottom.short_sha .. (r.span and "^" or ""), "GitlabSha")
+    l:add(" → ", "GitlabDetailMuted"):add(r.top.short_sha, "GitlabSha")
+    l:add(r.span and "  the selected commits" or "  compared directly", "GitlabDetailMuted")
+    d:line(l)
+    for _, c in ipairs({ r.top, r.bottom }) do
+      local s = line.new():add(" "):add(c.short_sha, "GitlabSha"):add("  ")
+      s:add(text.truncate(c.subject, math.max(1, width - s.cells - 1)))
+      d:line(s)
+    end
   elseif opts.kind == "revs" then
     local l = line.new():add(" "):add(opts.from, "GitlabSha"):add(" → ", "GitlabDetailMuted")
     l:add(opts.to or "working tree", opts.to and "GitlabSha" or "GitlabDetailMuted")

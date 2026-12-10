@@ -104,7 +104,7 @@ status only as conflicts.
 
 ---
 
-## 2. Resolving conflicts
+## 2. Resolving conflicts — done (`docs/git_resolve_design_spec.md`)
 
 **Why:** the biggest remaining gap. gg lists conflicted files and lets you
 mark them resolved, but the resolving itself happens in the raw buffer
@@ -260,7 +260,12 @@ that reset / rebase / amend". The rebase undo is a special case of it.
 
 ---
 
-## 7. Comparing two refs
+## 7. Comparing two refs — partly done
+
+**Done:** commits selected in visual mode in the log and the status's
+recent commits open as one diff (`ui/git/compare.lua`, `:help
+gg-ui-git-compare`). Still open: the branches view key, the diff viewer's
+"Commits" pane.
 
 **Why:** "what is on my branch that is not on main" is the same question
 as a merge request's diff, but asked locally before pushing.

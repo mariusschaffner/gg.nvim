@@ -746,6 +746,28 @@ function View:apply(action)
   act.refuse("Nothing to " .. action .. " here")
 end
 
+--- `<CR>` in visual mode: the diff of the recent commits on rows
+--- `first..last` (`gg.ui.git.compare`).
+---@param first integer
+---@param last integer
+function View:compare(first, last)
+  local commits, seen = {}, {}
+  for _, r in ipairs(self:_rows(first, last)) do
+    local c = r.item and r.item.commit
+    if c and not seen[c.sha] then
+      seen[c.sha] = true
+      table.insert(commits, c)
+    end
+  end
+  if #commits == 0 then
+    return act.refuse("Select recent commits to compare")
+  end
+  local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
+  require("gg.ui.git.compare").open(ctx, self.root, commits, function()
+    return self:_alive()
+  end)
+end
+
 --- `s`, `u` or `x` on the lines `first..last` (visual mode): the selected
 --- lines of one inline diff, or the selected files of one section.
 ---@param action "stage"|"unstage"|"discard"
@@ -1181,6 +1203,9 @@ function View:_maps()
   m(k.open_item, function()
     self:open()
   end, "Open the diff")
+  v(k.open_item, function(first, last)
+    self:compare(first, last)
+  end, "Diff of the selected commits")
   m(k.open_file, function()
     self:edit_file()
   end, "Edit the file")

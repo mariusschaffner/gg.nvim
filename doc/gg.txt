@@ -941,6 +941,9 @@ gg.git.log.list_all({root}, {opts})                    *gg.git.log.list_all()*
     `opts.on_page(items)` sees each batch as it arrives.
 gg.git.log.get({root}, {rev})                               *gg.git.log.get()*
     One commit (default HEAD).
+gg.git.log.is_ancestor({root}, {a}, {b})            *gg.git.log.is_ancestor()*
+    Whether commit {a} is an ancestor of commit {b} (a commit is its own
+    ancestor): resolves with a boolean.
 
 ------------------------------------------------------------------------------
 BRANCHES AND TAGS                                               *gg-git-refs*
@@ -1760,7 +1763,9 @@ Git screens                                                      *gg-ui-git*
                     the diff, to hide it; on a section's title: fold it
       `<CR>`, `i`   the diff viewer on the file's section (at that file),
                     on a stash or on a commit; on a conflict: the
-                    conflicts in the merge layout (|gg-ui-git-resolve|)
+                    conflicts in the merge layout (|gg-ui-git-resolve|);
+                    in visual mode on recent commits: their diff
+                    (|gg-ui-git-compare|)
       `o`           edit the file (closes the screens; on a diff line, at
                     that line)
       `c` / `C`     commit / amend (|gg-ui-git-commit|)
@@ -1918,6 +1923,19 @@ Git screens                                                      *gg-ui-git*
     `r` opens the rebase editor on the commits above the one under the
     cursor, `F` folds the staged changes into it, `w` rewords it, `d`
     drops it, `gu` undoes the last rebase (|gg-ui-git-rebase|).
+    In visual mode, `<CR>` / `i` shows the diff of the selected commits
+    (|gg-ui-git-compare|).
+
+    Comparing commits                                     *gg-ui-git-compare*
+    Select commits in visual mode (`V`) in the log or among the status's
+    recent commits, then `<CR>` / `i`: the diff viewer shows them as one
+    diff. The ends are the top and the bottom selected commit. When the
+    bottom one is an ancestor of the top one, the diff runs from the
+    bottom commit's parent to the top commit, so both ends' own changes
+    are in it ("the selected commits", like a merge request of them);
+    otherwise, say commits on two branches of `a`, the two are compared
+    directly. The header names both ends with their subjects. One commit
+    selected opens that commit, as in normal mode.
 
     Branches                                             *gg-ui-git-branches*
     Local (the current one first, marked `●`, with its upstream and `↑n ↓m`

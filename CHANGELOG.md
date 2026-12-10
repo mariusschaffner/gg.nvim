@@ -4,6 +4,11 @@
 
 ### Added
 
+- Comparing commits (`:help gg-ui-git-compare`): select commits in visual
+  mode in the git log or among the status's recent commits and press
+  `<CR>`: the diff viewer shows them as one diff, from the bottom commit's
+  parent to the top commit (commits not on one line of history are
+  compared directly). New `gg.git.log.is_ancestor`.
 - Resolving conflicts in the diff viewer (`:help gg-ui-git-resolve`,
   `docs/git_resolve_design_spec.md`): `<CR>` on a conflict in the git
   status, or `:GG resolve [path]`, shows each file in conflict in the

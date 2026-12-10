@@ -171,6 +171,21 @@ T["log: pages, list_all with a required limit, get, unborn"] = function()
   eq(#H.await(git.log.list(root, { paths = { "missing.txt" } })).items, 0)
 end
 
+T["log: is_ancestor"] = function()
+  H.commit_all(root, "c1")
+  H.commit_all(root, "c2")
+  H.git(root, { "switch", "-q", "-c", "side", "HEAD~1" })
+  H.commit_all(root, "s1")
+  eq(H.await(git.log.is_ancestor(root, "main~1", "main")), true)
+  eq(H.await(git.log.is_ancestor(root, "main", "main")), true)
+  eq(H.await(git.log.is_ancestor(root, "main", "main~1")), false)
+  eq(H.await(git.log.is_ancestor(root, "main", "side")), false)
+  local _, err = H.await(git.log.is_ancestor(root, "nope", "main"))
+  eq(err ~= nil, true)
+  _, err = H.await(git.log.is_ancestor(root, "-x", "main"))
+  eq(err.kind, "validation")
+end
+
 T["log: graph order, parents rewritten for paths"] = function()
   H.write(root, "a", "a")
   local a = H.commit_all(root, "A")

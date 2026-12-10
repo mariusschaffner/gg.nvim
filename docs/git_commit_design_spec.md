@@ -2,9 +2,9 @@
 
 The commit message is written in a popup in the design of the creation
 popups (`docs/creation-views-spec.md`, the K4 popup): `gg.ui.create.popup`
-driven by the definition in `gg.ui.git.commit.view`, with a side pane for
-what the commit takes. It is a screen of the git stack, on top of the
-status view.
+driven by the definition in `gg.ui.git.commit.view`, without a body and
+with a pane of what the commit takes. It is a screen of the git stack, on
+top of the status view.
 
 ## Opening
 
@@ -15,31 +15,32 @@ status view.
 
 ## Layout
 
-The popup takes 84 % of the editor (at least 60 x 14). From 130 columns
-on, the title and body take the left 42 % and the side pane the rest, over
-the whole height; on a narrower screen the side pane is below the body
-(the body gets 40 % of the rows under the title).
+The popup takes 84 % of the editor (at least 60 x 14): the commit message
+float (one line) on top, the changes below it, as wide, over the rest.
 
 ```
-╭ ● Commit ⎇ main ───── 31/50 ╮  ╭ Staged changes ──── 2 files  +4 −1 ╮
-│ fix(prod): variable format… │  │ Staged · 2 files             +4 −1 │
-╰─────────────────────────────╯  │   M   prod/main.tf           +1 −1 │
-╭ [i] Edit ───────────── Body ╮  │   A   prod/casr.tf              +3 │
-│  1 The body: why, and what  │  │                                    │
-│  2 to know.                 │  │ M  prod/main.tf ───────────────────│
-╰ [<Tab>] Next box ── [<C-s>] ╯  │ @@ -1,6 +1,6 @@ variable "x" ──────│
-                                 ╰────────────────────────────────────╯
+╭ ● Commit ⎇ main ────────────────────────────────────────────── 31/50 ╮
+│ fix(prod): variable formatting                                       │
+╰──────────────────────────────────────────────────────────────────────╯
+╭ Staged changes ────────────────────────────────────── 2 files  +4 −1 ╮
+│ Staged · 2 files                                               +4 −1 │
+│   M   prod/main.tf                                             +1 −1 │
+│   A   prod/casr.tf                                                +3 │
+│                                                                      │
+│ M  prod/main.tf ─────────────────────────────────────────────────────│
+│ @@ -1,6 +1,6 @@ variable "x" ────────────────────────────────────────│
+│  3    - default = "a"                                                │
+│     3 + default = "b"                                                │
+╰ [<Tab>] Message ⇄ changes • [<Esc><Esc>] Cancel ───── [<C-s>] Commit ╯
 ```
 
 | Float | Border title (left / right) | Footer (left / right) |
 |---|---|---|
-| Subject (1 line) | `● Commit ⎇ <branch>` or `● Amend 1a2b3c4 ⎇ <branch>` in `GitlabCreateCommit` / the subject's length `31/50`: dim up to 50, `GitlabCreateCountLong` past 50, `GitlabCreateCountTooLong` past 72 | — |
-| Body | `[i] Edit` / `Body` | `[<Tab>] Next box • [<Esc><Esc>] Cancel` / `[<C-s>] Commit` (`Amend`), `committing…` while git runs, the error after a failure |
-| Side pane (read-only) | `Staged changes` (amend: `What the commit holds`) / `N files  +A −D` | — |
+| Message (1 line) | `● Commit ⎇ <branch>` or `● Amend 1a2b3c4 ⎇ <branch>` in `GitlabCreateCommit` / its length `31/50`: dim up to 50, `GitlabCreateCountLong` past 50, `GitlabCreateCountTooLong` past 72 | — |
+| Changes (read-only) | `Staged changes` (amend: `What the commit holds`) / `N files  +A −D` | `[<Tab>] Message ⇄ changes • [<Esc><Esc>] Cancel` / `[<C-s>] Commit` (`Amend`), `committing…` while git runs, the error after a failure |
 
-- **Placeholders:** subject `subject · what the commit does, in one line`;
-  body `body · why, and anything worth knowing (optional)`.
-- **Side pane:** per group (`Staged`; for an amend also `Already in
+- **Placeholder:** `commit message · what the commit does, in one line`.
+- **Changes:** per group (`Staged`; for an amend also `Already in
   1a2b3c4`, the commit's own changes) its title with the file count and
   the lines added and removed, then one row per file: status letter
   (coloured), path (`old → new` for renames), `+A −D` on the right. Below,
@@ -51,22 +52,25 @@ the whole height; on a narrower screen the side pane is below the body
 
 ## While writing
 
-- The cursor starts in the subject, in insert mode. For an amend the
-  subject and body hold HEAD's message (split at the first blank line);
-  the cursor is at the end of the subject.
-- `<Tab>` / `<S-Tab>` (normal mode; in the subject also in insert mode):
-  subject → body → side pane. `<CR>` in the subject goes to the body.
-- `<C-s>` (normal and insert mode) commits. Without a subject it refuses:
-  `Write a subject: what the commit does`, on the subject float.
+- The cursor starts in the message, in insert mode (for an amend at the
+  end of the commit's subject).
+- There is no body. An amend keeps the commit's body as it is; the changes
+  pane says so on its first line: `The message's body (2 lines) stays as it
+  is`.
+- `<Tab>` / `<S-Tab>` (normal mode; in the message also in insert mode),
+  `<CR>` in the message: between the message and the changes.
+- `<C-s>` (normal and insert mode) commits. Without a message it refuses:
+  `Write the commit message`, on the message float.
 - `<Esc><Esc>` closes; when something was written it asks
   `Discard changes?` first.
 
 ## Result
 
-- The message is `subject` alone, or `subject`, a blank line and the body.
-  It is passed to git on stdin, cleaned with `--cleanup=whitespace` (lines
-  starting with `#` are kept).
+- The message is the line written (an amend: that line, a blank line and
+  the commit's body). It is passed to git on stdin, cleaned with
+  `--cleanup=whitespace`.
 - Success: the popup closes, notice `Committed 1a2b3c4 subject` (`Amended
   …`); the status reloads.
 - Failure (a hook, nothing to commit): the popup stays with the text; git's
-  message in the body's border and as a notice (`Commit failed: …`).
+  message in the changes' bottom border and as a notice (`Commit failed:
+  …`).

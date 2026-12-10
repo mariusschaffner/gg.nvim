@@ -1,5 +1,5 @@
 --- The commit popup's pure parts: the message (subject + body), the
---- subject's length label and the side pane of what is committed. Pure.
+--- subject's length label and the pane of what is committed. Pure.
 ---
 ---   Staged · 2 files                                   +42 −7
 ---     M   prod/main.tf                                  +3 −1
@@ -130,15 +130,20 @@ local function spread(left, right, width)
   return l
 end
 
---- The side pane: each group's files with their stats, then every file's
---- diff. Every line's metadata: `{ kind = "group", group }`, `{ kind =
---- "file", file }` (a file's row or the title of its diff), `{ kind =
---- "diff", file }`.
+--- The pane of what is committed: `note` (dimmed, when given), each
+--- group's files with their stats, then every file's diff. Every line's
+--- metadata: `{ kind = "group", group }`, `{ kind = "file", file }` (a
+--- file's row or the title of its diff), `{ kind = "diff", file }`.
 ---@param groups gg.ui.git.CommitGroup[]
 ---@param width integer
+---@param note? string
 ---@return gg.ui.Doc
-function M.side(groups, width)
+function M.side(groups, width, note)
   local d = doc.new()
+  if note then
+    d:text(" " .. text.truncate(note, math.max(1, width - 1)), "GitlabDetailMuted", { kind = "note" })
+    d:blank()
+  end
   local diffs = {}
   for gi, g in ipairs(groups) do
     if gi > 1 then

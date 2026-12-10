@@ -1,10 +1,10 @@
 --- The commit popup (`c` / `C` in the status view, `:GG commit`), in the
---- design of the creation popups: the subject in the title float (its
---- length on the right), the body below it, and beside them (below on a
---- narrow screen) what the commit takes: the staged changes, for an amend
---- also what the amended commit already has. `<Tab>` goes round the
---- three, `<C-s>` commits, `<Esc><Esc>` cancels (asks when something was
---- written). See `docs/git_commit_design_spec.md`.
+--- design of the creation popups: the commit message's subject in the
+--- title float (its length on the right) and below it what the commit
+--- takes: the staged changes, for an amend also what the amended commit
+--- already has. There is no body: an amend keeps the commit's body as it
+--- is. `<Tab>` goes between the two, `<C-s>` commits, `<Esc><Esc>` cancels
+--- (asks when something was written). See `docs/git_commit_design_spec.md`.
 local act = require("gg.ui.git.act")
 local gdiff = require("gg.diff")
 local git = require("gg.git")
@@ -69,10 +69,10 @@ local function definition(ctx, opts)
     accent = "GitlabCreateCommit",
     icon = "●",
     label = amend and ("Amend " .. opts.head.short_sha) or "Commit",
-    entity = "Body",
-    title = { placeholder = "subject · what the commit does, in one line" },
+    entity = "Changes",
+    title = { placeholder = "commit message · what the commit does, in one line" },
     fields = {},
-    body = { filetype = "markdown", placeholder = "body · why, and anything worth knowing (optional)" },
+    body = false,
     side = { title = amend and "What the commit holds" or "Staged changes" },
     submit_label = verb,
     busy_label = amend and "amending…" or "committing…",
@@ -87,7 +87,7 @@ local function definition(ctx, opts)
     end,
     hints = function(p)
       return {
-        { key = p:key("create_next_field"), desc = "Next box" },
+        { key = p:key("create_next_field"), desc = "Message ⇄ changes" },
         { key = p:key("create_cancel"), desc = "Cancel" },
       }
     end,
@@ -105,7 +105,12 @@ local function definition(ctx, opts)
       local function redraw()
         local width = p:side_width()
         if groups and width then
-          p:set_side(render.side(groups, width), { title_right = render.side_label(groups) })
+          local note
+          if p.data.kept_body and #p.data.kept_body > 0 then
+            local n = #vim.split(p.data.kept_body, "\n", { plain = true })
+            note = ("The message's body (%d line%s) stays as it is"):format(n, n == 1 and "" or "s")
+          end
+          p:set_side(render.side(groups, width, note), { title_right = render.side_label(groups) })
         end
       end
       groups = load_groups(p, root, opts, redraw)
@@ -114,7 +119,7 @@ local function definition(ctx, opts)
       if not amend then
         return p:start()
       end
-      -- an amend starts from the commit's message, the cursor on the subject
+      -- an amend starts from the commit's subject; its body is kept
       local t = git.commit.message(root, "HEAD")
       p.data.message = t
       t:on_done(function(msg, err)
@@ -126,21 +131,21 @@ local function definition(ctx, opts)
           return p:fail(act.failure("Reading the message", err))
         end
         local subject, body = render.split(msg or "")
+        p.data.kept_body = table.concat(body, "\n")
         p:set_title(subject)
-        p:set_body(body)
         counter()
-        p:focus("title")
-        pcall(vim.api.nvim_win_set_cursor, p.title_float.win, { 1, #subject })
+        redraw()
+        p:start()
       end)
     end,
     validate = function(_, v)
       if v.title == "" then
-        return "Write a subject: what the commit does", "title"
+        return "Write the commit message", "title"
       end
       return nil
     end,
-    submit = function(_, v)
-      return git.commit.create(root, render.message(v.title, v.description), { amend = amend })
+    submit = function(p, v)
+      return git.commit.create(root, render.message(v.title, p.data.kept_body), { amend = amend })
     end,
     show = function(_, commit)
       act.notice(("%s %s %s"):format(amend and "Amended" or "Committed", commit.short_sha, commit.subject))

@@ -1757,28 +1757,30 @@ Git screens                                                      *gg-ui-git*
     `c` opens the commit popup (refused with nothing staged), in the
     design of the creation popups (|gg-ui-create|):
 >
-      ╭ ● Commit ⎇ main ───── 31/50 ╮  ╭ Staged changes ──── 2 files  +4 −1 ╮
-      │ fix(prod): variable format… │  │ Staged · 2 files             +4 −1 │
-      ╰─────────────────────────────╯  │   M   prod/main.tf           +1 −1 │
-      ╭ [i] Edit ───────────── Body ╮  │   A   prod/casr.tf              +3 │
-      │  1 The body: why, and what  │  │                                    │
-      │  2 to know.                 │  │ M  prod/main.tf ───────────────────│
-      ╰ [<Tab>] Next box ── [<C-s>] ╯  │ @@ -1,6 +1,6 @@ variable "x" ──────│
-                                       ╰────────────────────────────────────╯
+      ╭ ● Commit ⎇ main ──────────────────────────────────────────── 31/50 ╮
+      │ fix(prod): variable formatting                                     │
+      ╰────────────────────────────────────────────────────────────────────╯
+      ╭ Staged changes ──────────────────────────────────── 2 files  +4 −1 ╮
+      │ Staged · 2 files                                             +4 −1 │
+      │   M   prod/main.tf                                           +1 −1 │
+      │   A   prod/casr.tf                                              +3 │
+      │                                                                    │
+      │ M  prod/main.tf ───────────────────────────────────────────────────│
+      │ @@ -1,6 +1,6 @@ variable "x" ──────────────────────────────────────│
+      ╰ [<Tab>] Message ⇄ changes ───────────────────────── [<C-s>] Commit ╯
 <
-    The subject goes in the title float; its length is on the right (a
-    warning past 50 characters, an error past 72). The body goes below;
-    beside them (below the body on a narrow screen) is what the commit
-    takes: the staged files with the lines added and removed, then each
-    file's diff. `<Tab>` goes round subject, body and changes, `<C-s>`
-    commits (the message goes to git on stdin, cleaned with
-    `--cleanup=whitespace`), `<Esc><Esc>` cancels (asks first when
-    something was written). Without a subject nothing is committed. When
-    git refuses (a hook, nothing to commit) the popup stays with the text
-    and git's message in its border.
-    `C` amends: the popup starts with HEAD's message, subject and body
-    apart, and shows what the commit holds: the staged changes and what is
-    already in the commit (nothing needs to be staged).
+    The commit message is one line, in the top float; its length is on
+    the right (a warning past 50 characters, an error past 72). Below is
+    what the commit takes: the staged files with the lines added and
+    removed, then each file's diff. `<Tab>` (or `<CR>` in the message)
+    goes between the two, `<C-s>` commits (the message goes to git on
+    stdin), `<Esc><Esc>` cancels (asks first when something was written).
+    Without a message nothing is committed. When git refuses (a hook,
+    nothing to commit) the popup stays with the text and git's message in
+    its border.
+    `C` amends: the popup starts with HEAD's subject and shows what the
+    commit holds: the staged changes and what is already in the commit
+    (nothing needs to be staged). The commit's body is kept as it is.
 
     Diff viewer                                              *gg-ui-git-diff*
     The viewer of |gg-ui-review| without the GitLab parts: unstaged changes

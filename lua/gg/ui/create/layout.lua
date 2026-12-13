@@ -1,6 +1,6 @@
 --- Geometry of a creation popup: a centred box over 70 % of the editor,
 --- holding the title float, an optional row of field floats and the body
---- float, one empty row apart. A popup with a side pane takes 84 %: the
+--- float, stacked with no empty row between them. A popup with a side pane takes 84 %: the
 --- pane is right of the others when the box is wide enough, else below the
 --- body; without a body (the commit popup) it fills the room below the
 --- title. Pure given `area`.
@@ -13,7 +13,7 @@ M.LEFT = 42 -- percent of the width left of a side pane beside them
 M.SIDE_BELOW_BODY = 40 -- percent of the rows below the title (and fields) for the body when the side pane is below it
 M.MIN_WIDTH = 60 -- outer columns
 M.MIN_HEIGHT = 14 -- outer rows
-M.GAP = 1 -- empty rows between the floats
+M.GAP = 0 -- empty rows between the floats
 M.FIELD_GAP = 2 -- cells between two field floats
 local BORDER = 2
 

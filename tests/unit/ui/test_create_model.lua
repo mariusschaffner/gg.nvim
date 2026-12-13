@@ -17,12 +17,12 @@ T["layout.box: minimum size, or the whole editor when it is smaller"] = function
   eq(layout.box({ columns = 50, lines = 10 }), { row = 0, col = 0, width = 50, height = 10 })
 end
 
-T["layout.rects: title, body, one empty row apart"] = function()
+T["layout.rects: title, body, no empty row between them"] = function()
   local r = layout.rects(0, { columns = 200, lines = 50 })
   eq(r.title, { row = 7, col = 30, width = 138, height = 1 })
   eq(r.fields, {})
-  -- title takes rows 7..9, row 10 is empty, the body ends with the box (row 41)
-  eq(r.body, { row = 11, col = 30, width = 138, height = 29 })
+  -- title takes rows 7..9, the body starts on row 10 and ends with the box (row 41)
+  eq(r.body, { row = 10, col = 30, width = 138, height = 30 })
   eq(r.body.row + r.body.height + 2, 7 + 35)
 end
 
@@ -30,15 +30,15 @@ T["layout.rects: a side pane beside the others, or below the body when narrow"] 
   -- 84 % of 200 x 50: 168 x 42 at (4, 16); 42 % of it on the left
   local r = layout.rects(0, { columns = 200, lines = 50 }, { side = true })
   eq(r.title, { row = 4, col = 16, width = 68, height = 1 })
-  eq(r.body, { row = 8, col = 16, width = 68, height = 36 })
+  eq(r.body, { row = 7, col = 16, width = 68, height = 37 })
   -- two cells right of the left column, to the box's right edge, full height
   eq(r.side, { row = 4, col = 88, width = 94, height = 40 })
   eq(r.side.col + r.side.width + 2, 16 + 168)
   -- narrow: 92 x 33 at (3, 9); the body takes 40 % of the rows under the title
   r = layout.rects(0, { columns = 110, lines = 40 }, { side = true })
   eq(r.title, { row = 3, col = 9, width = 90, height = 1 })
-  eq(r.body, { row = 7, col = 9, width = 90, height = 9 })
-  eq(r.side, { row = 19, col = 9, width = 90, height = 15 })
+  eq(r.body, { row = 6, col = 9, width = 90, height = 10 })
+  eq(r.side, { row = 18, col = 9, width = 90, height = 16 })
   eq(r.side.row + r.side.height + 2, 3 + 33)
   -- without a side pane nothing changes
   eq(layout.rects(0, { columns = 200, lines = 50 }).side, nil)
@@ -46,19 +46,19 @@ T["layout.rects: a side pane beside the others, or below the body when narrow"] 
   r = layout.rects(0, { columns = 200, lines = 50 }, { side = true, body = false })
   eq(r.title, { row = 4, col = 16, width = 166, height = 1 })
   eq(r.body, nil)
-  eq(r.side, { row = 8, col = 16, width = 166, height = 36 })
+  eq(r.side, { row = 7, col = 16, width = 166, height = 37 })
 end
 
 T["layout.rects: two fields side by side, two cells apart, equal width"] = function()
   local r = layout.rects(2, { columns = 200, lines = 50 })
   eq(r.fields, {
-    { row = 11, col = 30, width = 67, height = 1 },
-    { row = 11, col = 101, width = 67, height = 1 },
+    { row = 10, col = 30, width = 67, height = 1 },
+    { row = 10, col = 101, width = 67, height = 1 },
   })
   -- left edge + outer width + gap = the second one's left edge; both end with the box
   eq(30 + 69 + 2, 101)
   eq(101 + 69, 30 + 140)
-  eq(r.body, { row = 15, col = 30, width = 138, height = 25 })
+  eq(r.body, { row = 13, col = 30, width = 138, height = 27 })
   -- an odd width: the last field takes the extra cell
   local odd = layout.rects(2, { columns = 201, lines = 50 })
   eq(odd.fields[1].col + odd.fields[1].width + 2 + 2, odd.fields[2].col)
@@ -67,7 +67,7 @@ end
 
 T["layout.rects: one field spans the box; the body never vanishes"] = function()
   local r = layout.rects(1, { columns = 200, lines = 50 })
-  eq(r.fields, { { row = 11, col = 30, width = 138, height = 1 } })
+  eq(r.fields, { { row = 10, col = 30, width = 138, height = 1 } })
   eq(layout.rects(2, { columns = 40, lines = 8 }).body.height, 1)
 end
 

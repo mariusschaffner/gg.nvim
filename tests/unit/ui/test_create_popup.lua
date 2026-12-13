@@ -18,7 +18,7 @@ T["opens over 70 % of the editor with the K4 floats and labels"] = function()
     return { c.row, c.col, c.width, c.height }
   end
   eq(geo(m.title.win), { 7, 25, 117, 1 })
-  eq(geo(m.body.win), { 11, 25, 117, 28 })
+  eq(geo(m.body.win), { 10, 25, 117, 29 })
   eq(P.title(m.title.win), " ＋ New issue ")
   eq(vim.api.nvim_win_get_config(m.title.win).title[1][2], "GitlabCreateIssue")
   eq(P.title(m.body.win), " [i] Edit " .. string.rep("─", 99) .. " Issue ─")

@@ -4,7 +4,10 @@
 --                      `gitlab [project]` for the GitLab picker
 --   :Gitlab [project]  the GitLab picker: issues, <Tab> for merge requests,
 --                      pipelines and artifacts
--- Nothing is loaded until a command runs.
+--   git signs          in the sign column of every file in a repository
+--                      (`signs` in `require("gg.ui").setup()`)
+-- Nothing else is loaded until a command runs; the signs load with the
+-- first file read.
 if vim.g.loaded_gg_ui then
   return
 end
@@ -26,3 +29,18 @@ end, {
   nargs = "?",
   desc = "GitLab issues, merge requests, pipelines and artifacts picker: [host/]group/project, default: the git remote",
 })
+
+-- git signs: attach every file when it is read, written (a new file) or renamed
+local signs_group = vim.api.nvim_create_augroup("gg.ui.git.signs", { clear = true })
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "BufFilePost" }, {
+  group = signs_group,
+  callback = function(ev)
+    require("gg.ui.git.signs").attach(ev.buf)
+  end,
+})
+-- loaded late (a plugin manager): the files already open
+if vim.v.vim_did_enter == 1 then
+  vim.schedule(function()
+    require("gg.ui.git.signs").attach_all()
+  end)
+end

@@ -431,6 +431,21 @@ T["show: a file at a revision and in the index"] = function()
   eq(err.kind, "not_found")
 end
 
+T["status.ignored: the ignored paths among the given ones"] = function()
+  H.write(root, ".gitignore", { "*.log", "build/" })
+  H.write(root, "kept.log", "x")
+  H.commit_all(root, "one")
+  H.git(root, { "add", "-f", "kept.log" })
+  H.write(root, "new.txt", "x")
+  H.write(root, "a b.log", "x")
+  eq(H.await(git.status.ignored(root, { "new.txt" })), {})
+  eq(H.await(git.status.ignored(root, { "a b.log", "new.txt", "build/x.c" })), { "a b.log", "build/x.c" })
+  -- a tracked path is never ignored
+  eq(H.await(git.status.ignored(root, { "kept.log" })), {})
+  local _, err = H.await(git.status.ignored(root, {}))
+  eq(err.kind, "validation")
+end
+
 T["remote: push -u, fetch, pull --ff-only, rejected push, diverged pull"] = function()
   local up = H.git_repo({ bare = true })
   table.insert(extra, up)

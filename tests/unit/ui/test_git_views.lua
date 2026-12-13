@@ -1103,6 +1103,8 @@ T[":GG opens the status of the current buffer's repository"] = function()
     return last_notice():find("unknown subcommand", 1, true) ~= nil
   end)
   vim.cmd("bwipeout!")
+  -- the plugin file also attaches the git signs: off again for the other tests
+  H.signs_off()
 end
 
 return T

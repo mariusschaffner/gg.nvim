@@ -164,6 +164,7 @@ T[":Gitlab is registered by plugin/gg.lua"] = function()
   local cmd = vim.api.nvim_get_commands({}).Gitlab
   eq(cmd ~= nil, true)
   eq(cmd.nargs, "?")
+  H.signs_off()
 end
 
 return T

@@ -204,6 +204,15 @@ function H.rmrf(path)
   end
 end
 
+--- Undo what sourcing `plugin/gg.lua` started for the git signs: no more
+--- attaching on file reads, no attached buffers (tests only).
+function H.signs_off()
+  pcall(vim.api.nvim_del_augroup_by_name, "gg.ui.git.signs")
+  if package.loaded["gg.ui.git.signs"] then
+    require("gg.ui.git.signs").detach_all()
+  end
+end
+
 --- Reset gg's configuration to the defaults with logging off.
 function H.reset()
   require("gg").setup({ log = { level = "off" } })

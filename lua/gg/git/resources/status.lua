@@ -35,4 +35,26 @@ function M.get(root, opts)
   end)
 end
 
+--- The paths among `paths` that git ignores (`git check-ignore`: by the
+--- `.gitignore` files, `info/exclude` and `core.excludesFile`; a tracked
+--- path is never ignored). Resolves with a list, empty when none is.
+---@param root string
+---@param paths string[] relative to the root
+---@return gg.Task resolves with string[]
+function M.ignored(root, paths)
+  local err = common.first(common.check_root(root), common.check_paths(paths))
+  if err then
+    return task.failed(err)
+  end
+  -- the paths on stdin, NUL-separated (`-z` needs `--stdin`); exit 1: none is ignored
+  local stdin = table.concat(paths, "\0") .. "\0"
+  return common.git(root, { "check-ignore", "-z", "--stdin" }, { stdin = stdin, ok_codes = { 1 } }, function(res)
+    local out = {}
+    for p in res.stdout:gmatch("[^%z]+") do
+      table.insert(out, p)
+    end
+    return out
+  end)
+end
+
 return M

@@ -204,6 +204,13 @@ M.LINKS = {
   { "GitlabGitRebaseDone", "GitlabDetailDim" },
   { "GitlabGitRebaseStopped", "DiagnosticError" },
   { "GitlabGitRebaseWarn", "DiagnosticWarn" },
+  -- git signs in the sign column (|gg-ui-git-signs|): Neovim's diff colours
+  { "GitlabGitSignAdd", "Added" },
+  { "GitlabGitSignChange", "Changed" },
+  { "GitlabGitSignDelete", "Removed" },
+  { "GitlabGitSignTopDelete", "GitlabGitSignDelete" },
+  { "GitlabGitSignChangeDelete", "GitlabGitSignChange" },
+  { "GitlabGitSignUntracked", "GitlabGitSignAdd" },
   -- creation popups: the title float's border per kind, keys, submit label
   { "GitlabCreateIssue", "Function" },
   { "GitlabCreateMR", "Statement" },
@@ -283,6 +290,32 @@ local function resolved(name)
   return ok and hl or {}
 end
 
+--- Staged git signs: { name, the unstaged sign's group }. Their colour is
+--- the unstaged one halfway to the background.
+M.STAGED_SIGNS = {
+  { "GitlabGitSignStagedAdd", "GitlabGitSignAdd" },
+  { "GitlabGitSignStagedChange", "GitlabGitSignChange" },
+  { "GitlabGitSignStagedDelete", "GitlabGitSignDelete" },
+  { "GitlabGitSignStagedTopDelete", "GitlabGitSignTopDelete" },
+  { "GitlabGitSignStagedChangeDelete", "GitlabGitSignChangeDelete" },
+  { "GitlabGitSignStagedUntracked", "GitlabGitSignUntracked" },
+}
+
+--- `fg` moved `share` (0..1) of the way to `bg` (24-bit colours).
+---@param fg integer
+---@param bg integer
+---@param share number
+---@return integer
+function M.blend(fg, bg, share)
+  local out = 0
+  for shift = 16, 0, -8 do
+    local a = math.floor(fg / 2 ^ shift) % 256
+    local b = math.floor(bg / 2 ^ shift) % 256
+    out = out * 256 + math.floor(a + (b - a) * share + 0.5)
+  end
+  return out
+end
+
 --- Define (or re-define after a colourscheme change) every UI group.
 function M.define()
   -- `Bold` is not a standard group; create it only when missing
@@ -329,6 +362,16 @@ function M.define()
   vim.api.nvim_set_hl(0, "GitlabGitRebaseDrop", { fg = resolved("DiagnosticError").fg, strikethrough = true, default = true })
   -- the table hides the cursor; blend = 100 makes it invisible
   vim.api.nvim_set_hl(0, "GitlabHiddenCursor", { blend = 100, nocombine = true, default = true })
+  -- staged git signs: the unstaged colour, dimmed towards the background
+  local bg = resolved("Normal").bg or (vim.o.background == "light" and 0xffffff or 0x000000)
+  for _, p in ipairs(M.STAGED_SIGNS) do
+    local fg = resolved(p[2]).fg
+    if fg then
+      vim.api.nvim_set_hl(0, p[1], { fg = M.blend(fg, bg, 0.5), default = true })
+    else
+      vim.api.nvim_set_hl(0, p[1], { link = p[2], default = true })
+    end
+  end
 end
 
 --- Define the groups now and again on every `ColorScheme`.

@@ -105,13 +105,18 @@ lua/gg/
                       entry points and quick actions; view: the rebase
                       editor; model, render pure), operation/ (init:
                       continue, skip, abort of whatever is in progress;
-                      progress pure: its rows in the status), format, graph
-                      (the commit graph), hunks (the compact diff) (pure)
+                      progress pure: its rows in the status), signs/ (the
+                      git signs in the sign column: model pure; init:
+                      attaches file buffers, watches the git directory),
+                      format, graph (the commit graph), hunks (the compact
+                      diff) (pure)
     init.lua          setup, open (the picker; `:Gitlab`)
     config.lua        the UI options (`require("gg.ui").setup()`)
     highlights.lua    every highlight group (`default = true` links)
     project.lua       which GitLab project a picker shows; current branch, push
 plugin/gg.lua         registers :GG and :Gitlab (lazy; loads gg.ui only when run)
+                      and the git signs' autocmds (they load gg.ui.git.signs
+                      with the first file read)
 tests/
   fixtures/rest/      recorded, sanitized responses
   fixtures/graphql/

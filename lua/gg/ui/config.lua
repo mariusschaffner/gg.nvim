@@ -180,6 +180,22 @@ local M = {}
 ---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
 ---@field fetch_prune boolean a fetch also removes the remote branches deleted on the remote (`--prune`; the branches view's `f` always does)
 
+---@class gg.ui.SignsText
+---@field add string an added line
+---@field change string a changed line
+---@field delete string lines removed below this one
+---@field topdelete string lines removed above the first line
+---@field changedelete string a changed line with lines removed below it
+---@field untracked string a line of a file git does not track
+
+---@class gg.ui.SignsConfig
+---@field enabled boolean git signs in the sign column of every file in a repository
+---@field staged boolean also the staged changes (dimmer), until they are committed
+---@field untracked boolean the lines of a file git does not track, as added
+---@field max_lines integer no signs in a buffer with more lines
+---@field priority integer the signs' priority (`:help sign-priority`)
+---@field text gg.ui.SignsText the sign of each kind of change
+
 ---@class gg.ui.Order
 ---@field top? fun(a: gg.Issue, b: gg.Issue): boolean issues without a milestone
 ---@field milestones? fun(a: gg.MilestoneRef, b: gg.MilestoneRef): boolean
@@ -199,6 +215,7 @@ local M = {}
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
 ---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
+---@field signs gg.ui.SignsConfig git signs in the sign column
 
 local function defaults()
   return {
@@ -382,6 +399,21 @@ local function defaults()
       log_pipelines = false,
       fetch_prune = false,
     },
+    signs = {
+      enabled = true,
+      staged = true,
+      untracked = true,
+      max_lines = 40000,
+      priority = 6,
+      text = {
+        add = "┃",
+        change = "┃",
+        delete = "_",
+        topdelete = "‾",
+        changedelete = "~",
+        untracked = "┆",
+      },
+    },
   }
 end
 
@@ -423,6 +455,7 @@ local TOP = {
   merge_delete_source_branch = true,
   artifacts = true,
   git = true,
+  signs = true,
 }
 
 local function is_key(v)
@@ -493,6 +526,47 @@ local function check_git(g)
   return nil
 end
 
+local SIGN_KINDS = { add = true, change = true, delete = true, topdelete = true, changedelete = true, untracked = true }
+
+local function check_signs(s)
+  if s == nil then
+    return nil
+  end
+  if type(s) ~= "table" then
+    return fail("signs", "must be a table")
+  end
+  local known = { enabled = true, staged = true, untracked = true, max_lines = true, priority = true, text = true }
+  for k in pairs(s) do
+    if not known[k] then
+      return fail("signs." .. tostring(k), "unknown option")
+    end
+  end
+  for _, k in ipairs({ "enabled", "staged", "untracked" }) do
+    if s[k] ~= nil and type(s[k]) ~= "boolean" then
+      return fail("signs." .. k, "must be true or false")
+    end
+  end
+  local err = check_int(s.max_lines, "signs.max_lines", 1) or check_int(s.priority, "signs.priority", 0)
+  if err then
+    return err
+  end
+  if s.text ~= nil then
+    if type(s.text) ~= "table" then
+      return fail("signs.text", "must be a table")
+    end
+    for k, v in pairs(s.text) do
+      if not SIGN_KINDS[k] then
+        return fail("signs.text." .. tostring(k), "unknown sign")
+      end
+      -- a sign is one or two cells
+      if type(v) ~= "string" or v == "" or vim.fn.strdisplaywidth(v) > 2 then
+        return fail("signs.text." .. k, "must be a text of one or two cells")
+      end
+    end
+  end
+  return nil
+end
+
 --- Validate UI options without applying them.
 ---@param opts any
 ---@return gg.Error|nil
@@ -518,6 +592,7 @@ function M.validate(opts)
     or check_bool(opts.merge_delete_source_branch, "merge_delete_source_branch")
     or check_artifacts(opts.artifacts)
     or check_git(opts.git)
+    or check_signs(opts.signs)
   if err then
     return err
   end

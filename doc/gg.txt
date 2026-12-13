@@ -899,6 +899,11 @@ gg.git.status.get({root}, {opts})                        *gg.git.status.get()*
     {opts}: `untracked` ("no", "normal" (default: an untracked directory is
     one entry ending in "/") or "all"), `ignored`.
 
+gg.git.status.ignored({root}, {paths})               *gg.git.status.ignored()*
+    The paths among {paths} that git ignores (`.gitignore` files,
+    `info/exclude`, `core.excludesFile`); a tracked path is never ignored.
+    Resolves with a list, empty when none is.
+
 ------------------------------------------------------------------------------
 DIFFS                                                           *gg-git-diff*
 
@@ -1215,7 +1220,9 @@ gg.git.show.file({root}, {path}, {rev})                   *gg.git.show.file()*
 
 `gg.ui` is an optional UI built on the layers above (it uses only their
 facades: `require("gg")`, `require("gg.gitlab")` and `require("gg.git")`).
-It needs the hosts from |gg-setup|; its own options are separate.
+It needs the hosts from |gg-setup|; its own options are separate. Besides
+its commands it shows git signs in the sign column of every file in a
+repository (|gg-ui-git-signs|), on by default.
 
                                                                          *:GG*
 :GG [subcommand] [args]
@@ -1378,6 +1385,15 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         fetch_prune = false,        -- `f` and `:GG fetch` also prune the
                                     -- remote branches deleted on the
                                     -- remote (the branches view always)
+      },
+      signs = {              -- git signs in the sign column (|gg-ui-git-signs|)
+        enabled = true,
+        staged = true,       -- also the staged changes, dimmer
+        untracked = true,    -- a file git does not track: every line
+        max_lines = 40000,   -- no signs in longer buffers
+        priority = 6,        -- |sign-priority|
+        text = { add = "┃", change = "┃", delete = "_", topdelete = "‾",
+                 changedelete = "~", untracked = "┆" },
       },
     })
 <
@@ -2089,6 +2105,29 @@ Git screens                                                      *gg-ui-git*
     (|gg-ui-git-history|), `R` blames again, `q` closes it. `:GG blame`
     toggles it; `B` on a file in the status opens the file with it.
 
+    Signs                                                   *gg-ui-git-signs*
+    Like gitsigns' signs, on by default: every file in a git repository
+    shows its changes in the sign column.
+    - Unstaged changes (the buffer against the index): `┃` an added line,
+      `┃` a changed line, `_` lines removed below this one, `‾` lines
+      removed above the first line, `~` a changed line with lines removed
+      below it. They follow the buffer while it is edited, before it is
+      written.
+    - Staged changes (the index against HEAD) show the same signs in a
+      dimmer colour, until they are committed. A line changed again since
+      it was staged shows only its unstaged sign.
+    - A file git does not track shows `┆` on every line; an ignored file
+      shows nothing.
+    The file's index and HEAD versions are read when the buffer is read or
+    written, when the repository's git directory changes (a stage, a
+    commit, a checkout or a reset, in gg or anywhere else) and when Neovim
+    gets the focus. Editing runs no git: the signs are worked out again in
+    memory. Not for buffers that are not files on disk (`buftype`, a
+    `scheme://` name), binary files, or buffers longer than
+    `signs.max_lines`. Options: `signs` in |gg.ui.setup()|; with `enabled =
+    false` nothing is attached (the module still loads with the first file
+    read).
+
     GitLab                                                 *gg-ui-git-gitlab*
     The git screens know the repository's GitLab project when one of its
     remotes (`origin` first) is a project on a configured host
@@ -2185,7 +2224,13 @@ Highlights                                                  *gg-ui-highlights*
     (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
     DiagnosticInfo), the commits not pushed `GitlabGitGraphAhead`
     (GitlabGitAhead) and not pulled `GitlabGitGraphBehind`
-    (GitlabGitBehind). The commit popup: `GitlabCreateCommit` (Constant: its
+    (GitlabGitBehind). Signs (|gg-ui-git-signs|): `GitlabGitSignAdd`
+    (Added) `GitlabGitSignChange` (Changed) `GitlabGitSignDelete`
+    (Removed) `GitlabGitSignTopDelete` (GitlabGitSignDelete)
+    `GitlabGitSignChangeDelete` (GitlabGitSignChange)
+    `GitlabGitSignUntracked` (GitlabGitSignAdd), and for staged changes
+    `GitlabGitSignStaged<Kind>` (the unstaged group's colour halfway to
+    Normal's background). The commit popup: `GitlabCreateCommit` (Constant: its
     title) `GitlabCreateCountLong` (DiagnosticWarn: a subject past 50
     characters) `GitlabCreateCountTooLong` (DiagnosticError: past 72).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),

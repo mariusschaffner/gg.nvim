@@ -18,6 +18,10 @@ function M.setup(opts)
   local ok, err = config.setup(opts)
   if ok then
     highlights.setup()
+    -- the git signs run from the start (plugin/gg.lua): take the new options
+    if package.loaded["gg.ui.git.signs"] then
+      require("gg.ui.git.signs").reconfigure()
+    end
   end
   return ok, err
 end

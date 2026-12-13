@@ -178,6 +178,7 @@ T["pure UI modules do not touch vim.api"] = function()
     "lua/gg/ui/git/commit/render.lua", "lua/gg/ui/git/status/model.lua", "lua/gg/ui/git/status/render.lua",
     "lua/gg/ui/git/log/render.lua", "lua/gg/ui/git/branches/render.lua", "lua/gg/ui/git/blame/render.lua",
     "lua/gg/ui/git/rebase/model.lua", "lua/gg/ui/git/rebase/render.lua", "lua/gg/ui/git/operation/progress.lua",
+    "lua/gg/ui/git/signs/model.lua",
     "lua/gg/ui/detail" }
   -- under lua/gg/ui/detail everything but the windows is pure
   local impure = { ["view.lua"] = true, ["host.lua"] = true, ["init.lua"] = true, ["edit.lua"] = true, ["editing.lua"] = true, ["fields.lua"] = true }

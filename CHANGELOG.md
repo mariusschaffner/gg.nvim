@@ -11,7 +11,7 @@
   untracked file shows every line, an ignored one nothing. The git
   directory is watched, so staging or committing anywhere updates them.
   New option `signs` (`enabled`, `staged`, `untracked`, `max_lines`,
-  `priority`, `text`), highlight groups `GitlabGitSign*` and
+  `priority`, `text` for the unstaged signs, `staged_text`), highlight groups `GitlabGitSign*` and
   `GitlabGitSignStaged*`, and `gg.git.status.ignored`.
 - Comparing any two refs (`:help gg-ui-git-compare`): `m` in the log
   marks a commit, `m` on another shows the diff of the two; `D` in the

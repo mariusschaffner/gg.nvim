@@ -120,19 +120,19 @@ function M.render(buf)
       staged = model.staged(b.staged, hunks, unstaged)
     end
   end
-  local function put(signs, groups)
+  local function put(signs, texts, groups)
     for line, kind in pairs(signs) do
       if line <= n then
         pcall(vim.api.nvim_buf_set_extmark, buf, ns, line - 1, 0, {
-          sign_text = o.text[kind],
+          sign_text = texts[kind],
           sign_hl_group = groups[kind],
           priority = o.priority,
         })
       end
     end
   end
-  put(staged, STAGED_HL)
-  put(unstaged, HL)
+  put(staged, o.staged_text, STAGED_HL)
+  put(unstaged, o.text, HL)
 end
 
 local function schedule_render(buf)

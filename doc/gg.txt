@@ -1392,8 +1392,10 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         untracked = true,    -- a file git does not track: every line
         max_lines = 40000,   -- no signs in longer buffers
         priority = 6,        -- |sign-priority|
-        text = { add = "┃", change = "┃", delete = "_", topdelete = "‾",
-                 changedelete = "~", untracked = "┆" },
+        text = { add = "+", change = "~", delete = "_", topdelete = "‾",
+                 changedelete = "^", untracked = "┆" }, -- unstaged
+        staged_text = { add = "┃", change = "┃", delete = "_",
+                        topdelete = "‾", changedelete = "~", untracked = "┆" },
       },
     })
 <
@@ -2108,14 +2110,15 @@ Git screens                                                      *gg-ui-git*
     Signs                                                   *gg-ui-git-signs*
     Like gitsigns' signs, on by default: every file in a git repository
     shows its changes in the sign column.
-    - Unstaged changes (the buffer against the index): `┃` an added line,
-      `┃` a changed line, `_` lines removed below this one, `‾` lines
-      removed above the first line, `~` a changed line with lines removed
+    - Unstaged changes (the buffer against the index): `+` an added line,
+      `~` a changed line, `_` lines removed below this one, `‾` lines
+      removed above the first line, `^` a changed line with lines removed
       below it. They follow the buffer while it is edited, before it is
       written.
-    - Staged changes (the index against HEAD) show the same signs in a
-      dimmer colour, until they are committed. A line changed again since
-      it was staged shows only its unstaged sign.
+    - Staged changes (the index against HEAD), in a dimmer colour until
+      they are committed: `┃` an added or changed line, `_` and `‾`
+      removed lines, `~` a changed line with lines removed below it. A
+      line changed again since it was staged shows only its unstaged sign.
     - A file git does not track shows `┆` on every line; an ignored file
       shows nothing.
     The file's index and HEAD versions are read when the buffer is read or

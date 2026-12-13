@@ -112,11 +112,13 @@ T["unstaged: the buffer against the index, again while it is edited"] = function
   eq(placed(buf), {})
   set_lines(buf, { "one", "TWO", "three", "added", "four", "five" })
   wait_signs(buf, {
-    { 2, "┃", "GitlabGitSignChange" },
-    { 4, "┃", "GitlabGitSignAdd" },
+    { 2, "~", "GitlabGitSignChange" },
+    { 4, "+", "GitlabGitSignAdd" },
   })
   set_lines(buf, { "one", "two", "four", "five" })
   wait_signs(buf, { { 2, "_", "GitlabGitSignDelete" } })
+  set_lines(buf, { "one", "TWO", "five" })
+  wait_signs(buf, { { 2, "^", "GitlabGitSignChangeDelete" } })
   set_lines(buf, { "two", "three", "four", "five" })
   wait_signs(buf, { { 1, "‾", "GitlabGitSignTopDelete" } })
   set_lines(buf, { "one", "two", "three", "four", "five" })
@@ -127,7 +129,7 @@ T["staged: dimmer signs until they are committed; the git directory is watched"]
   local buf = edit("a.txt")
   set_lines(buf, { "one", "TWO", "three", "four", "five" })
   vim.cmd("silent write")
-  wait_signs(buf, { { 2, "┃", "GitlabGitSignChange" } })
+  wait_signs(buf, { { 2, "~", "GitlabGitSignChange" } })
   -- staged outside Neovim: the watcher reads the file again
   H.git(root, { "add", "a.txt" })
   wait_signs(buf, { { 2, "┃", "GitlabGitSignStagedChange" } })
@@ -135,7 +137,7 @@ T["staged: dimmer signs until they are committed; the git directory is watched"]
   set_lines(buf, { "one", "TWO", "three", "four", "FIVE" })
   wait_signs(buf, {
     { 2, "┃", "GitlabGitSignStagedChange" },
-    { 5, "┃", "GitlabGitSignChange" },
+    { 5, "~", "GitlabGitSignChange" },
   })
   set_lines(buf, { "one", "TWO", "three", "four", "five" })
   wait_signs(buf, { { 2, "┃", "GitlabGitSignStagedChange" } })
@@ -152,7 +154,7 @@ T["staged: dimmer signs until they are committed; the git directory is watched"]
   vim.cmd("silent write")
   H.git(root, { "add", "a.txt" })
   set_lines(buf, { "one", "TWO", "THREE", "four", "FIVE" })
-  wait_signs(buf, { { 5, "┃", "GitlabGitSignChange" } })
+  wait_signs(buf, { { 5, "~", "GitlabGitSignChange" } })
 end
 
 T["a new file: staged as added; untracked: every line; ignored: nothing"] = function()
@@ -211,14 +213,14 @@ T["only files in a repository; detach, options, max_lines"] = function()
   signs.reconfigure()
   eq({ signs.state(buf), placed(buf), signs.attach(buf) }, { nil, {}, nil })
   -- on again, with other glyphs and a line limit
-  config.setup({ signs = { text = { change = "~" }, max_lines = 5 } })
+  config.setup({ signs = { text = { change = "c" }, max_lines = 5 } })
   signs.reconfigure()
   H.wait_for(function()
     local st = signs.state(buf)
     return st ~= nil and st.state == "tracked"
   end)
   set_lines(buf, { "x", "two", "three", "four", "five" })
-  wait_signs(buf, { { 1, "~", "GitlabGitSignChange" } })
+  wait_signs(buf, { { 1, "c", "GitlabGitSignChange" } })
   set_lines(buf, { "x", "two", "three", "four", "five", "six" }) -- over the limit
   wait_signs(buf, {})
   -- wiping the buffer detaches it
@@ -235,6 +237,8 @@ T["options are validated"] = function()
     { { signs = { text = { add = "" } } }, "ui.signs.text.add" },
     { { signs = { text = { add = "abc" } } }, "ui.signs.text.add" },
     { { signs = { text = { other = "x" } } }, "ui.signs.text.other" },
+    { { signs = { staged_text = { add = "abc" } } }, "ui.signs.staged_text.add" },
+    { { signs = { staged_text = 1 } }, "ui.signs.staged_text" },
   }
   for _, case in ipairs(bad) do
     local ok, err = config.setup(case[1])
@@ -242,7 +246,8 @@ T["options are validated"] = function()
   end
   local c = config.get().signs
   eq({ c.enabled, c.staged, c.untracked, c.max_lines, c.priority }, { true, true, true, 40000, 6 })
-  eq(c.text, { add = "┃", change = "┃", delete = "_", topdelete = "‾", changedelete = "~", untracked = "┆" })
+  eq(c.text, { add = "+", change = "~", delete = "_", topdelete = "‾", changedelete = "^", untracked = "┆" })
+  eq(c.staged_text, { add = "┃", change = "┃", delete = "_", topdelete = "‾", changedelete = "~", untracked = "┆" })
 end
 
 T["plugin/gg.lua attaches every file read; gg.ui.setup turns them off"] = function()
@@ -251,7 +256,7 @@ T["plugin/gg.lua attaches every file read; gg.ui.setup turns them off"] = functi
   H.write(root, "a.txt", { "one", "CHANGED", "three", "four", "five" })
   vim.cmd("edit " .. vim.fn.fnameescape(root .. "/a.txt"))
   local buf = vim.api.nvim_get_current_buf()
-  local ok = pcall(wait_signs, buf, { { 2, "┃", "GitlabGitSignChange" } })
+  local ok = pcall(wait_signs, buf, { { 2, "~", "GitlabGitSignChange" } })
   require("gg.ui").setup({ signs = { enabled = false } })
   local cleared = vim.deep_equal(placed(buf), {})
   H.signs_off()

@@ -194,7 +194,8 @@ local M = {}
 ---@field untracked boolean the lines of a file git does not track, as added
 ---@field max_lines integer no signs in a buffer with more lines
 ---@field priority integer the signs' priority (`:help sign-priority`)
----@field text gg.ui.SignsText the sign of each kind of change
+---@field text gg.ui.SignsText the sign of each kind of unstaged change (and of an untracked line)
+---@field staged_text gg.ui.SignsText the sign of each kind of staged change
 
 ---@class gg.ui.Order
 ---@field top? fun(a: gg.Issue, b: gg.Issue): boolean issues without a milestone
@@ -406,6 +407,14 @@ local function defaults()
       max_lines = 40000,
       priority = 6,
       text = {
+        add = "+",
+        change = "~",
+        delete = "_",
+        topdelete = "‾",
+        changedelete = "^",
+        untracked = "┆",
+      },
+      staged_text = {
         add = "┃",
         change = "┃",
         delete = "_",
@@ -535,7 +544,7 @@ local function check_signs(s)
   if type(s) ~= "table" then
     return fail("signs", "must be a table")
   end
-  local known = { enabled = true, staged = true, untracked = true, max_lines = true, priority = true, text = true }
+  local known = { enabled = true, staged = true, untracked = true, max_lines = true, priority = true, text = true, staged_text = true }
   for k in pairs(s) do
     if not known[k] then
       return fail("signs." .. tostring(k), "unknown option")
@@ -550,17 +559,20 @@ local function check_signs(s)
   if err then
     return err
   end
-  if s.text ~= nil then
-    if type(s.text) ~= "table" then
-      return fail("signs.text", "must be a table")
-    end
-    for k, v in pairs(s.text) do
-      if not SIGN_KINDS[k] then
-        return fail("signs.text." .. tostring(k), "unknown sign")
+  for _, key in ipairs({ "text", "staged_text" }) do
+    local t = s[key]
+    if t ~= nil then
+      if type(t) ~= "table" then
+        return fail("signs." .. key, "must be a table")
       end
-      -- a sign is one or two cells
-      if type(v) ~= "string" or v == "" or vim.fn.strdisplaywidth(v) > 2 then
-        return fail("signs.text." .. k, "must be a text of one or two cells")
+      for k, v in pairs(t) do
+        if not SIGN_KINDS[k] then
+          return fail(("signs.%s.%s"):format(key, tostring(k)), "unknown sign")
+        end
+        -- a sign is one or two cells
+        if type(v) ~= "string" or v == "" or vim.fn.strdisplaywidth(v) > 2 then
+          return fail(("signs.%s.%s"):format(key, k), "must be a text of one or two cells")
+        end
       end
     end
   end

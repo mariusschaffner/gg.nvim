@@ -5,11 +5,15 @@
 --- waits for a commit (the parent of the commit above it). Lanes keep their
 --- column, so a branch is a straight line:
 ---
----   ●       a commit                 ●─╮   a merge: its second parent
+---   •       a commit                 ◦─╮   a merge: its second parent
 ---   │       a lane passing by        │ │   gets a lane of its own
----   ●─╯     two children join their  ●─┤   ...or joins the lane that
+---   •─╯     two children join their  •─┤   ...or joins the lane that
 ---           parent (a fork point)          already waits for it
----   ○─┬─╯   a line that goes on past a joining or branching lane: a tee
+---   ◦─┬─╯   a line that goes on past a joining or branching lane: a tee
+---   ◦─│─╮   a lane crossing a line passes over it
+---
+--- The commits have their lane's colour; the lines are muted
+--- (`GitlabGitGraphLine`), but for the commits not pushed or not pulled.
 ---
 --- A lane whose commit is not in the list (an older page, a filtered log)
 --- simply goes on to the last row.
@@ -20,23 +24,25 @@
 --- own that ends in HEAD, where a pull brings them in:
 ---
 ---       ◌     not pulled (dashed lane, `GitlabGitGraphBehind`)
----     ●┄╯     HEAD, not pushed (`GitlabGitGraphAhead`)
----     ●
----   ●─╯       the merge base: on both sides
+---     •┄╯     HEAD, not pushed (`GitlabGitGraphAhead`)
+---     •
+---   •─╯       the merge base: on both sides
 local M = {}
 
 --- Lanes drawn at most; a wider graph ends with "…".
 M.MAX_LANES = 12
---- Lane colours (`GitlabGitGraph1` … `GitlabGitGraph<n>`).
+--- Lane colours of the commits (`GitlabGitGraph1` … `GitlabGitGraph<n>`).
 M.COLORS = 6
 
-M.COMMIT = "●"
-M.MERGE = "○"
+M.COMMIT = "•"
+M.MERGE = "◦"
 --- A commit not pulled yet.
 M.INCOMING = "◌"
 
 M.AHEAD_HL = "GitlabGitGraphAhead"
 M.BEHIND_HL = "GitlabGitGraphBehind"
+--- The lines (a lane's commits keep its colour).
+M.LINE_HL = "GitlabGitGraphLine"
 
 -- the lane kept for the history both sides share when no commit of it is listed
 local TRUNK = "\0trunk"
@@ -65,6 +71,14 @@ local function hl(color)
     return color
   end
   return "GitlabGitGraph" .. ((color - 1) % M.COLORS + 1)
+end
+
+-- a line's colour: muted, but for the lanes of a side (ahead, behind)
+local function line_hl(color)
+  if type(color) == "string" then
+    return color
+  end
+  return M.LINE_HL
 end
 
 local function find(lanes, n, sha)
@@ -221,29 +235,30 @@ function M.layout(commits, opts)
       -- at the end of the horizontal line a corner; where it goes on
       -- (another lane joins or branches further out) a tee
       elseif joining[i] then
-        glyph, g_hl = inner and "┴" or (i > col and "╯" or "╰"), hl(before_colors[i])
+        glyph, g_hl = inner and "┴" or (i > col and "╯" or "╰"), line_hl(before_colors[i])
       elseif branching[i] then
-        glyph, g_hl = inner and "┬" or (i > col and "╮" or "╭"), hl(colors[i])
+        glyph, g_hl = inner and "┬" or (i > col and "╮" or "╭"), line_hl(colors[i])
       elseif connecting[i] then
-        glyph, g_hl = inner and "┼" or (i > col and "┤" or "├"), hl(colors[i])
+        glyph, g_hl = inner and "┼" or (i > col and "┤" or "├"), line_hl(colors[i])
       elseif pending[i] or (before[i] == nil and lanes[i] == nil) then
         -- a reserved lane is blank until its commit
         if inner then
           local cl = span_color[i] or span_color[i - 1] or colors[col]
-          glyph, g_hl = dash(cl), hl(cl)
+          glyph, g_hl = dash(cl), line_hl(cl)
         else
           glyph = " "
         end
       else
+        -- a lane passing by, also over a horizontal line
         local cl = before_colors[i] or colors[i]
-        glyph = inner and "┼" or (cl == M.BEHIND_HL and "┆" or "│")
-        g_hl = hl(cl)
+        glyph = cl == M.BEHIND_HL and "┆" or "│"
+        g_hl = line_hl(cl)
       end
       table.insert(segs, { glyph, g_hl })
       if i < shown then
         if i >= lo and i < hi then
           local cl = span_color[i] or colors[col]
-          table.insert(segs, { dash(cl), hl(cl) })
+          table.insert(segs, { dash(cl), line_hl(cl) })
         else
           table.insert(segs, { " " })
         end

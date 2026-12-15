@@ -11,10 +11,10 @@ detail host: a header float and one content box.
 - **Rows:**
 
   ```
-   ○─╮ 1a2b3c4  HEAD → main  origin/main  Merge branch 'topic'  Test User   2h
-   │ ● 5d6e7f8  topic  The topic's commit                       Test User   3h
-   ● │ 9a0b1c2  A commit on main                                Test User   4h
-   ●─╯ 3d4e5f6  Where the topic started                         Test User   5h
+   ◦─╮ 1a2b3c4  HEAD → main  origin/main  Merge branch 'topic'  Test User   2h
+   │ • 5d6e7f8  topic  The topic's commit                       Test User   3h
+   • │ 9a0b1c2  A commit on main                                Test User   4h
+   •─╯ 3d4e5f6  Where the topic started                         Test User   5h
   ```
 
   the commit graph, short sha (yellow), the decorations (current branch
@@ -24,15 +24,16 @@ detail host: a header float and one content box.
 - **Graph** (`gg.ui.git.graph`, pure): commits in topological order
   (`git log --topo-order --parents`; for a log of paths the parents are
   rewritten to the listed commits). Each lane is a column waiting for a
-  commit; lanes keep their column, so a branch is a straight line. `●` a
-  commit, `○` a merge; a merge's other parent opens a lane (`╮`/`╭`) or
+  commit; lanes keep their column, so a branch is a straight line. `•` a
+  commit, `◦` a merge; a merge's other parent opens a lane (`╮`/`╭`) or
   joins the lane already waiting for it (`┤`/`├`); children of one commit
   join it (`╯`/`╰`); where the horizontal line goes on past a lane that
-  joins or branches, that lane gets a tee (`┴`/`┬`), so `○─┬─╯` is a merge
+  joins or branches, that lane gets a tee (`┴`/`┬`), so `◦─┬─╯` is a merge
   whose second parent opens a lane while another lane joins it further
-  out; lines crossing a join cross (`┼`). Each lane has a
-  colour (`GitlabGitGraph1..6`, in turn); the joining lines take the colour
-  of the lane they come from. At most 12 lanes; a wider row ends with `…`.
+  out; a lane crossing a horizontal line passes over it (`◦─│─╮`), and
+  only a merge joining a lane that goes on is a cross (`┼`). The commits
+  take their lane's colour (`GitlabGitGraph1..6`, in turn); every line is
+  muted (`GitlabGitGraphLine`), so the graph stays light. At most 12 lanes; a wider row ends with `…`.
   The graph is padded so the shas line up. A lane whose commit is not
   loaded yet goes on to the last row; the next page continues it.
 - **Upstream** (`gg.ui.git.upstream` reads `<upstream>..HEAD` and
@@ -41,14 +42,14 @@ detail host: a header float and one content box.
   away from it (`GitlabGitGraphAhead`, even when the history is linear),
   and the commits not pulled come first, at the top, in a dashed lane
   (`◌`, `┆`, `┄`, dimmed subject, `GitlabGitGraphBehind`) that ends in
-  HEAD's row (`●┄╯`): a picture of what a pull brings in, not of their
+  HEAD's row (`•┄╯`): a picture of what a pull brings in, not of their
   parents. A log of every branch keeps git's layout and only marks those
   commits; a log of another revision or of paths does neither.
 
   ```
       ◌ 1a2b3c4  origin/main Their commit
-    ●┄╯ 5d6e7f8  HEAD → main My commit, not pushed
-  ●─╯   9a0b1c2  Where the two split
+    •┄╯ 5d6e7f8  HEAD → main My commit, not pushed
+  •─╯   9a0b1c2  Where the two split
   ```
 - **Paging:** 100 commits at a time; the last row says `[P] more` while there
   are more; `P` loads the next page below.

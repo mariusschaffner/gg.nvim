@@ -188,7 +188,7 @@ T["render: sections, rows and their metadata"] = function()
   eq(all:find(" ▾ Recent commits 1", 1, true) ~= nil, true)
   -- the commit row: its graph, sha, subject, age on the right
   local last = d.lines[#d.lines]
-  eq(vim.startswith(last, "    ● 1234567  first commit"), true)
+  eq(vim.startswith(last, "    • 1234567  first commit"), true)
   eq(vim.endswith(last, "2h"), true)
   -- folded sections show only their header
   local f = render.content(data({ folded = { unstaged = true } }), 70)

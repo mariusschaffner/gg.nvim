@@ -187,7 +187,9 @@ M.LINKS = {
   -- an inline diff in the status: the function a hunk is in, its rule
   { "GitlabGitHunkSection", "Function" },
   { "GitlabGitHunkRule", "NonText" },
-  -- the commit graph: one colour per lane, cycling
+  -- the commit graph: the commits take one colour per lane, cycling; the
+  -- lines are muted
+  { "GitlabGitGraphLine", "NonText" },
   { "GitlabGitGraph1", "Function" },
   { "GitlabGitGraph2", "DiagnosticWarn" },
   { "GitlabGitGraph3", "DiagnosticOk" },

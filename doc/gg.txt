@@ -1957,12 +1957,13 @@ Git screens                                                      *gg-ui-git*
     One row per commit: the commit graph, short sha, decorations (`HEAD →
     main`, remote branches, tags), subject (merges dimmed), author, age.
     The commits are in topological order (a branch's commits together);
-    each branch is a coloured line, `●` a commit, `○` a merge:
+    each branch is a line, `•` a commit (in its branch's colour), `◦` a
+    merge; the lines are muted, and a lane crossing a line passes over it:
 >
-      ○─╮ 5d6e7f8  Merge branch 'topic'
-      │ ● 9a0b1c2  The topic's commit
-      ● │ 1a2b3c4  A commit on main
-      ●─╯ 3d4e5f6  Where the topic started
+      ◦─╮ 5d6e7f8  Merge branch 'topic'
+      │ • 9a0b1c2  The topic's commit
+      • │ 1a2b3c4  A commit on main
+      •─╯ 3d4e5f6  Where the topic started
 <
     Against its upstream, the branch's commits not pushed yet branch away
     from the history both share (`GitlabGitGraphAhead`), and the commits
@@ -1971,8 +1972,8 @@ Git screens                                                      *gg-ui-git*
     status's recent commits show at most 5 of them:
 >
           ◌ 1a2b3c4  origin/main Their commit
-        ●┄╯ 5d6e7f8  HEAD → main My commit, not pushed
-      ●─╯   9a0b1c2  Where the two split
+        •┄╯ 5d6e7f8  HEAD → main My commit, not pushed
+      •─╯   9a0b1c2  Where the two split
 <
     With every branch (`a`) git's own layout stays; those commits only
     keep their colours and `◌`.
@@ -2223,8 +2224,9 @@ Highlights                                                  *gg-ui-highlights*
     `GitlabBlameCurrent` (CursorLine: the run under the cursor)
     `GitlabGitHunkSection`
     (Function: the function in a hunk's header) `GitlabGitHunkRule`
-    (NonText); the graph's lines `GitlabGitGraph1` … `GitlabGitGraph6`
-    (Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
+    (NonText); the graph's lines `GitlabGitGraphLine` (NonText), its
+    commits `GitlabGitGraph1` … `GitlabGitGraph6` (one per lane:
+    Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
     DiagnosticInfo), the commits not pushed `GitlabGitGraphAhead`
     (GitlabGitAhead) and not pulled `GitlabGitGraphBehind`
     (GitlabGitBehind). Signs (|gg-ui-git-signs|): `GitlabGitSignAdd`

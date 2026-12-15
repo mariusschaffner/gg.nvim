@@ -1,8 +1,8 @@
 --- The git log screen: one row per commit, with the commit graph. Pure.
 ---
----   ●   1a2b3c4  HEAD → main origin/main  Subject of the commit   Test User   2h
----   ○─╮ 5d6e7f8  Merge branch 'topic'                             Test User   3h
----   │ ● 9a0b1c2  The topic's commit                               Test User   4h
+---   •   1a2b3c4  HEAD → main origin/main  Subject of the commit   Test User   2h
+---   ◦─╮ 5d6e7f8  Merge branch 'topic'                             Test User   3h
+---   │ • 9a0b1c2  The topic's commit                               Test User   4h
 local doc = require("gg.ui.lib.doc")
 local format = require("gg.ui.git.format")
 local graph = require("gg.ui.git.graph")

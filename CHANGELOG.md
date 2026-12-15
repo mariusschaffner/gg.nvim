@@ -124,6 +124,12 @@
 
 ### Changed
 
+- A lighter commit graph in the git log and the status: commits are
+  small dots (`•`, merges `◦`) in their lane's colour, every line is
+  muted (new highlight group `GitlabGitGraphLine`, linked to `NonText`),
+  and a lane crossing a merge line passes over it (`◦─│─╮`) instead of
+  cutting it with `┼`. The lines of the commits not pushed or not pulled
+  keep their colours.
 - The git screens' key hints: Push only when there are commits to push
   (ahead of the upstream, or, without one, on no remote branch). Rebasing
   a commit (`r`, `F`, `w`, `d`) is the log's only: the status's recent

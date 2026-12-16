@@ -32,6 +32,8 @@ local M = {}
 ---@field edit gg.ui.Keymap Detail, Description tab: edit the description in place (default "i")
 ---@field goto_milestone gg.ui.Keymap Issue detail: open the issue's milestone (default "gm")
 ---@field goto_mr gg.ui.Keymap Issue detail: open the linked merge request (default "gp")
+---@field toggle_detail_split gg.ui.Keymap Issue / merge request detail: split with the merge request / issue, or back to one view (default "gS")
+---@field focus_detail_split gg.ui.Keymap Split detail view: to the other half; without a split, the key's own meaning (default { "<C-w>w", "<C-w>j", "<C-w>k" })
 ---@field goto_pipeline gg.ui.Keymap Merge request detail: open the latest pipeline (default "gp")
 ---@field toggle_fold gg.ui.Keymap Detail: fold the thread under the cursor / the job log section (default "za")
 ---@field toggle_all_folds gg.ui.Keymap Detail: fold every thread (default "zA")
@@ -214,6 +216,7 @@ local M = {}
 ---@field user_colors table<string, string> username -> highlight group (e.g. "GitlabUser1")
 ---@field merge_squash boolean|nil squash when merging; nil: the merge request's own setting
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
+---@field detail_split boolean an issue's detail view opens split with its merge request, a merge request's with its issue
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
 ---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
 ---@field signs gg.ui.SignsConfig git signs in the sign column
@@ -247,6 +250,8 @@ local function defaults()
       edit = "i",
       goto_milestone = "gm",
       goto_mr = "gp",
+      toggle_detail_split = "gS",
+      focus_detail_split = { "<C-w>w", "<C-w>j", "<C-w>k" },
       goto_pipeline = "gp",
       toggle_fold = "za",
       toggle_all_folds = "zA",
@@ -387,6 +392,7 @@ local function defaults()
     pipeline_refresh_ms = 10000,
     pipeline_detail_poll_ms = 4000,
     job_log_poll_ms = 1500,
+    detail_split = true,
     user_colors = {},
     artifacts = {
       show_expired = false,
@@ -462,6 +468,7 @@ local TOP = {
   user_colors = true,
   merge_squash = true,
   merge_delete_source_branch = true,
+  detail_split = true,
   artifacts = true,
   git = true,
   signs = true,
@@ -602,6 +609,7 @@ function M.validate(opts)
     or check_int(opts.job_log_poll_ms, "job_log_poll_ms", 0, 600000)
     or check_bool(opts.merge_squash, "merge_squash")
     or check_bool(opts.merge_delete_source_branch, "merge_delete_source_branch")
+    or (opts.detail_split ~= nil and type(opts.detail_split) ~= "boolean" and fail("detail_split", "must be true or false") or nil)
     or check_artifacts(opts.artifacts)
     or check_git(opts.git)
     or check_signs(opts.signs)

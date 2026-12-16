@@ -20,6 +20,7 @@ local M = {}
 ---@field teardown? fun(self: gg.ui.Screen) closed: cancel requests, stop timers
 ---@field refresh? fun(self: gg.ui.Screen, kinds: table<string, true>) on top again after a change above it
 ---@field dirty? table<string, true> kinds changed above this screen (set by the stack)
+---@field on_change? fun(self: gg.ui.Screen, kind: string) something of `kind` changed while this screen is on top (from it, or a popup over it)
 
 ---@class gg.ui.Stack
 ---@field screens gg.ui.Screen[] bottom first
@@ -35,10 +36,10 @@ function M.new()
   return setmetatable({ screens = {}, _closing = false, _on_close = {} }, Stack)
 end
 
-local function call(screen, method)
+local function call(screen, method, ...)
   local fn = screen[method]
   if fn then
-    local ok, err = pcall(fn, screen)
+    local ok, err = pcall(fn, screen, ...)
     if not ok then
       vim.notify(("gg.ui: %s: %s"):format(method, tostring(err)), vim.log.levels.ERROR)
     end
@@ -129,13 +130,17 @@ end
 
 --- Something of `kind` ("issue", "milestone", "merge_request",
 --- "pipeline") changed on GitLab: every screen below the top refreshes when
---- it is shown again.
+--- it is shown again, and the top one hears of it (`on_change`).
 ---@param kind string
 function Stack:changed(kind)
   for i = 1, #self.screens - 1 do
     local s = self.screens[i]
     s.dirty = s.dirty or {}
     s.dirty[kind] = true
+  end
+  local top = self:top()
+  if top then
+    call(top, "on_change", kind)
   end
 end
 

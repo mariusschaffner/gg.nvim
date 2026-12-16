@@ -101,6 +101,43 @@ function M.detail(opts)
   return out
 end
 
+M.HALVES_MIN = 30 -- the fewest editor lines two stacked detail views need
+
+---@class gg.ui.Area
+---@field row integer top row on the editor
+---@field col integer left column on the editor
+---@field columns integer
+---@field lines integer
+
+--- The editor area cut into two areas, one above the other (the upper one
+--- gets the odd line). Nil when it has fewer than `HALVES_MIN` lines. Pure
+--- given `area`.
+---@param area? { columns: integer, lines: integer }
+---@return gg.ui.Area|nil upper
+---@return gg.ui.Area|nil lower
+function M.halves(area)
+  area = area or M.editor()
+  if area.lines < M.HALVES_MIN then
+    return nil, nil
+  end
+  local upper = math.ceil(area.lines / 2)
+  return { row = 0, col = 0, columns = area.columns, lines = upper },
+    { row = upper, col = 0, columns = area.columns, lines = area.lines - upper }
+end
+
+--- Move every rect of `rects` by `row` rows and `col` columns. Pure.
+---@param rects table<string, gg.ui.Rect>
+---@param row integer
+---@param col integer
+---@return table<string, gg.ui.Rect>
+function M.offset(rects, row, col)
+  local out = {}
+  for name, r in pairs(rects) do
+    out[name] = { row = r.row + row, col = r.col + col, width = r.width, height = r.height }
+  end
+  return out
+end
+
 M.SPLIT_SHARE = 0.35 -- of a split side pane, for its lower box
 M.SPLIT_MIN = 3
 

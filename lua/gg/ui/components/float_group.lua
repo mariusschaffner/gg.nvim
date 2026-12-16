@@ -10,6 +10,8 @@
 ---   (see `gg.ui.components.stack`); while hidden, leaving the group does
 ---   not close it.
 --- * `hold` keeps it open while a prompt outside the group has the focus.
+--- * `link` joins two groups shown side by side (one screen): the focus moves
+---   between them without either closing.
 local float = require("gg.ui.components.float")
 
 local M = {}
@@ -145,7 +147,7 @@ function Group:_watch(name, f)
             return
           end
           local cur = vim.api.nvim_get_current_win()
-          if self:name_of(cur) or (self._guests and self._guests[cur]) then
+          if self:_owns(cur) then
             self:_paint()
           else
             -- focus moved outside the group: close, but stay where the user went
@@ -178,10 +180,46 @@ function Group:allow(win, allowed)
   self._guests[win] = allowed ~= false or nil
 end
 
--- is `win` one of the group's windows (a member or an allowed overlay)?
+-- is `win` one of this group's own windows (a member or an allowed overlay)?
+---@private
+function Group:_owns_here(win)
+  return self:name_of(win) ~= nil or (self._guests ~= nil and self._guests[win] == true)
+end
+
+-- is `win` one of the group's windows, or one of a linked group's?
 ---@private
 function Group:_owns(win)
-  return self:name_of(win) ~= nil or (self._guests ~= nil and self._guests[win] == true)
+  if self:_owns_here(win) then
+    return true
+  end
+  for peer in pairs(self._peers or {}) do
+    if not peer._closed and peer:_owns_here(win) then
+      return true
+    end
+  end
+  return false
+end
+
+--- Join `other` to this group (both ways): they make one screen, so the
+--- focus may move from one to the other without either closing, and a
+--- prompt holds both. `unlink` parts them again.
+---@param other gg.ui.FloatGroup
+function Group:link(other)
+  self._peers = self._peers or {}
+  other._peers = other._peers or {}
+  self._peers[other] = true
+  other._peers[self] = true
+end
+
+--- Part this group from `other` (see `link`).
+---@param other gg.ui.FloatGroup
+function Group:unlink(other)
+  if self._peers then
+    self._peers[other] = nil
+  end
+  if other._peers then
+    other._peers[self] = nil
+  end
 end
 
 -- bring the focus back into the group: to `win` when it is still one of the
@@ -214,7 +252,14 @@ end
 ---@return fun() release
 function Group:hold()
   local win = vim.api.nvim_get_current_win()
-  self._holds = self._holds + 1
+  -- a linked group would close when the prompt takes the focus: hold it too
+  local held = { self }
+  for peer in pairs(self._peers or {}) do
+    table.insert(held, peer)
+  end
+  for _, g in ipairs(held) do
+    g._holds = g._holds + 1
+  end
   local released = false
   return function()
     if released then
@@ -225,7 +270,9 @@ function Group:hold()
     -- the prompt's windows may close only after its callback: stay held
     -- until the window events of this tick are through
     vim.schedule(function()
-      self._holds = self._holds - 1
+      for _, g in ipairs(held) do
+        g._holds = g._holds - 1
+      end
       if self._holds == 0 then
         self:_refocus(win)
       end

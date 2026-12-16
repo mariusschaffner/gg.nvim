@@ -3,7 +3,7 @@
 --- Each one is pushed onto the picker's stack (`gg.ui.components.stack`);
 --- `q` goes back to the screen below, `Q` closes everything. Detail views
 --- open each other through the same functions, so every jump can be undone
---- with `q`.
+--- with `q`. An issue and its merge request share the screen (`gS`).
 local M = {}
 
 ---@class gg.ui.DetailCtx
@@ -14,6 +14,14 @@ local M = {}
 ---@field now? fun(): integer epoch seconds (tests)
 ---@field today? gg.ui.Date (tests)
 
+-- an issue or a merge request: with its partner when there is one
+local function push_split(ctx, kind, item)
+  return ctx.stack:push(function(stack)
+    local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
+    return require("gg.ui.detail.split.view").open(c, kind, item).screen
+  end)
+end
+
 local function push(ctx, module, item)
   return ctx.stack:push(function(stack)
     local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
@@ -22,12 +30,13 @@ local function push(ctx, module, item)
 end
 
 --- Open the detail view of `issue` (a full or partial `gg.Issue`; `iid` is
---- required, `project` overrides the context's project).
+--- required, `project` overrides the context's project), split with its
+--- merge request when there is one (`gg.ui.detail.split.view`).
 ---@param ctx gg.ui.DetailCtx
 ---@param issue gg.Issue|{ iid: integer, project?: string }
 ---@return gg.ui.Screen|nil
 function M.issue(ctx, issue)
-  return push(ctx, "gg.ui.detail.issue.view", issue)
+  return push_split(ctx, "issue", issue)
 end
 
 --- Open the detail view of `milestone` (`id` is required).
@@ -38,12 +47,13 @@ function M.milestone(ctx, milestone)
   return push(ctx, "gg.ui.detail.milestone.view", milestone)
 end
 
---- Open the detail view of merge request `mr` (`iid` is required).
+--- Open the detail view of merge request `mr` (`iid` is required), split
+--- with its issue when there is one (`gg.ui.detail.split.view`).
 ---@param ctx gg.ui.DetailCtx
 ---@param mr gg.MergeRequest|{ iid: integer, project?: string }
 ---@return gg.ui.Screen|nil
 function M.merge_request(ctx, mr)
-  return push(ctx, "gg.ui.detail.merge_request.view", mr)
+  return push_split(ctx, "merge_request", mr)
 end
 
 --- Open the detail view of `pipeline` (`id` is required).

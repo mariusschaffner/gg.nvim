@@ -17,6 +17,8 @@ local notes
 local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
+      -- the single views; the split is tested in test_detail_split.lua
+      require("gg.ui.config").setup({ detail_split = false })
       saved = { columns = vim.o.columns, lines = vim.o.lines, notify = vim.notify, utc = date.utc_offset, select = vim.ui.select, input = vim.ui.input }
       vim.o.columns, vim.o.lines = 170, 50
       date.utc_offset = function()

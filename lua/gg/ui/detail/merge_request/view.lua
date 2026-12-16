@@ -67,8 +67,10 @@ View.__index = View
 --- `gg.ui.detail.merge_request`).
 ---@param ctx gg.ui.DetailCtx
 ---@param item gg.MergeRequest|{ iid: integer, project?: string }
+---@param opts? gg.ui.DetailViewOpts
 ---@return gg.ui.MrDetail
-function M.open(ctx, item)
+function M.open(ctx, item, opts)
+  opts = opts or {}
   highlights.setup()
   local self = setmetatable({
     ctx = ctx,
@@ -79,6 +81,7 @@ function M.open(ctx, item)
     tasks = {},
     refs = {},
     issues = {},
+    on_data = opts.on_data,
   }, View)
   self.mr.labels = self.mr.labels or {}
   self.mr.assignees = self.mr.assignees or {}
@@ -87,6 +90,7 @@ function M.open(ctx, item)
     cfg = ctx.cfg,
     name = "merge_request",
     sidebar = true,
+    area = opts.area,
     tabs = vim.deepcopy(M.TABS),
     on_render = function()
       self:render()
@@ -644,6 +648,9 @@ function View:_run(name, t, done)
     self.tasks[name] = nil
     done(v, err)
     self:render()
+    if self.on_data then
+      self.on_data()
+    end
   end)
 end
 

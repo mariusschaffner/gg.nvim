@@ -1,6 +1,7 @@
 --- The windows of one detail view: a header across the top, the content
 --- below it and an optional sidebar on the right (only when the editor has
---- at least `layout.NARROW` columns).
+--- at least `layout.NARROW` columns). The view takes the whole editor, or
+--- the area `opts.area` gives (one half of a split, `gg.ui.detail.split`).
 ---
 --- Every tab has its own buffer, so a tab keeps its cursor and its own
 --- keymaps; switching tabs shows another buffer in the content window. The
@@ -55,6 +56,7 @@ local SIDE_WIN_OPTS = {
 ---@field on_sidebar? fun(float: gg.ui.Float) the sidebar was (re)created: map its keys
 ---@field gap? integer empty rows between the header and the boxes below it (default `layout.DETAIL_GAP`)
 ---@field rects? fun(rects: table<string, gg.ui.Rect>): table<string, gg.ui.Rect> adjust the layout (e.g. add a pane of the view's own)
+---@field area? fun(): gg.ui.Area the part of the editor the view takes (default: all of it)
 ---@field on_render? fun() redraw everything (resize, colourscheme, sidebar change)
 ---@field on_refresh? fun() `R`
 ---@field on_tab? fun(key: string) a tab became active
@@ -97,6 +99,7 @@ function M.new(opts)
     _on_sidebar = opts.on_sidebar,
     gap = opts.gap,
     _adjust = opts.rects,
+    _area = opts.area,
     bufs = {},
     docs = {},
     docks = {}, -- tab key -> the box pinned to its bottom (false: none)
@@ -167,7 +170,15 @@ end
 
 ---@private
 function Host:_rects()
-  local r = layout.detail({ header_h = self.header_h, sidebar = self.want_sidebar, left = self.sidebar_left, gap = self.gap })
+  local a = self:area()
+  local r = layout.detail({
+    header_h = self.header_h,
+    sidebar = self.want_sidebar,
+    left = self.sidebar_left,
+    gap = self.gap,
+    area = { columns = a.columns, lines = a.lines },
+  })
+  r = layout.offset(r, a.row, a.col)
   -- the dock: a one-line box over the last rows inside the content box
   local c = r.content
   r.dock = { row = c.row + c.height - M.DOCK_ROWS + 1, col = c.col + 1, width = math.max(1, c.width - 2), height = 1 }
@@ -175,6 +186,23 @@ function Host:_rects()
     r = self._adjust(r)
   end
   return r
+end
+
+--- The part of the editor the view takes.
+---@return gg.ui.Area
+function Host:area()
+  if self._area then
+    return self._area()
+  end
+  local e = layout.editor()
+  return { row = 0, col = 0, columns = e.columns, lines = e.lines }
+end
+
+--- The view's area changed (see `opts.area`): lay the windows out again.
+function Host:relayout()
+  if not self.closed then
+    self.group:relayout()
+  end
 end
 
 --- True while the sidebar is shown.
@@ -200,7 +228,8 @@ end
 -- add or remove the sidebar after a resize
 ---@private
 function Host:_sync_sidebar()
-  local want = self.want_sidebar and layout.has_sidebar()
+  local a = self:area()
+  local want = self.want_sidebar and layout.has_sidebar({ columns = a.columns, lines = a.lines })
   if want and not self:has_sidebar() then
     self.sidebar_float = self.group:add({
       name = "sidebar",

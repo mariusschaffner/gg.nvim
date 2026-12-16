@@ -42,8 +42,10 @@ View.__index = View
 --- Open the issue detail view (called through `gg.ui.detail.issue`).
 ---@param ctx gg.ui.DetailCtx
 ---@param item gg.Issue|{ iid: integer, project?: string }
+---@param opts? gg.ui.DetailViewOpts
 ---@return gg.ui.IssueDetail
-function M.open(ctx, item)
+function M.open(ctx, item, opts)
+  opts = opts or {}
   highlights.setup()
   local self = setmetatable({
     ctx = ctx,
@@ -53,6 +55,7 @@ function M.open(ctx, item)
     full = false,
     status = "loading",
     tasks = {},
+    on_data = opts.on_data,
   }, View)
   self.issue.labels = self.issue.labels or {}
   self.issue.assignees = self.issue.assignees or {}
@@ -61,6 +64,7 @@ function M.open(ctx, item)
     cfg = ctx.cfg,
     name = "issue",
     sidebar = true,
+    area = opts.area,
     tabs = vim.deepcopy(M.TABS),
     on_render = function()
       self:render()
@@ -495,6 +499,9 @@ function View:_run(name, t, done)
     self.tasks[name] = nil
     done(v, err)
     self:render()
+    if self.on_data then
+      self.on_data()
+    end
   end)
 end
 

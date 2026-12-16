@@ -1299,6 +1299,8 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         close_all = "Q", detail_next_tab = "<Tab>", detail_prev_tab = "<S-Tab>",
         open_item = { "i", "<CR>" }, edit = "i",
         goto_milestone = "gm", goto_mr = "gp", goto_pipeline = "gp",
+        toggle_detail_split = "gS",
+        focus_detail_split = { "<C-w>w", "<C-w>j", "<C-w>k" },
         toggle_fold = "za", toggle_all_folds = "zA",
         log_follow = "F",
         log_focus = "<CR>", graph_back = "<Esc>",
@@ -1370,6 +1372,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
       user_colors = {},      -- { ["username"] = "GitlabUser1" } pins a colour
       merge_squash = nil,    -- squash when merging; nil: the merge request's setting
       merge_delete_source_branch = nil, -- nil: the merge request's setting
+      detail_split = true,   -- an issue opens with its merge request below,
+                             -- a merge request with its issue above
+                             -- (|gg-ui-detail-split|)
       artifacts = {          -- the artifacts view (|gg-ui-artifacts|)
         show_expired = false,           -- expired: dimmed, not browsable
         confirm_size = 50 * 1024 * 1024, -- ask before downloading a bigger
@@ -1573,6 +1578,27 @@ Detail views                                                    *gg-ui-detail*
     Below 100 columns there is no sidebar; a one-line summary in the header
     takes its place. `R` reloads. The Description tabs show `[i] Edit`:
     editing is not available yet, the key says so.
+
+    Split                                                 *gg-ui-detail-split*
+    An issue and its merge request share the screen: the issue's view
+    above, the merge request's below, each a full detail view with its own
+    keys, tabs and edits. Opening either one looks for the other:
+      - an issue: the related merge request (of the same project, not from
+        a fork) whose source branch is named after it, `<iid>-...` (GitLab's
+        name for a branch made from an issue); open before merged before
+        closed, then the newest.
+      - a merge request: the issue its source branch is named after.
+    When no branch says (a branch named freely), a list offers the
+    candidates: the merge requests related to the issue, or the issues the
+    merge request closes. `<Esc>` keeps the one view, and the list is not
+    offered again by itself. Without candidates the view stays alone.
+    `gS` (`toggle_detail_split`) closes the other half, or opens it (asking
+    again when nothing was picked). With `detail_split = false` every view
+    opens alone; `gS` still splits it. Below 30 lines there is no split.
+    The focus stays in the view that was opened; `<C-w>w`, `<C-w>j` and
+    `<C-w>k` (`focus_detail_split`) move to the other half (in a view
+    alone they keep their own meaning). `q` in either half goes back, and a screen opened from either
+    covers both. A change made in one half reloads the other.
 
     Issue                                                 *gg-ui-detail-issue*
     Header: labels, milestone and the checklist progress of the

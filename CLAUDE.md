@@ -82,6 +82,8 @@ lua/gg/
                       driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
     detail/           detail views: host (windows), header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
+                      split/ (an issue above its merge request on one screen:
+                      resolve = which partner, pure; view = the screen),
                       review/ (the merge request diff on gg.ui.diff: source,
                       annotations, threads, position, thread_list, submit; view =
                       the GitLab adapter: comments, drafts, threads pane);
@@ -231,7 +233,10 @@ nothing outside gg.ui requires gg.ui
 - Screens stack: the picker is the bottom of a `ui/components/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its
-  timers are suspended.
+  timers are suspended. An issue or merge request is pushed as a split
+  screen (`ui/detail/split/view.lua`): one or two detail views, each in
+  its own area (`host` `area`), their float groups linked
+  (`float_group:link`) and held by one `ui/components/group_set`.
 - Colours come only from highlight groups defined with `default = true`.
 - Key hints are always written `[<key>] <description>`.
 

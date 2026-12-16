@@ -15,7 +15,8 @@
 --- `<C-w>k` (`focus_detail_split`) move to the other half. Option `detail_split =
 --- false` starts every view single; `gS` still splits it.
 ---
---- Both halves are full detail views: their own keys, tabs and edits. `q`
+--- Both halves are full detail views: their own keys, tabs and edits; the
+--- merge request's header is its title alone (no readiness strip). `q`
 --- in either goes back to the screen below, and what either opens is
 --- stacked over both. A change made in one half (the one with the focus)
 --- reloads the other.
@@ -39,6 +40,7 @@ local NAMES = { issue = "issue", merge_request = "merge request" }
 ---@class gg.ui.DetailViewOpts
 ---@field area? fun(): gg.ui.Area the part of the editor the view takes
 ---@field on_data? fun() some of the view's data arrived (after it redrew)
+---@field in_split? fun(): boolean the view shares the screen (a merge request's header drops its readiness strip)
 
 ---@class gg.ui.SplitDetail
 ---@field ctx gg.ui.DetailCtx
@@ -73,6 +75,9 @@ function M.open(ctx, kind, item)
   self.primary = require(MODULES[kind]).open(ctx, item, {
     area = function()
       return self:_area(kind)
+    end,
+    in_split = function()
+      return self.split
     end,
     on_data = function()
       self:_resolve()
@@ -283,6 +288,9 @@ function View:_open_partner(explicit)
   local ok, view = pcall(require(MODULES[other]).open, ctx, item, {
     area = function()
       return self:_area(other)
+    end,
+    in_split = function()
+      return self.split
     end,
   })
   if not ok then

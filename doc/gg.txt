@@ -1582,7 +1582,9 @@ Detail views                                                    *gg-ui-detail*
     Split                                                 *gg-ui-detail-split*
     An issue and its merge request share the screen: the issue's view
     above, the merge request's below, each a full detail view with its own
-    keys, tabs and edits. Opening either one looks for the other:
+    keys, tabs and edits; the merge request's header is its title alone,
+    without the readiness strip (the sidebar and `gp` still tell its
+    state). Opening either one looks for the other:
       - an issue: the related merge request (of the same project, not from
         a fork) whose source branch is named after it, `<iid>-...` (GitLab's
         name for a branch made from an issue); open before merged before

@@ -228,6 +228,13 @@ T["issue: its merge request (branch named after it) opens below; gS toggles"] = 
   -- merge request's below the middle
   eq(row(s:top().group.groups[1].members.header), 0)
   eq(row(s:top().group.groups[2].members.header), 25)
+  -- the merge request's header is its title alone: no readiness strip
+  local mr_header = s:top().group.groups[2].members.header
+  H.flush(100)
+  local hd = vim.api.nvim_buf_get_lines(mr_header.buf, 0, -1, false)
+  eq(#hd, 3)
+  eq(hd[2]:find("!88", 1, true) ~= nil, true)
+  eq(vim.api.nvim_win_get_height(mr_header.win), 3)
   -- <C-w>w / <C-w>k move between the halves; both stay open
   keys("<C-w>w")
   H.flush(30)
@@ -341,10 +348,19 @@ T["merge request: its issue (the branch's) opens above; the focus stays below"] 
     local c = vim.api.nvim_buf_get_lines(v.issue.buf, 0, -1, false)
     return #c > 2 and c[2]:find("Rotate the credentials", 1, true) ~= nil
   end)
-  -- gS: the merge request alone again, over the whole editor
+  -- sharing the screen, its header has no readiness strip
+  H.flush(100)
+  local function header_text()
+    return table.concat(vim.api.nvim_buf_get_lines(s:top().group.members.header.buf, 0, -1, false), "\n")
+  end
+  eq(#vim.api.nvim_buf_get_lines(s:top().group.members.header.buf, 0, -1, false), 3)
+  -- gS: the merge request alone again, over the whole editor, with its strip
   keys("gS")
   eq(count(), 1)
   eq(row(s:top().group.members.header), 0)
+  H.wait_for(function()
+    return header_text():find("No conflicts", 1, true) ~= nil
+  end)
 end
 
 T["merge request: no branch: pick among the issues it closes"] = function()

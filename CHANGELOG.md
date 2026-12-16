@@ -10,8 +10,10 @@
   issue (`<iid>-...`), or the issue the merge request's branch is named
   after; when no branch says, a list offers the issue's related merge
   requests, or the issues the merge request closes (`<Esc>`: no split).
-  `gS` (new keymap `toggle_detail_split`) closes or opens the other half;
-  new option `detail_split` (default true).
+  The merge request's half drops the readiness strip from its header.
+  `gS` (new keymap `toggle_detail_split`) closes or opens the other half,
+  `<C-w>w` / `<C-w>j` / `<C-w>k` (new keymap `focus_detail_split`) move
+  between the halves; new option `detail_split` (default true).
 - Git signs in the sign column, like gitsigns (`:help gg-ui-git-signs`),
   on by default: every file in a repository shows its unstaged changes
   (added, changed, removed lines; they follow the buffer while it is

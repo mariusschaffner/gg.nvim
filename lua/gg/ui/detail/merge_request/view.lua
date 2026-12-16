@@ -82,6 +82,7 @@ function M.open(ctx, item, opts)
     refs = {},
     issues = {},
     on_data = opts.on_data,
+    in_split = opts.in_split,
   }, View)
   self.mr.labels = self.mr.labels or {}
   self.mr.assignees = self.mr.assignees or {}
@@ -750,6 +751,7 @@ function View:_data()
     pipeline_key = picker.first_key(self.h.keys.goto_pipeline) or nil,
     keys = self:_hint_keys(),
     editing = self.h.editing and self.h.editing.id or nil,
+    split = self.in_split ~= nil and self.in_split() or false,
   }
 end
 

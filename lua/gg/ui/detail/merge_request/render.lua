@@ -43,6 +43,7 @@ end
 ---@field pipeline_key? string
 ---@field keys? table<string, string|nil> first key of each edit keymap (sidebar hints)
 ---@field editing? string the sidebar field being edited
+---@field split? boolean the view shares the screen with its issue: no readiness strip in the header
 
 --- The readiness block for the header (or a loading / error line).
 ---@param data gg.ui.MrDetailData
@@ -88,7 +89,9 @@ function M.header(data, width, narrow)
     title = mr.title or "",
     ref = "!" .. tostring(mr.iid),
     strip = narrow and M.strip(data) or nil,
-    extra = M.readiness(data, width, narrow),
+    -- sharing the screen, the header is the title alone (the sidebar and
+    -- `gp` still tell the state)
+    extra = not data.split and M.readiness(data, width, narrow) or nil,
   })
   local meta = {}
   if mr.author then

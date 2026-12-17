@@ -180,6 +180,7 @@ local function open_buffer(path)
   vim.bo[buf].buflisted = true
   return buf
 end
+M.open_buffer = open_buffer
 
 ---@private
 function State:_load(file)
@@ -245,6 +246,7 @@ local function map_kept(st, buf, key, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
   end
 end
+M.map_kept = map_kept
 
 ---@private
 function State:_attach(e)

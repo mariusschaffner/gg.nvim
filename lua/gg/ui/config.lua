@@ -96,6 +96,8 @@ local M = {}
 ---@field toggle_viewed gg.ui.Keymap Review: mark the file viewed / not viewed (default "gx")
 ---@field toggle_split gg.ui.Keymap Review: side by side ⇄ unified; side by side hides the files and threads panes (default "gV")
 ---@field submit_review gg.ui.Keymap Review: submit the pending comments (default "gs")
+---@field toggle_edit gg.ui.Keymap Review: edit the file in the diff (its own buffer, `:w` saves) ⇄ the review's diff again (default "gL")
+---@field commit_push gg.ui.Keymap Review: commit the files edited in the diff and push (default "gC")
 ---@field post_now gg.ui.Keymap Review composer: post the comment at once instead of adding it to the review (default "<C-p>")
 ---@field toggle_node gg.ui.Keymap Artifacts: open/close the node; on a file, open it (default { "<CR>", "l" })
 ---@field close_parent gg.ui.Keymap Artifacts: close the parent and move to it (default "h")
@@ -314,6 +316,8 @@ local function defaults()
       toggle_viewed = "gx",
       toggle_split = "gV",
       submit_review = "gs",
+      toggle_edit = "gL",
+      commit_push = "gC",
       post_now = "<C-p>",
       toggle_node = { "<CR>", "l" },
       close_parent = "h",

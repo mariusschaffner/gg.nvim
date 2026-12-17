@@ -13,9 +13,13 @@
 --- the merge layout instead (`gg.ui.diff.merge`): its two sides on top, the
 --- file's own buffer below; `]h` / `[h` move between its conflicts, `co` /
 --- `ct` / `cb` take a side, `gV` puts the boxes in columns.
+---
+--- With `spec.edit`, `gL` edits the file in the diff box (`gg.ui.diff.editor`):
+--- the box shows the file's own buffer with the diff drawn around it.
 local confirm = require("gg.ui.components.confirm")
 local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.detail.edit")
+local editor = require("gg.ui.diff.editor")
 local editing = require("gg.ui.detail.editing")
 local files_pane = require("gg.ui.diff.files")
 local float = require("gg.ui.components.float")
@@ -35,6 +39,8 @@ local M = {}
 M.TAB = "main"
 M.SYNTAX_MAX_LINES = 5000
 M.CONTEXT_LINES = 3
+--- The longest reason the border shows when a file is not edited in edit mode.
+M.NOTE_MAX = 40
 
 M.PANE_WIN_OPTS = {
   wrap = false,
@@ -54,6 +60,7 @@ M.PANE_WIN_OPTS = {
 ---@field merge? boolean also a key of the merge layout's result buffer
 ---@field hint? boolean false: a key without a hint in the footer (default shown)
 ---@field visual? fun(dv: gg.ui.DiffView, first: integer, last: integer) in visual mode: the selected buffer lines
+---@field live? boolean also a key of the file's buffer in edit mode
 
 ---@class gg.ui.diff.Pane a box of the source's own below the files pane
 ---@field name string the group member
@@ -82,6 +89,7 @@ M.PANE_WIN_OPTS = {
 ---@field pane? gg.ui.diff.Pane
 ---@field on_fold? fun(dv: gg.ui.DiffView, info: table): boolean `za` on a row that is not the diff's: true when handled
 ---@field merge? fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, done: fun(m: gg.ui.diff.Merge|nil, err: table|nil)) the versions of a conflicted file (status "U"): it is shown in the merge layout
+---@field edit? fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, done: fun(target: gg.ui.diff.EditTarget|nil, err: table|nil)): boolean|nil, string|nil the file on disk to edit in the diff box (`gL`); `false, why` refuses
 ---@field cursor_hint? fun(dv: gg.ui.DiffView, info: table, lnum: integer, rows: table): any the hint drawn on the row under the cursor
 ---@field before_render? fun(dv: gg.ui.DiffView)
 ---@field teardown? fun(dv: gg.ui.DiffView)
@@ -101,6 +109,7 @@ M.PANE_WIN_OPTS = {
 ---@field viewed_key string|nil
 ---@field mode "merge"|nil the layout of the file shown: nil, the diff (unified or side by side)
 ---@field mg gg.ui.diff.MergeState
+---@field ed gg.ui.diff.Editor the edit mode
 local View = {}
 View.__index = View
 M.View = View
@@ -133,6 +142,7 @@ function M.open(ctx, spec)
     syn_ns = vim.api.nvim_create_namespace("gg.ui.diff.syntax"),
   }, View)
   self.mg = merge.new(self)
+  self.ed = editor.new(self)
   self.h = host.new({
     stack = ctx.stack,
     cfg = ctx.cfg,
@@ -170,6 +180,7 @@ function M.open(ctx, spec)
   self.screen.teardown = function()
     self:cancel()
     self.mg:teardown()
+    self.ed:teardown()
     if spec.teardown then
       spec.teardown(self)
     end
@@ -277,6 +288,11 @@ function View:_maps()
     end
     self:toggle_split()
   end, "Side by side / unified")
+  if self.spec.edit then
+    m(k.toggle_edit, function()
+      self.ed:toggle()
+    end, "Edit the file")
+  end
   -- the merge layout's keys (a no-op on a diff)
   if self.spec.merge then
     for _, t in ipairs(merge.TAKES) do
@@ -475,6 +491,7 @@ end
 function View:load()
   self:cancel()
   self.mg:reset()
+  self.ed:reset()
   self.status = "loading"
   self.reload_path = self:file() and self:file().path or self.want_path
   self.spec.load(self)
@@ -528,15 +545,15 @@ function View:viewed_count()
 end
 
 -- the file's content after the change, for expanded gaps: true when it is
--- there, false while it loads (or cannot)
+-- there, false while it loads (or cannot: then why, told unless `quiet`)
 ---@private
-function View:_need_content(file)
+function View:_need_content(file, quiet)
   local c = self.content[file.path]
   if c then
-    return c.status == "ready"
+    return c.status == "ready", c.status == "loading" and "Loading the file…" or nil
   end
   if not self.spec.content then
-    return false
+    return false, "The file's content cannot be loaded"
   end
   self.content[file.path] = { status = "loading" }
   local ok, why = self.spec.content(self, file, function(lines, err)
@@ -554,9 +571,12 @@ function View:_need_content(file)
   end)
   if ok == false then
     self.content[file.path] = nil
-    edit.refuse(why or "The file cannot be loaded")
+    if not quiet then
+      edit.refuse(why or "The file cannot be loaded")
+    end
+    return false, why or "The file cannot be loaded"
   end
-  return false
+  return false, "Loading the file…"
 end
 
 -- a file without a diff (too large, collapsed): both sides from the
@@ -602,6 +622,7 @@ function View:_own_hints(file)
   local k = self.h.keys
   return {
     viewed = self.spec.viewed ~= false and { key = fk(k.toggle_viewed), desc = self.viewed[file.path] and "Not viewed" or "Viewed" } or nil,
+    edit = self.spec.edit and { key = fk(k.toggle_edit), desc = "Edit" } or nil,
     next_file = { key = fk(k.next_file), desc = "Next file" },
     split = { key = fk(k.toggle_split), desc = self.split and "Unified" or "Side by side" },
   }
@@ -789,7 +810,7 @@ function View:_sync_split_pane()
 end
 
 ---@private
-function View:_chrome(file)
+function View:_chrome(file, note)
   local h = self.h
   if not file then
     h:set_title({ { " Changes ", "GitlabDetailTabActive" } })
@@ -832,6 +853,10 @@ function View:_chrome(file)
     table.insert(right, { " −" .. file.deletions, "GitlabDiffDelete" })
   end
   table.insert(right, { place[1]:format(place[2], place[3], place[4]), "GitlabDetailMuted" })
+  if note then
+    -- edit mode is on, this file is not edited: why (a long reason was told)
+    footer_right = { { (" ✎ %s "):format(vim.fn.strdisplaywidth(note) <= M.NOTE_MAX and note or "not editable"), "GitlabDiffPending" } }
+  end
   h:set_right(right, footer_right)
   h:set_hints(M.TAB, hints)
 end
@@ -861,6 +886,7 @@ function View:render()
       h:want_sidebar_shown(not self.mg.columns)
       h.group:relayout()
     end
+    self.ed:show_doc()
     if self.spec.header then
       self.spec.header(self)
     end
@@ -926,7 +952,16 @@ function View:render()
     self:_syntax(box.buf, right, file, true)
     self:_follow(self:pane())
   end
-  self:_chrome(file)
+  -- edit mode: the file's own buffer in the box, when it can be
+  local shown, why = false, nil
+  if not box then
+    shown, why = self.ed:draw(file)
+  end
+  if shown and file then
+    self.ed:chrome(file)
+  else
+    self:_chrome(file, why)
+  end
   self:_draw_hints()
 end
 
@@ -1045,7 +1080,7 @@ end
 ---@return gg.ui.diff.Box box
 function View:current()
   local p = self:pane()
-  if not vim.api.nvim_win_is_valid(p.win) then
+  if not vim.api.nvim_win_is_valid(p.win) or (p.name == "content" and self.ed:buffer()) then
     return nil, nil, p
   end
   local lnum = vim.api.nvim_win_get_cursor(p.win)[1]
@@ -1083,7 +1118,8 @@ end
 ---@param lnum integer
 ---@param col? integer
 function View:put(p, lnum, col)
-  if not vim.api.nvim_win_is_valid(p.win) then
+  -- edit mode: the box shows the file, not the drawn rows
+  if not vim.api.nvim_win_is_valid(p.win) or (p.name == "content" and self.ed:buffer()) then
     return
   end
   local count = vim.api.nvim_buf_line_count(p.buf)
@@ -1130,6 +1166,9 @@ end
 --- line of the diff.
 function View:toggle_split()
   local h = self.h
+  if self.ed.on then
+    self.ed:leave()
+  end
   local info = self:current()
   -- the right box is about to close: the focus must not be in it
   h.group:focus("content")
@@ -1147,6 +1186,28 @@ function View:toggle_split()
       return i.kind == info.kind and i.index == info.index
     end)
   end
+end
+
+--- The line of the new side under the cursor of the drawn diff (a removed
+--- line or a thread: the next line, else the one before), nil when none.
+---@return integer|nil
+function View:head_line()
+  local _, lnum, p = self:current()
+  local d = lnum and self.h.docs[p.buf]
+  if not d then
+    return nil
+  end
+  for _, dir in ipairs({ 1, -1 }) do
+    local n = lnum
+    while n >= 1 and n <= #d.lines do
+      local info = d.rows[n]
+      if info and info.kind == "line" and info.type ~= "delete" and info.new_line then
+        return info.new_line
+      end
+      n = n + dir
+    end
+  end
+  return nil
 end
 
 --- The cursor to the first row `pred(info)` accepts (side by side: in

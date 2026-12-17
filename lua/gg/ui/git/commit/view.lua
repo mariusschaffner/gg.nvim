@@ -17,6 +17,7 @@ local M = {}
 ---@field amend? boolean replace HEAD (its message to start from)
 ---@field head? gg.git.Commit HEAD (required for an amend)
 ---@field branch? string the current branch, for the title
+---@field on_commit? fun(commit: gg.git.Commit) after the commit was made (the review pushes it)
 
 local function files_of(sections)
   local out = {}
@@ -149,6 +150,9 @@ local function definition(ctx, opts)
     end,
     show = function(_, commit)
       act.notice(("%s %s %s"):format(amend and "Amended" or "Committed", commit.short_sha, commit.subject))
+      if opts.on_commit then
+        opts.on_commit(commit)
+      end
     end,
   }
 end

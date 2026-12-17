@@ -77,8 +77,12 @@ lua/gg/
                       variables, mr
     diff/             the diff viewer for any source: model, render, intraline,
                       files (tree), conflict (markers), align (the merge
-                      layout's rows) pure; merge (the merge layout: a
-                      conflicted file's sides and its own buffer); viewed = stored marks; view (the screen,
+                      layout's rows), track (line numbers across two
+                      versions), live (the diff laid out over a buffer)
+                      pure; merge (the merge layout: a conflicted file's
+                      sides and its own buffer); editor (the edit mode:
+                      the file's own buffer in the diff box); viewed =
+                      stored marks; view (the screen,
                       driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
     detail/           detail views: host (windows), header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
@@ -188,7 +192,7 @@ nothing outside gg.ui requires gg.ui
   `render`, and `paginate` / `cells`) under `ui/issues`,
   `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid` and
   `queue` under `ui/components`, `model`, `render`, `intraline`, `files`,
-  `conflict` and `align` under `ui/diff`, everything under `ui/detail` except `view.lua`,
+  `conflict`, `align`, `track` and `live` under `ui/diff`, everything under `ui/detail` except `view.lua`,
   `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
@@ -215,6 +219,10 @@ nothing outside gg.ui requires gg.ui
   with `spec.merge` is shown in the merge layout instead
   (`ui/diff/merge.lua`): the sides on top, the file's own buffer below
   as the result; `ui/git/resolve.lua` is its git source.
+  A source with `spec.edit` can show the file's own buffer in the diff
+  box instead (`ui/diff/editor.lua`, `gL`): the diff is drawn around it
+  as extmarks (`ui/diff/live.lua`); lines changed in the buffer are
+  pending until committed. The review's `gC` commits and pushes them.
 - The review (`gg.ui.detail.review`, `gd` in the merge request view) is the
   GitLab source of the diff viewer. The diff text and line numbers always
   come from GitLab (`gg.gitlab.mr_changes.diffs_all` + `gg.diff.parse`), so

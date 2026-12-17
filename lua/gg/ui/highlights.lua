@@ -61,6 +61,9 @@ M.LINKS = {
   { "GitlabDiffGap", "GitlabDetailDim" },
   { "GitlabDiffViewed", "DiagnosticOk" },
   { "GitlabDiffCurrent", "Function" },
+  -- the edit mode: lines changed in the buffer and not committed yet
+  { "GitlabDiffPending", "GitlabPipelineRunning" },
+  { "GitlabDiffPendingLine", "DiffChange" },
   -- resolving conflicts: the sides, the base, the markers, the conflict
   -- under the cursor, filler rows and the files' marks
   { "GitlabMergeOurs", "DiffChange" },

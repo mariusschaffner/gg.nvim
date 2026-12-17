@@ -4,6 +4,15 @@
 
 ### Added
 
+- Editing in the review's diff (`:help gg-ui-review-edit`): `gL` (new
+  keymap `toggle_edit`) shows the file's own buffer in the diff box, the
+  diff and the threads drawn around it, so a comment is fixed where it
+  is. Lines changed in the buffer are pending (a `~` sign, highlight
+  groups `GitlabDiffPending` and `GitlabDiffPendingLine`, a count in the
+  border) until they are committed. `gC` (new keymap `commit_push`)
+  saves the edited files, stages them, opens the commit popup and pushes
+  the commit; the review reloads once GitLab has the new head. Needs the
+  repository on the merge request's source branch.
 - The split detail view (`:help gg-ui-detail-split`): an issue opens with
   its merge request below it, a merge request with its issue above it. The
   partner is the merge request whose source branch is named after the

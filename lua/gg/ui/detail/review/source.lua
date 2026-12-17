@@ -92,6 +92,39 @@ function M.local_file(path, sha)
   end)
 end
 
+--- The file at `path` in the working tree, to edit in the diff: only when
+--- the repository of the working directory is on the merge request's
+--- source branch (or at its head), else the error says what to do.
+---@param mr gg.MergeRequest
+---@param path string
+---@return gg.Task resolves with { path: string, root: string }
+function M.workdir(mr, path)
+  return gg.task.run(function()
+    local root = git.repo.root(vim.fn.getcwd()):await()
+    if not root then
+      return nil, gg.errors.new("validation", "Open Neovim in a clone of the project to edit its files")
+    end
+    local head, err = git.repo.head(root):await()
+    if not head then
+      return nil, err
+    end
+    local refs = mr.diff_refs
+    local sha = (refs and refs.head_sha) or mr.sha
+    if head.branch ~= mr.source_branch and not (sha and head.sha == sha) then
+      return nil,
+        gg.errors.new("validation", ("Check out %s to edit its files (the repository is on %s)"):format(
+          mr.source_branch or "the source branch",
+          head.branch or "a detached HEAD"
+        ))
+    end
+    local full = root .. "/" .. path
+    if not vim.uv.fs_stat(full) then
+      return nil, gg.errors.new("validation", ("%s is not in the working tree: pull %s first"):format(path, mr.source_branch or "the branch"))
+    end
+    return { path = full, root = root }
+  end)
+end
+
 --- The raw content of `path` at `sha`, as lines: from the cache, from the
 --- local repository when it has the commit, or fetched from GitLab (a task
 --- of viewer `dv`).

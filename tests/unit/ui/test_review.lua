@@ -24,6 +24,7 @@ local eq = MiniTest.expect.equality
 local s
 local saved = {}
 local notes
+local cleanup
 
 local T = MiniTest.new_set({
   hooks = {
@@ -47,6 +48,10 @@ local T = MiniTest.new_set({
         s:close()
       end
       s = nil
+      if cleanup then
+        cleanup()
+        cleanup = nil
+      end
       vim.notify, vim.ui.input, confirm.select = saved.notify, saved.input, saved.select
       date.utc_offset = saved.utc
       vim.o.columns, vim.o.lines = saved.columns, saved.lines
@@ -992,6 +997,227 @@ T["merge request detail: gd opens the review, <CR> on a changed file opens it th
   keys("q")
   eq(s:depth(), 1)
   eq(gg.diff.parse(DIFF)[2].new_start, 21)
+end
+
+-- ------------------------------------------------------------------ edit mode
+
+local SOURCE = "8568-share-local-config-across-worktrees"
+local review_view = require("gg.ui.detail.review.view")
+
+-- src/a.lua after the change (DIFF's new side)
+local NEW = { "L1", "L2", "a", "B", "C", "d", "e" }
+for i = 8, 20 do
+  table.insert(NEW, "L" .. i)
+end
+vim.list_extend(NEW, { "x", "Y", "L23", "L24" })
+
+-- a repository on the merge request's branch with src/a.lua as it is at
+-- the head, the working directory in it; `remote`: a bare one as origin
+local function edit_repo(opts)
+  local root = H.git_repo()
+  H.git(root, { "switch", "-q", "-c", SOURCE })
+  H.write(root, "src/a.lua", NEW)
+  H.commit_all(root, "the change")
+  local bare
+  if opts and opts.remote then
+    bare = H.git_repo({ bare = true })
+    H.git(root, { "remote", "add", "origin", bare })
+    H.git(root, { "push", "-q", "-u", "origin", SOURCE })
+  end
+  local cwd = vim.fn.getcwd()
+  vim.cmd("cd " .. vim.fn.fnameescape(root))
+  os.remove(vim.fn.stdpath("cache") .. "/gg/files/" .. HEAD .. "/" .. vim.fn.sha256("src/a.lua"))
+  cleanup = function()
+    vim.cmd("cd " .. vim.fn.fnameescape(cwd))
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_get_name(b):find(root, 1, true) then
+        pcall(vim.api.nvim_buf_delete, b, { force = true })
+      end
+    end
+    H.rmrf(root)
+    H.rmrf(bare)
+  end
+  return root, bare
+end
+
+local function raw_head()
+  return {
+    ["repeat"] = true,
+    request = { method = "GET", path = "/api/v4/projects/45049979/repository/files/src%2Fa.lua/raw", query = { ref = HEAD } },
+    response = { headers = { ["Content-Type"] = "text/plain" }, body = table.concat(NEW, "\n") .. "\n" },
+  }
+end
+
+local function file_buf(win)
+  local b = vim.api.nvim_win_get_buf(win)
+  return vim.api.nvim_buf_get_name(b):find("src/a.lua", 1, true) and b or nil
+end
+
+local function text_of(chunks)
+  return table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, chunks))
+end
+
+-- the edit mode's decorations of `buf` by 0-based row: the gutter, the
+-- tint, the virtual lines above
+local function decorations(buf)
+  local out = { gutter = {}, tint = {}, above = {}, below = {} }
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("gg.ui.diff.live"), 0, -1, { details = true })) do
+    local row, d = m[2], m[4]
+    if d.virt_text then
+      out.gutter[row] = text_of(d.virt_text)
+    elseif d.virt_lines then
+      out[d.virt_lines_above and "above" or "below"][row] = vim.tbl_map(function(l)
+        return vim.trim(text_of(l))
+      end, d.virt_lines)
+    elseif d.hl_eol then
+      out.tint[row] = d.hl_group
+    end
+  end
+  return out
+end
+
+local function has_text(list, pat)
+  for _, l in ipairs(list or {}) do
+    if l:find(pat, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+T["edit mode: gL edits the file in the diff box, the diff and the threads drawn around it"] = function()
+  edit_repo()
+  local g, _, win = open({ raw_head() })
+  vim.api.nvim_win_set_cursor(win, { 5, 0 }) -- "       4 + B"
+  eq(chunks_text(vim.api.nvim_win_get_config(win).footer):find("[gL] Edit", 1, true) ~= nil, true)
+  keys("gL")
+  H.wait_for(function()
+    return file_buf(win) ~= nil
+  end)
+  local buf = file_buf(win)
+  eq(lines(buf), NEW)
+  eq(vim.api.nvim_get_current_win(), win)
+  -- the cursor on the line it was on in the diff
+  eq(vim.api.nvim_win_get_cursor(win)[1], 4)
+  local dec = decorations(buf)
+  eq(dec.gutter[2], "   3   3   ")
+  eq(dec.gutter[3], "       4 + ")
+  eq(dec.gutter[5], "   5   6   ")
+  eq(dec.tint[3], "GitlabDiffAddLine")
+  eq(dec.tint[2], nil)
+  -- the removed line above its replacement, the thread under its line
+  eq(dec.above[3], { "4     - b" })
+  eq(has_text(dec.above[4], "Bea Other"), true)
+  eq(has_text(dec.above[4], "Why B?"), true)
+  eq(dec.above[21], { "21     - y" })
+  -- the border: editing, the hints
+  local cfg = vim.api.nvim_win_get_config(win)
+  eq(chunks_text(cfg.title):find("src/a.lua ✎ editing", 1, true) ~= nil, true)
+  local footer = chunks_text(cfg.footer)
+  eq(footer:find("[gL] Diff", 1, true) ~= nil, true)
+  eq(footer:find("[gC] Commit & push", 1, true) ~= nil, true)
+  -- threads and changes are stepped through in the buffer
+  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+  keys("]c")
+  eq(vim.api.nvim_win_get_cursor(win)[1], 4)
+  keys("]h")
+  eq(vim.api.nvim_win_get_cursor(win)[1], 22)
+  keys("[h")
+  eq(vim.api.nvim_win_get_cursor(win)[1], 4)
+  -- an edit: pending, its old text above it, counted in the border
+  vim.api.nvim_buf_set_lines(buf, 9, 10, false, { "changed" })
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+  H.wait_for(function()
+    return decorations(buf).tint[9] == "GitlabDiffPendingLine"
+  end)
+  dec = decorations(buf)
+  eq(dec.gutter[9], "      10 ~ ")
+  eq(dec.above[9], { "- L10" })
+  eq(dec.gutter[10], "  10  11   ")
+  cfg = vim.api.nvim_win_get_config(win)
+  eq(chunks_text(cfg.footer):find(" 1 pending ", 1, true) ~= nil, true)
+  eq(chunks_text(cfg.title):find("[+]", 1, true) ~= nil, true)
+  -- gL: back to the drawn diff on the same line, a word about the edit
+  vim.api.nvim_win_set_cursor(win, { 4, 0 })
+  keys("gL")
+  eq(vim.api.nvim_win_get_buf(win), g.members.content.buf)
+  eq(lines(g.members.content.buf)[vim.api.nvim_win_get_cursor(win)[1]], "       4 + B")
+  eq(last_note(), "gg.ui: src/a.lua has changes that are not saved")
+  -- the buffer kept its edit; its keys are the user's again
+  eq(lines(buf)[10], "changed")
+  eq(vim.api.nvim_buf_call(buf, function()
+    return vim.fn.maparg("]c", "n", false, true).buffer
+  end), nil)
+  eq(#decorations(buf).gutter, 0)
+end
+
+T["edit mode: on another branch the diff stays and says why"] = function()
+  local root = edit_repo()
+  H.git(root, { "switch", "-q", "-c", "other" })
+  local _, _, win = open({ raw_head() })
+  keys("gL")
+  H.wait_for(function()
+    return last_note() == ("gg.ui: Check out %s to edit its files (the repository is on other)"):format(SOURCE)
+  end)
+  eq(chunks_text(vim.api.nvim_win_get_config(win).footer):find("✎ not editable", 1, true) ~= nil, true)
+  eq(file_buf(win), nil)
+  -- off again
+  keys("gL")
+  eq(chunks_text(vim.api.nvim_win_get_config(win).footer):find("✎", 1, true), nil)
+end
+
+T["edit mode: gC saves, commits in the popup and pushes; the review reloads"] = function()
+  local saved_poll = { review_view.HEAD_POLL_TRIES, review_view.HEAD_POLL_MS }
+  review_view.HEAD_POLL_TRIES, review_view.HEAD_POLL_MS = 1, 10
+  local root, bare = edit_repo({ remote = true })
+  local after = cleanup
+  cleanup = function()
+    review_view.HEAD_POLL_TRIES, review_view.HEAD_POLL_MS = saved_poll[1], saved_poll[2]
+    after()
+  end
+  local _, fake, win = open({ raw_head() })
+  -- nothing edited yet
+  keys("gC")
+  eq(last_note(), "gg.ui: No file was edited here · [gL] edits the file in the diff")
+  keys("gL")
+  H.wait_for(function()
+    return file_buf(win) ~= nil
+  end)
+  local buf = file_buf(win)
+  vim.api.nvim_buf_set_lines(buf, 9, 10, false, { "fixed as asked" })
+  local before = #fake:requests()
+  keys("gC")
+  -- saved, staged, the commit popup over the review
+  local popup
+  H.wait_for(function()
+    local top = s.screens[#s.screens]
+    popup = top and top.group and top.group.members.side and top.group.members or nil
+    return popup ~= nil
+  end, 4000)
+  eq(vim.bo[buf].modified, false)
+  eq(vim.fn.readfile(root .. "/src/a.lua")[10], "fixed as asked")
+  eq(vim.trim((H.git(root, { "diff", "--cached", "--name-only" }))), "src/a.lua")
+  vim.cmd("stopinsert")
+  vim.api.nvim_buf_set_lines(popup.title.buf, 0, -1, false, { "fix: as asked in the review" })
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = popup.title.buf })
+  keys("<C-s>")
+  -- committed, pushed, the merge request read again, the review reloaded
+  H.wait_for(function()
+    return vim.trim((H.git(bare, { "log", "-1", "--format=%s", SOURCE }, { ok = true }))) == "fix: as asked in the review"
+  end, 6000)
+  eq(vim.trim((H.git(root, { "rev-parse", "HEAD" }))), vim.trim((H.git(bare, { "rev-parse", SOURCE }))))
+  H.wait_for(function()
+    local n = 0
+    for i, r in ipairs(fake:requests()) do
+      if i > before and r.method == "GET" and r.path == BASE .. "/diffs" then
+        n = n + 1
+      end
+    end
+    return n > 0
+  end, 4000)
+  eq(#s.screens, 1)
 end
 
 return T

@@ -7,6 +7,11 @@
 --- submit the review. Comments are added to the pending review (draft
 --- notes); `post_now` in the composer posts one at once. In the files pane
 --- `i` comments on the whole file.
+---
+--- `gL` edits the file in the diff (the viewer's edit mode) when the
+--- repository of the working directory is on the merge request's source
+--- branch; `gC` saves the files edited there, commits them (the commit
+--- popup) and pushes, then reloads once GitLab has the new head.
 local activity_render = require("gg.ui.detail.activity.render")
 local annotations = require("gg.ui.detail.review.annotations")
 local confirm = require("gg.ui.components.confirm")
@@ -16,6 +21,7 @@ local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.detail.edit")
 local editing = require("gg.ui.detail.editing")
 local edits = require("gg.ui.detail.edits")
+local git = require("gg.git")
 local gg = require("gg.gitlab")
 local header = require("gg.ui.detail.header")
 local hint = require("gg.ui.lib.hint")
@@ -89,6 +95,13 @@ function Review:_spec(path)
     sides = function(dv, file, done)
       return self:_sides(dv, file, done)
     end,
+    edit = function(dv, file, done)
+      if not self.full then
+        return false, "The merge request is still loading"
+      end
+      dv:run("edit:" .. file.path, source.workdir(self.mr, file.new_path), done)
+      return true
+    end,
     annotations = {
       place = function(_, file, rows)
         self.file_threads = self:_threads(file)
@@ -118,7 +131,7 @@ function Review:_spec(path)
       self:_header()
     end,
     hints = function(_, _, own)
-      return { { key = fk(k.comment), desc = "Comment" }, own.viewed, own.next_file, { key = fk(k.submit_review), desc = "Submit" }, own.split }
+      return { { key = fk(k.comment), desc = "Comment" }, own.viewed, own.next_file, { key = fk(k.submit_review), desc = "Submit" }, own.split, own.edit }
     end,
     footer_right = function()
       local pending = self.counts.pending
@@ -146,6 +159,7 @@ function Review:_spec(path)
       { key = k.delete_comment, desc = "Delete the comment", run = function() self:delete_comment() end },
       { key = k.toggle_resolved, desc = "Resolve / unresolve", run = function() self:toggle_resolved() end },
       { key = k.submit_review, desc = "Submit the review", run = function() self:submit() end },
+      { key = k.commit_push, desc = "Commit & push", live = true, run = function() self:commit_push() end },
     },
     files_actions = {
       {
@@ -727,6 +741,112 @@ function Review:toggle_resolved()
       end)
     end,
   })
+end
+
+-- ---------------------------------------------------------------- commit
+
+--- How often, and how many times, the merge request is read again after a
+--- push until GitLab shows the new head.
+M.HEAD_POLL_MS = 1500
+M.HEAD_POLL_TRIES = 10
+
+--- `gC`: save the files edited in the diff, stage them, commit (the commit
+--- popup) and push; the review reloads on the new head.
+function Review:commit_push()
+  local dv = self.dv
+  local bufs = dv.ed:buffers()
+  if next(bufs) == nil then
+    local key = fk(dv.h.keys.toggle_edit)
+    return edit.refuse("No file was edited here" .. (key and (" · [" .. key .. "] edits the file in the diff") or ""))
+  end
+  local paths = vim.tbl_keys(bufs)
+  table.sort(paths)
+  for _, path in ipairs(paths) do
+    local buf = bufs[path]
+    if vim.bo[buf].modified then
+      local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+        vim.cmd("silent write")
+      end)
+      if not ok then
+        return edit.refuse(("Cannot save %s: %s"):format(path, tostring(err)))
+      end
+    end
+  end
+  local t = gg.task.run(function()
+    local root = git.repo.root(vim.fn.getcwd()):await()
+    if not root then
+      return nil, gg.errors.new("validation", "Not in a git repository")
+    end
+    local _, err = git.stage.add(root, paths):await()
+    if err then
+      return nil, err
+    end
+    local staged, serr = git.diff.index(root):await()
+    if serr then
+      return nil, serr
+    end
+    local head = git.repo.head(root):await()
+    return { root = root, staged = #(staged or {}), branch = head and head.branch or nil }
+  end)
+  dv:run("commit", t, function(r, err)
+    if err then
+      return edit.refuse("Cannot stage the files: " .. (err.message or tostring(err)))
+    end
+    if r.staged == 0 then
+      return edit.refuse("Nothing to commit: the files are as they were committed")
+    end
+    require("gg.ui.git.commit.view").open({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = r.root }, {
+      branch = r.branch,
+      on_commit = function()
+        self:_push(r.root)
+      end,
+    })
+  end)
+end
+
+-- push the branch; then wait for GitLab to have the new head and reload
+---@private
+function Review:_push(root)
+  local alive = function()
+    return not self.dv.h.closed
+  end
+  require("gg.ui.git.remote").push({ root = root, stack = self.ctx.stack, alive = alive }, nil, function(ok)
+    if not ok or not alive() then
+      return
+    end
+    git.repo.head(root):on_done(function(head)
+      if alive() then
+        self:_await_head(head and head.sha, M.HEAD_POLL_TRIES)
+      end
+    end)
+  end)
+end
+
+-- read the merge request until its head is `sha` (GitLab updates it a
+-- moment after a push), then reload
+---@private
+function Review:_await_head(sha, tries)
+  local dv = self.dv
+  if not sha or tries <= 0 then
+    return self:_changed_head()
+  end
+  dv:run("await_head", gg.merge_requests.get(self:_args()), function(mr)
+    local refs = mr and mr.diff_refs
+    if mr and ((refs and refs.head_sha) or mr.sha) == sha then
+      return self:_changed_head()
+    end
+    vim.defer_fn(function()
+      if not dv.h.closed then
+        self:_await_head(sha, tries - 1)
+      end
+    end, M.HEAD_POLL_MS)
+  end)
+end
+
+---@private
+function Review:_changed_head()
+  self:load()
+  self.ctx.stack:changed("merge_request")
 end
 
 -- ---------------------------------------------------------------- submit

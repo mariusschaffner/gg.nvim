@@ -1329,6 +1329,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         next_thread = "]c", prev_thread = "[c",
         review_focus = "<Tab>", pick_file = "f", toggle_viewed = "gx", toggle_split = "gV",
         submit_review = "gs", post_now = "<C-p>",
+        toggle_edit = "gL", commit_push = "gC",
         -- the artifacts view (|gg-ui-artifacts|); `za` is toggle_fold
         toggle_node = { "<CR>", "l" }, close_parent = "h",
         fold_open = "zo", fold_close = "zc",
@@ -1690,6 +1691,29 @@ Detail views                                                    *gg-ui-detail*
     request got new commits since the diff was loaded (`R` reloads). The
     same list shows the pending comments (pick one to go to it) and can
     discard them.
+
+    Editing in the diff                                    *gg-ui-review-edit*
+    `gL` shows the file itself in the diff box instead of the drawn diff:
+    the file's own buffer from the working tree, edited like any other
+    (insert, undo, the LSP, your mappings; `:w` saves). The diff is drawn
+    around it: the old and the new line number and the sign in front of
+    each line, added lines tinted, removed lines and the threads between
+    the lines, where they are in the drawn diff. Lines you change are
+    pending: a `~` sign and their own tint (`GitlabDiffPending`,
+    `GitlabDiffPendingLine`), the text they replaced above them, the count
+    in the bottom border; the new line numbers are the buffer's. It needs
+    the repository of the working directory on the merge request's source
+    branch (or at its head); otherwise the diff stays and says why. Once
+    on, every file shown is edited (a deleted file, a diff not loaded and a
+    file in conflict are drawn as usual, the border says why). The only
+    keys added to the buffer, until `gL` turns the mode off: `gL`, `]c` /
+    `[c` threads, `]h` / `[h` changes, `<Tab>` the files and `gC`; your own
+    mappings of them come back. Comments are written in the drawn diff.
+    `gC` saves the files edited here, stages them and opens the commit
+    popup (|gg-ui-git|); the commit is pushed (like `P` in the status),
+    and the review reloads once GitLab shows the new head. GitLab may mark
+    threads on lines you changed as outdated. Pending review comments are
+    best submitted first: `gs` is refused after new commits.
 
     Pipeline                                           *gg-ui-detail-pipeline*
     The header holds the stage / job graph; the content the log of the

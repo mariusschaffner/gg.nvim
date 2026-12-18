@@ -219,6 +219,7 @@ local M = {}
 ---@field merge_squash boolean|nil squash when merging; nil: the merge request's own setting
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
 ---@field detail_split boolean an issue's detail view opens split with its merge request, a merge request's with its issue
+---@field confirm_close boolean ask "Close gg?" before `q` on the last screen or `Q` closes the UI
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
 ---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
 ---@field signs gg.ui.SignsConfig git signs in the sign column
@@ -397,6 +398,7 @@ local function defaults()
     pipeline_detail_poll_ms = 4000,
     job_log_poll_ms = 1500,
     detail_split = true,
+    confirm_close = true,
     user_colors = {},
     artifacts = {
       show_expired = false,
@@ -473,6 +475,7 @@ local TOP = {
   merge_squash = true,
   merge_delete_source_branch = true,
   detail_split = true,
+  confirm_close = true,
   artifacts = true,
   git = true,
   signs = true,
@@ -614,6 +617,7 @@ function M.validate(opts)
     or check_bool(opts.merge_squash, "merge_squash")
     or check_bool(opts.merge_delete_source_branch, "merge_delete_source_branch")
     or (opts.detail_split ~= nil and type(opts.detail_split) ~= "boolean" and fail("detail_split", "must be true or false") or nil)
+    or (opts.confirm_close ~= nil and type(opts.confirm_close) ~= "boolean" and fail("confirm_close", "must be true or false") or nil)
     or check_artifacts(opts.artifacts)
     or check_git(opts.git)
     or check_signs(opts.signs)

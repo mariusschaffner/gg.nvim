@@ -292,10 +292,10 @@ end
 function Host:_shared_maps()
   local k = self.keys
   self:map_all(k.close, function()
-    self.stack:pop()
+    self.stack:back()
   end, "Back")
   self:map_all(k.close_all, function()
-    self.stack:close()
+    self.stack:quit()
   end, "Close")
   self:map_all(k.refresh, function()
     if self._on_refresh then

@@ -110,6 +110,59 @@ T["Q closes everything and returns to the start window"] = function()
   eq(vim.api.nvim_get_current_win(), start)
 end
 
+-- answer the next prompts with `answers`; returns the questions asked
+local function answering(answers)
+  local asked = {}
+  local real = vim.ui.input
+  vim.ui.input = function(opts, cb)
+    table.insert(asked, opts.prompt)
+    if #asked >= #answers then
+      vim.ui.input = real
+    end
+    cb(answers[#asked])
+  end
+  return asked
+end
+
+T["Q and q on the picker ask before closing; no keeps everything open"] = function()
+  local v = open_picker()
+  local h = push(v, {})
+  local asked = answering({ "n", "" })
+  keys("Q")
+  eq(asked, { "Close gg? [y/N]: " })
+  eq(v.shell.stack:is_closed(), false)
+  eq(vim.api.nvim_win_is_valid(h.content_float.win), true)
+  -- going back never asks
+  keys("q")
+  eq(v.shell.stack:depth(), 1)
+  eq(#asked, 1)
+  -- q on the last screen does; a dismissed prompt is a no
+  keys("q")
+  eq(asked, { "Close gg? [y/N]: ", "Close gg? [y/N]: " })
+  eq(v.closed, false)
+  eq(vim.api.nvim_get_current_win(), v.table_float.win)
+  asked = answering({ "y" })
+  keys("q")
+  eq(asked, { "Close gg? [y/N]: " })
+  eq(v.closed, true)
+end
+
+T["confirm_close = false closes at once"] = function()
+  config.setup({ confirm_close = false })
+  local v = open_picker()
+  push(v, {})
+  local asked = {}
+  local real = vim.ui.input
+  vim.ui.input = function(opts, cb)
+    table.insert(asked, opts.prompt)
+    cb(nil)
+  end
+  keys("Q")
+  vim.ui.input = real
+  eq(asked, {})
+  eq(v.shell.stack:is_closed(), true)
+end
+
 T["closing a detail window from outside closes the stack"] = function()
   local v = open_picker()
   local h = push(v, {})

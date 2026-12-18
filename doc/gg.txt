@@ -1376,6 +1376,8 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
       detail_split = true,   -- an issue opens with its merge request below,
                              -- a merge request with its issue above
                              -- (|gg-ui-detail-split|)
+      confirm_close = true,  -- ask "Close gg?" before `q` on the last
+                             -- screen, the picker's `q` or `Q` closes it
       artifacts = {          -- the artifacts view (|gg-ui-artifacts|)
         show_expired = false,           -- expired: dimmed, not browsable
         confirm_size = 50 * 1024 * 1024, -- ask before downloading a bigger
@@ -1568,8 +1570,9 @@ Detail views                                                    *gg-ui-detail*
     `i` on a row opens its detail view over the picker; detail views open
     each other (an issue's milestone, a merge request's pipeline, ...), and
     every jump can be undone with `q` (back, finally to the picker with its
-    tab, filter and selection) or `Q` (close everything). They also change
-    what they show, see |gg-ui-edit|.
+    tab, filter and selection) or `Q` (close everything; it asks "Close
+    gg?" first, as does `q` on the picker, unless `confirm_close = false`).
+    They also change what they show, see |gg-ui-edit|.
 
     Layout: a header across the top (state pill, title, reference; its
     border carries the kind and reference, e.g. `issues › #214`, and who
@@ -1835,7 +1838,8 @@ Creating                                                        *gg-ui-create*
 Git screens                                                      *gg-ui-git*
     |:GG| opens the status of a repository. Every other git screen (the
     diff viewer, log, branches, blame) is pushed on top of it: `q` goes
-    back, `Q` closes them all. Changes run through |gg-git| (nothing runs
+    back, `Q` closes them all (after "Close gg?", as does `q` on the
+    status; `confirm_close = false` closes at once). Changes run through |gg-git| (nothing runs
     in a terminal, nothing prompts); a failure shows git's own message.
     Keys that do not apply where the cursor is say why. The key hints at
     the bottom follow the cursor: they show only the keys that do

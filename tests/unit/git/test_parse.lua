@@ -24,6 +24,24 @@ T["status: branch, upstream and every kind of entry"] = function()
   eq(by["newdir/"].kind, "untracked")
 end
 
+T["numstat: each commit's files, renames, binary files, an empty commit"] = function()
+  local numstat = require("gg.git.parse.numstat")
+  local m = numstat.by_commit(fixture("numstat/log"))
+  eq(m["9fbc218465bbe72059aadb95e607cfbc91e69e30"], { { status = "D", path = "d/g", added = 0, removed = 1, binary = false } })
+  eq(m["9c6cf65a4107d01d7d3f4dd0e7ae319d70892400"], {
+    { status = "A", path = "bin", added = 0, removed = 0, binary = true },
+    { status = "R", old_path = "f.txt", path = "h.txt", added = 1, removed = 0, binary = false },
+  })
+  eq(#m["8d6fe0d3b6df04383acf265f222d6fe4f831a8ac"], 2)
+  eq(m["1e9bed41d23545c7f5558853a1216a95afb35d4d"], {})
+  eq(numstat.by_commit(""), {})
+  eq(numstat.files(fixture("numstat/diff")), {
+    { status = "A", path = "bin", added = 0, removed = 0, binary = true },
+    { status = "A", path = "h.txt", added = 3, removed = 0, binary = false },
+  })
+  eq(numstat.files(""), {})
+end
+
 T["status: conflict, detached, initial"] = function()
   local parse = require("gg.git.parse.status").parse
   local c = parse(fixture("status/conflict"))

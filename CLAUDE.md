@@ -55,7 +55,9 @@ lua/gg/
     parse/            pure parsers: status, log, refs, stash, blame, remotes,
                       rebase (the todo gg writes, the state of a rebase),
                       operation (a merge, cherry-pick or revert in progress),
-                      unmerged (`ls-files -u`: the paths in conflict)
+                      unmerged (`ls-files -u`: the paths in conflict),
+                      numstat (`--raw --numstat`: the files of a commit
+                      or a diff, with their line counts)
     patch.lua         pure: patches that stage/unstage/discard hunks and lines
     resources/        repo, status, diff, log, refs, stage, commit, remote,
                       stash, blame, show, rebase, operation (whatever is in
@@ -109,7 +111,10 @@ lua/gg/
                       ui/create popup without a body, with a read-only
                       pane of the changes), rebase/ (init:
                       entry points and quick actions; view: the rebase
-                      editor; model, render pure), operation/ (init:
+                      editor and its pane of what changes; model,
+                      render, effect (the commit a row ends up in, the
+                      dropped changes, where git may stop) pure),
+                      operation/ (init:
                       continue, skip, abort of whatever is in progress;
                       progress pure: its rows in the status), signs/ (the
                       git signs in the sign column: model pure; init:
@@ -197,7 +202,8 @@ nothing outside gg.ui requires gg.ui
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
   filter, columns, render, paths), and `format`, `graph`, `hunks`, the
-  `model` / `render` modules under `ui/git` and `ui/git/operation/progress`
+  `model` / `render` modules under `ui/git`, `ui/git/rebase/effect` and
+  `ui/git/operation/progress`
   do not touch `vim.api` (the list is enforced by
   `test_architecture.lua`); they are tested headless without windows.
 - Every change to GitLab from a detail view goes through `ui/detail/edit.lua`

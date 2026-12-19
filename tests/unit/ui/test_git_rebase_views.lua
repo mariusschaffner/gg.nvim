@@ -257,6 +257,47 @@ T["editor: q asks when the plan has changes; visual ranges"] = function()
   eq(subjects()[1], "add d")
 end
 
+T["editor: the pane shows the resulting commit and what may conflict"] = function()
+  local v = log()
+  local e = editor_on(v, "first commit")
+  local function pane()
+    return table.concat(lines(e.h.sidebar_float.buf), "\n")
+  end
+  -- the cursor set from here: what moving it does
+  local function to(pat)
+    on(e, pat)
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = e.h:buf("main") })
+  end
+  H.wait_for(function()
+    return e.data.stats ~= nil
+  end, 4000)
+  -- wider than the detail views' sidebar, the plan keeps its room
+  eq(e.h:sidebar_width() > 32, true)
+  eq(e.h:content_width() >= require("gg.ui.git.rebase.render").WAS_WIDTH, true)
+  to("change a")
+  eq(pane():find("After the rebase · 1 file", 1, true) ~= nil, true)
+  eq(pane():find("M  a.txt", 1, true) ~= nil, true)
+  eq(pane():find("Ends the same as now", 1, true) ~= nil, true)
+  -- a fixup: the pane follows the cursor and shows both commits
+  to("add d")
+  keys("f")
+  eq(pane():find("change a", 1, true) ~= nil, true)
+  eq(pane():find("add d", 1, true) ~= nil, true)
+  eq(pane():find("A  d.txt", 1, true) ~= nil, true)
+  keys("u")
+  -- "change a" below "first commit": both change a.txt
+  to("change a")
+  keys("2J")
+  eq(pane():find("⚠ 1 file may conflict", 1, true) ~= nil, true)
+  eq(lines(e.h.header_float.buf)[2]:find("1 file may conflict", 1, true) ~= nil, true)
+  -- dropping "add b" takes b.txt out
+  keys("u")
+  to("add b")
+  keys("d")
+  eq(pane():find("Its changes leave the branch", 1, true) ~= nil, true)
+  eq(pane():find("Drops the changes to 1 file", 1, true) ~= nil, true)
+end
+
 T["editor: reword and squash messages are written in the commit popup"] = function()
   local v = log()
   local e = editor_on(v, "first commit")

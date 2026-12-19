@@ -8,6 +8,7 @@
 --- (`gg.ui.git.commit.view.message`) before the rebase starts.
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
+local effect = require("gg.ui.git.rebase.effect")
 local git = require("gg.git")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.detail.host")
@@ -19,6 +20,35 @@ local source = require("gg.ui.git.source")
 local M = {}
 
 M.TAB = "main"
+--- The pane's outer width: this share of the screen, within the bounds,
+--- as long as the plan keeps `render.WAS_WIDTH` columns.
+M.PANE_SHARE = 0.4
+M.PANE_MIN = 34
+M.PANE_MAX = 64
+
+--- The layout with a wider pane than the detail views' sidebar when the
+--- screen has room for it.
+---@param r table<string, gg.ui.Rect>
+---@return table<string, gg.ui.Rect>
+function M.rects(r)
+  local side, content = r.sidebar, r.content
+  if not side then
+    return r
+  end
+  local cols = side.col + side.width + 2 - content.col
+  local w = math.max(M.PANE_MIN, math.min(M.PANE_MAX, math.floor(cols * M.PANE_SHARE)))
+  w = math.min(w, cols - render.WAS_WIDTH - 2)
+  if w <= side.width + 2 then
+    return r
+  end
+  side.col = content.col + cols - w
+  side.width = w - 2
+  content.width = math.max(1, cols - w - 2)
+  if r.dock then
+    r.dock.width = math.max(1, content.width - 2)
+  end
+  return r
+end
 
 ---@class gg.ui.git.RebaseOpts
 ---@field mode "onto"|"above"|"root"
@@ -67,6 +97,14 @@ function M.open(ctx, opts)
     stack = ctx.stack,
     cfg = ctx.cfg,
     name = "git_rebase",
+    sidebar = true,
+    rects = M.rects,
+    on_sidebar = function()
+      -- shown again after a resize (the first one comes before `self.h`)
+      if self.h then
+        self:pane()
+      end
+    end,
     on_render = function()
       self:render()
     end,
@@ -80,11 +118,56 @@ function M.open(ctx, opts)
       -- the rebase goes on in git; only the screen is gone
       self.request = nil
     end
+    local loading = self.loading
+    self.loading = nil
+    if loading then
+      loading:cancel()
+    end
   end
   self:_maps()
   self:render()
   self:_first()
+  self:_load()
   return self
+end
+
+-- read the files each commit changes, and those onto changed since the
+-- merge base (a rebase onto another commit)
+---@private
+function View:_load()
+  local d = self.data
+  local shas = {}
+  for _, r in ipairs(d.plan.rows) do
+    table.insert(shas, r.commit.sha)
+  end
+  local range = d.range
+  local up = d.mode == "onto" and range.base and range.onto and range.base ~= range.onto.sha
+  local t = git.task.all({
+    git.log.files(self.root, shas),
+    up and git.diff.files(self.root, range.base, range.onto.sha) or git.task.resolved({}),
+  })
+  self.loading = t
+  t:on_done(function(res, err)
+    if self.loading ~= t or self.h.closed then
+      return
+    end
+    self.loading = nil
+    if not res then
+      d.stats_err = act.failure("Reading the changes", err)
+    else
+      d.stats, d.upstream = res[1], res[2]
+    end
+    self:render()
+  end)
+end
+
+--- Redraw the pane beside the plan (the row under the cursor).
+function View:pane()
+  local h = self.h
+  local w = not h.closed and h:sidebar_width()
+  if w then
+    h:set_sidebar(render.pane(self.data, self:index(), w))
+  end
 end
 
 ---@private
@@ -105,6 +188,7 @@ function View:render()
     return
   end
   self.data.now = self.ctx.now and self.ctx.now() or os.time()
+  self.data.net = self.data.stats and effect.net(self.data.plan, self.data.stats, self.data.upstream) or nil
   local body, title = render.header(self.data, h:header_width())
   h:set_header(body, title)
   local _, lnum = h:current()
@@ -112,8 +196,10 @@ function View:render()
   if lnum then
     h:set_cursor(lnum)
   end
-  h:set_right(nil, render.footer_right(self.data, fk(h.keys.git_rebase_start)))
-  h:set_hints(M.TAB, self:hints())
+  local right = render.footer_right(self.data, fk(h.keys.git_rebase_start))
+  h:set_right(nil, right)
+  h:set_hints(M.TAB, render.fit_hints(self:hints(), right, h:content_width()))
+  self:pane()
 end
 
 --- The footer's hints.
@@ -169,7 +255,8 @@ function View:_cursor_to(index)
   for lnum = 1, doc and #doc.lines or 0 do
     local r = doc.rows[lnum]
     if r and r.kind == "row" and r.index == index then
-      return self.h:set_cursor(lnum)
+      self.h:set_cursor(lnum)
+      return self:pane()
     end
   end
 end
@@ -523,6 +610,15 @@ function View:_maps()
   m(k.close, function()
     self:close()
   end, "Back")
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = h.augroup,
+    buffer = h:buf(M.TAB),
+    callback = function()
+      if not h.closed then
+        self:pane()
+      end
+    end,
+  })
 end
 
 return M

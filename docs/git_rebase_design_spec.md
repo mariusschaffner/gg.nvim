@@ -154,6 +154,52 @@ the last row (dim, not editable).
   1 squashed · 1 reworded · 2 moved`), then `[S] Start`; `rebasing…`
   while git runs.
 
+### Pane: what changes
+
+A pane beside the plan (the detail views' sidebar, wider on a wide screen
+as long as the plan keeps `WAS_WIDTH` columns). It follows the cursor:
+
+```
+ After the rebase · 3 files      +42 −7
+ ● 3c4d5e6  Tests for the parser
+ ┃ 7a6b5c4  wip                   fixup
+  M  lua/gg/parser.lua            +30 −5
+  A  tests/test_parser.lua           +12
+  M  README.md                     +0 −2
+
+ The code
+ The same changes, on top of main
+
+ ⚠ 2 files may conflict
+   lua/gg/parser.lua
+     9f1e2d3 now after 3c4d5e6
+   README.md
+     changed in main too
+```
+
+- **The row's commit:** the commit the row ends up in after the rebase:
+  the kept commit, then the commits folded into it in the order git
+  applies them, with every file and the line counts summed. A dropped
+  row: `Dropped` and the changes that leave the branch.
+- **The code:** `Ends the same as now` (history above a commit) or `The
+  same changes, on top of main` without drops; else `Drops the changes
+  to N files` and one line per dropped commit.
+- **May conflict:** the files where git may stop, each with why:
+  - two kept commits that change it run in the other order than before
+    (`9f1e2d3 now after 3c4d5e6`);
+  - a dropped commit changed it and a later kept commit changes it too
+    (`2222222 builds on dropped 3333333`);
+  - onto a branch: the branch changed it too since the merge base
+    (`changed in main too`; `gg.git.diff.files(base, onto)`).
+  Without any: `✓ Swapped commits share no file`. These are hints from
+  the files touched, not a trial rebase.
+- The files come from one `gg.git.log.files` call when the editor opens
+  (`Reading the changes…` until then); the plan works without them.
+- The header gets a line `⚠ 2 files may conflict · drops the changes to 3
+  files` when either is there.
+- With the pane open, the footer's last hints give way so the summary
+  and `[S] Start` always show.
+
 ### Starting (`S`)
 
 1. **Pushed commits:** when the plan rewrites a pushed commit, ask
@@ -334,11 +380,13 @@ GitLab's server-side rebase is not offered (decided: local only).
 | `gg.git.resources.rebase` | | `start`, `continue`, `skip`, `abort`, `state`, `undo_target` |
 | `gg.git.parse.rebase` | ✓ | parse `rebase-merge` files; build the todo from a plan |
 | `gg.ui.git.rebase.model` | ✓ | the plan: actions, moves, folding, undo/redo, summary, validation |
-| `gg.ui.git.rebase.render` | ✓ | header and rows, the plan's graph |
+| `gg.ui.git.rebase.render` | ✓ | header and rows, the plan's graph, the pane |
+| `gg.ui.git.rebase.effect` | ✓ | what the plan does to the code: the commit a row ends up in, dropped changes, where git may stop |
+| `gg.git.parse.numstat` | ✓ | `--raw --numstat -z`: the files of a commit or a diff |
 | `gg.ui.git.rebase.view` | | the editor screen |
 | `gg.ui.git.operation.progress` | ✓ | the status section's rows (any operation in progress) |
 
-`model`, `render` and `progress` join the pure list in
+`model`, `render`, `effect` and `progress` join the pure list in
 `test_architecture.lua`.
 
 ## Highlights

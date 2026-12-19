@@ -203,4 +203,133 @@ T["render: the footer's summary and start key"] = function()
   eq(text(render.footer_right(data(plan, { err = "Rebase failed: x" }), "S")), " Rebase failed: x · [S] Start ")
 end
 
+
+-- --------------------------------------------------------------- effect
+
+local function f(status, path, added, removed, old_path)
+  return { status = status, path = path, old_path = old_path, added = added, removed = removed, binary = false }
+end
+
+-- the files of commits() by sha: first adds a.txt, second changes it and
+-- adds b.txt, third changes b.txt, fourth adds c.txt
+local function stats()
+  local c = commits()
+  return {
+    [c[4].sha] = { f("A", "a.txt", 2, 0) },
+    [c[3].sha] = { f("M", "a.txt", 1, 1), f("A", "b.txt", 3, 0) },
+    [c[2].sha] = { f("M", "b.txt", 1, 0) },
+    [c[1].sha] = { f("A", "c.txt", 5, 0) },
+  }
+end
+
+local function paths(files)
+  return vim.tbl_map(function(x)
+    return ("%s %s +%d -%d"):format(x.status, x.path, x.added, x.removed)
+  end, files)
+end
+
+T["effect: the commit a row ends up in, its files summed"] = function()
+  local effect = require("gg.ui.git.rebase.effect")
+  local plan = model.new(commits())
+  model.set(plan, 1, 1, "fixup")
+  local r = effect.result(plan, 1, stats())
+  eq({ r.target, r.rows, r.dropped }, { 2, { 2, 1 }, false })
+  eq(paths(r.files), { "M b.txt +1 -0", "A c.txt +5 -0" })
+  eq({ r.added, r.removed }, { 6, 0 })
+  eq(effect.result(plan, 2, stats()).rows, { 2, 1 })
+  -- folds into "second" past a drop: the dropped row is not part of it
+  model.set(plan, 2, 2, "drop")
+  r = effect.result(plan, 1, stats())
+  eq({ r.target, r.rows }, { 3, { 3, 1 } })
+  eq(paths(r.files), { "M a.txt +1 -1", "A b.txt +3 -0", "A c.txt +5 -0" })
+  r = effect.result(plan, 2, stats())
+  eq({ r.target, r.rows, r.dropped }, { nil, { 2 }, true })
+  eq(paths(r.files), { "M b.txt +1 -0" })
+  -- without stats: the rows, no files
+  eq(effect.result(plan, 1, nil).files, nil)
+  -- a file added, then renamed: one added file under its new name
+  local c = commits()
+  local merged = effect.merge(model.new(c), { 2, 1 }, {
+    [c[2].sha] = { f("A", "x.txt", 2, 0) },
+    [c[1].sha] = { f("R", "y.txt", 1, 0, "x.txt") },
+  })
+  eq(paths(merged), { "A y.txt +3 -0" })
+  eq(merged[1].rows, { 2, 1 })
+end
+
+T["effect: dropped changes and where git may stop"] = function()
+  local effect = require("gg.ui.git.rebase.effect")
+  local plan = model.new(commits())
+  eq(effect.net(plan, nil, nil), { dropped = {}, lost = 0, risks = {} })
+  local net = effect.net(plan, stats(), {})
+  eq({ net.lost, net.risks }, { 0, {} })
+  -- dropping "second": a.txt and b.txt lose its changes; "third" builds on b.txt
+  model.set(plan, 3, 3, "drop")
+  net = effect.net(plan, stats(), nil)
+  eq(net.lost, 2)
+  eq(#net.dropped, 1)
+  eq(net.risks, { { path = "b.txt", kind = "dropped", row = 3, other = 2 } })
+  eq(effect.risky_files(net), 1)
+  model.undo(plan)
+  -- "first" above "second": both change a.txt
+  model.move(plan, 4, 4, -1)
+  net = effect.net(plan, stats(), nil)
+  eq(net.risks, { { path = "a.txt", kind = "moved", row = 3, other = 4 } })
+  -- onto changed c.txt too
+  net = effect.net(plan, stats(), { f("M", "c.txt", 1, 1), f("M", "other.txt", 1, 0) })
+  eq(vim.tbl_map(function(r)
+    return r.kind .. " " .. r.path
+  end, net.risks), { "moved a.txt", "upstream c.txt" })
+  eq(effect.risky_files(net), 2)
+end
+
+T["render: the pane of the row and the code, the header's effect line"] = function()
+  local plan = model.new(commits())
+  local d = data(plan)
+  -- still reading
+  local text = table.concat(texts(render.pane(d, 1, 50)), "\n")
+  eq(text:find("Reading the changes", 1, true) ~= nil, true)
+  eq(render.effect_line(d), nil)
+  d.stats = stats()
+  local effect = require("gg.ui.git.rebase.effect")
+  d.net = effect.net(plan, d.stats, {})
+  text = table.concat(texts(render.pane(d, 3, 50)), "\n")
+  eq(text:find("After the rebase · 2 files", 1, true) ~= nil, true)
+  eq(text:find("3333333  second", 1, true) ~= nil, true)
+  eq(text:find("A  b.txt", 1, true) ~= nil, true)
+  eq(text:find("The same changes, on top of main", 1, true) ~= nil, true)
+  eq(text:find("Swapped commits share no file", 1, true) ~= nil, true)
+  eq(render.effect_line(d), nil)
+  -- a fixup shows its target and itself
+  model.set(plan, 1, 1, "fixup")
+  d.net = effect.net(plan, d.stats, {})
+  text = table.concat(texts(render.pane(d, 1, 50)), "\n")
+  eq(text:find("2222222  third", 1, true) ~= nil, true)
+  eq(text:find("┃ 1111111  fourth", 1, true) ~= nil, true)
+  -- a dropped commit, a move: the risks
+  model.set(plan, 3, 3, "drop")
+  d.net = effect.net(plan, d.stats, {})
+  text = table.concat(texts(render.pane(d, 3, 50)), "\n")
+  eq(text:find("Dropped", 1, true) ~= nil, true)
+  eq(text:find("Its changes leave the branch", 1, true) ~= nil, true)
+  eq(text:find("Drops the changes to 2 files", 1, true) ~= nil, true)
+  eq(text:find("╳ 3333333  second" .. string.rep(" ", 25) .. "2 files", 1, true) ~= nil, true)
+  eq(text:find("⚠ 1 file may conflict", 1, true) ~= nil, true)
+  eq(text:find("2222222 builds on dropped 3333333", 1, true) ~= nil, true)
+  local l = render.effect_line(d)
+  eq((l:result()), " ⚠ 1 file may conflict · drops the changes to 2 files")
+  -- long paths keep their end
+  d.stats[commits()[1].sha] = { f("M", "a/very/long/directory/name/file.lua", 1, 0) }
+  text = table.concat(texts(render.pane(d, 1, 30)), "\n")
+  eq(text:find("…/name/file.lua", 1, true) ~= nil, true)
+end
+
+T["render: hints make room for the start key"] = function()
+  local hints = { { key = "p", desc = "Pick" }, { key = "r", desc = "Reword" }, { key = "i", desc = "Diff" } }
+  local right = { { " no changes · [S] Start " } }
+  eq(#render.fit_hints(hints, right, 200), 3)
+  eq(#render.fit_hints(hints, right, 50), 2)
+  eq(#render.fit_hints(hints, right, 10), 1)
+end
+
 return T

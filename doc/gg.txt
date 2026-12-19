@@ -923,6 +923,11 @@ gg.git.diff.revs({root}, {from}, {to}, {opts})            *gg.git.diff.revs()*
 gg.git.diff.commit({root}, {rev}, {opts})               *gg.git.diff.commit()*
     The changes of one commit, against its first parent (a merge) or
     nothing (a root commit).
+gg.git.diff.files({root}, {from}, {to}, {opts})          *gg.git.diff.files()*
+    The files changed between two revisions, without their diffs: a list
+    of `{ status, path, old_path?, added, removed, binary }` (`status` is
+    A, M, D, R, C or T; `old_path` before a rename or copy).
+    `opts.paths`, `opts.merge_base` as for |gg.git.diff.revs()|.
 
 ------------------------------------------------------------------------------
 LOG                                                              *gg-git-log*
@@ -954,6 +959,10 @@ gg.git.log.get({root}, {rev})                               *gg.git.log.get()*
 gg.git.log.is_ancestor({root}, {a}, {b})            *gg.git.log.is_ancestor()*
     Whether commit {a} is an ancestor of commit {b} (a commit is its own
     ancestor): resolves with a boolean.
+gg.git.log.files({root}, {revs})                        *gg.git.log.files()*
+    The files each commit of {revs} (at most 500) changes against its
+    first parent, read in one call: a table from the full sha to a list
+    like |gg.git.diff.files()|'s.
 
 ------------------------------------------------------------------------------
 BRANCHES AND TAGS                                               *gg-git-refs*
@@ -2135,6 +2144,18 @@ Git screens                                                      *gg-ui-git*
     rewrites one asks first. Local changes are stashed for the rebase and
     restored after. A range with merge commits is refused. A conflict
     stops the rebase: the status shows it (|gg-ui-git-status|).
+    The pane beside the plan shows what actually changes. At the top, the
+    commit the row under the cursor ends up in: the kept commit and the
+    commits folded into it, with their files and line counts summed (a
+    dropped row: the changes that leave the branch). Below, the code: the
+    same as now, or the files a drop takes changes out of; and the files
+    where git may stop on a conflict, each with its reason: two commits
+    that change it now run in the other order, a later commit changes a
+    file a dropped commit changed, or the branch the commits go onto
+    changed it too since they split. These come from the files each
+    commit touches, not from a trial rebase. The header repeats the
+    count when there is one. The pane needs a window of at least 100
+    columns; it widens on a wide screen while the plan keeps its room.
     Without the editor, on a commit: `F` folds the staged changes into it,
     `w` rewords it (the message popup), `d` drops it (asks first). `gu`
     undoes the last rebase when it is the last change to the branch.

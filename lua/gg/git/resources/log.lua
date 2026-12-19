@@ -5,6 +5,7 @@
 --- and nothing reads an unbounded history.
 local common = require("gg.git.resources.common")
 local errors = require("gg.core.errors")
+local numstat = require("gg.git.parse.numstat")
 local parse = require("gg.git.parse.log")
 local runner = require("gg.git.runner")
 local task = require("gg.core.task")
@@ -219,6 +220,40 @@ function M.get(root, rev)
       return nil, errors.new("not_found", "git log: no commit " .. rev, { details = { rev = rev } })
     end
     return c
+  end)
+end
+
+--- Commits read at most by `files`.
+M.FILES_LIMIT = 500
+
+--- The files each of `revs` changes, with their line counts (against the
+--- first parent; renames detected), read in one call.
+---@param root string
+---@param revs string[] commits, at most `FILES_LIMIT`
+---@return gg.Task resolves with table<string, gg.git.FileStat[]> full sha -> files
+function M.files(root, revs)
+  local err = common.check_root(root)
+  if not err and (type(revs) ~= "table" or #revs > M.FILES_LIMIT) then
+    err = common.invalid("revs", ("must be a list of at most %d commits"):format(M.FILES_LIMIT))
+  end
+  for i = 1, not err and #revs or 0 do
+    err = err or common.check_name(("revs[%d]"):format(i), revs[i])
+  end
+  if err then
+    return task.failed(err)
+  end
+  if #revs == 0 then
+    return task.resolved({})
+  end
+  local args = { "log", "-z", "--no-walk=unsorted", "--no-show-signature", "--no-color", "--format=%x1e%H", "--raw", "--numstat", "--no-abbrev", "-M", "-m", "--first-parent" }
+  vim.list_extend(args, revs)
+  table.insert(args, "--")
+  return task.run(function()
+    local res, rerr = runner.run(root, args):await()
+    if not res then
+      return nil, rerr
+    end
+    return numstat.by_commit(res.stdout)
   end)
 end
 

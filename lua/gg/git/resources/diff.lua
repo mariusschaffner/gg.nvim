@@ -6,6 +6,7 @@
 --- driver, `a/` and `b/` prefixes, renames detected).
 local common = require("gg.git.resources.common")
 local gdiff = require("gg.diff")
+local numstat = require("gg.git.parse.numstat")
 local runner = require("gg.git.runner")
 local task = require("gg.core.task")
 
@@ -93,6 +94,36 @@ function M.revs(root, from, to, opts)
     revs = { from, to }
   end
   return diff(root, revs, { paths = opts.paths, context = opts.context })
+end
+
+--- The files changed between two revisions, with their line counts but
+--- without the diffs (cheap on a long range); with `opts.merge_base` from
+--- the merge base of the two.
+---@param root string
+---@param from string
+---@param to string
+---@param opts? { paths?: string[], merge_base?: boolean }
+---@return gg.Task resolves with gg.git.FileStat[]
+function M.files(root, from, to, opts)
+  opts = opts or {}
+  local err = common.first(common.check_root(root), common.check_name("from", from), common.check_name("to", to), common.check_paths(opts.paths, true))
+  if err then
+    return task.failed(err)
+  end
+  local args = { "diff", "-z", "--no-color", "--no-ext-diff", "--raw", "--numstat", "--no-abbrev", "-M" }
+  if opts.merge_base then
+    table.insert(args, from .. "..." .. to)
+  else
+    vim.list_extend(args, { from, to })
+  end
+  args = opts.paths and common.with_paths(args, opts.paths) or vim.list_extend(args, { "--" })
+  return task.run(function()
+    local res, rerr = runner.run(root, args):await()
+    if not res then
+      return nil, rerr
+    end
+    return numstat.files(res.stdout)
+  end)
 end
 
 --- The changes a commit made: against its first parent, or the whole tree

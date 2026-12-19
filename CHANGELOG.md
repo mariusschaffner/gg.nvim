@@ -4,6 +4,16 @@
 
 ### Added
 
+- The rebase editor shows what actually changes (`:help
+  gg-ui-git-rebase`): a pane beside the plan with the commit the row
+  under the cursor ends up in (folded commits included, files and line
+  counts summed), the changes dropped commits take out of the branch,
+  and the files where git may stop on a conflict: commits that change a
+  file now in the other order, a later commit on a file a dropped commit
+  changed, a file the target branch changed too. The header says how
+  many files may conflict. New `gg.git.log.files` and
+  `gg.git.diff.files` (the files changed with their line counts, without
+  the diffs).
 - Editing in the review's diff (`:help gg-ui-review-edit`): `gL` (new
   keymap `toggle_edit`) shows the file's own buffer in the diff box, the
   diff and the threads drawn around it, so a comment is fixed where it

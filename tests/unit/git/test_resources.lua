@@ -204,6 +204,31 @@ T["log: follow one file across a rename, with its path at each commit"] = functi
   eq(err.kind, "validation")
 end
 
+T["log: files of commits, diff: files between revisions"] = function()
+  H.write(root, "a.txt", { "1", "2" })
+  local first = H.commit_all(root, "one")
+  H.write(root, "a.txt", { "1", "two", "3" })
+  H.write(root, "b.txt", { "b" })
+  local second = H.commit_all(root, "two")
+  local m = H.await(git.log.files(root, { second, first }))
+  eq(m[first], { { status = "A", path = "a.txt", added = 2, removed = 0, binary = false } })
+  eq(m[second], {
+    { status = "M", path = "a.txt", added = 2, removed = 1, binary = false },
+    { status = "A", path = "b.txt", added = 1, removed = 0, binary = false },
+  })
+  eq(H.await(git.log.files(root, {})), {})
+  local _, err = H.await(git.log.files(root, { "--all" }))
+  eq(err.kind, "validation")
+  _, err = H.await(git.log.files(root, { "nope" }))
+  eq(err.kind, "not_found")
+  local d = H.await(git.diff.files(root, first, second))
+  eq(vim.tbl_map(function(f)
+    return f.path .. " +" .. f.added .. " -" .. f.removed
+  end, d), { "a.txt +2 -1", "b.txt +1 -0" })
+  eq(#H.await(git.diff.files(root, first, second, { paths = { "b.txt" } })), 1)
+  eq(#H.await(git.diff.files(root, second, first, { merge_base = true })), 0)
+end
+
 T["log: is_ancestor"] = function()
   H.commit_all(root, "c1")
   H.commit_all(root, "c2")

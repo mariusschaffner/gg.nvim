@@ -19,7 +19,8 @@ local M = {}
 ---@field first_parent boolean|nil follow only first parents
 ---@field follow boolean|nil the history of one file across renames (`--follow`; exactly one path); `list` sets each commit's `path` (and `old_path` on a rename)
 ---@field not_remotes boolean|nil leave out the commits on any remote-tracking branch (`--not --remotes`): the commits never pushed
----@field graph boolean|nil for drawing a graph: topological order (children before parents, a branch's commits together) and, with `paths`, parents rewritten to the nearest listed ancestors
+---@field date_order boolean|nil newest first across branches, but no parent before its children (`--date-order`)
+---@field graph boolean|nil for drawing a graph: topological order (children before parents, a branch's commits together; `date_order` instead when set) and, with `paths`, parents rewritten to the nearest listed ancestors
 
 ---@class gg.git.LogPage
 ---@field items gg.git.Commit[]
@@ -33,8 +34,12 @@ local function args_for(opts)
   if opts.follow then
     table.insert(args, "--follow")
   end
-  if opts.graph then
+  if opts.date_order then
+    table.insert(args, "--date-order")
+  elseif opts.graph then
     table.insert(args, "--topo-order")
+  end
+  if opts.graph then
     table.insert(args, "--parents")
   end
   if opts.all then

@@ -128,6 +128,7 @@ local M = {}
 ---@field git_pull gg.ui.Keymap Git: pull, fast-forward only (default "p")
 ---@field git_push gg.ui.Keymap Git: push the current branch (default "P")
 ---@field git_log_all gg.ui.Keymap Git log: every branch, or only the current one (default "a")
+---@field git_log_order gg.ui.Keymap Git log: the commits by date, or grouped by branch again (default "o")
 ---@field git_yank gg.ui.Keymap Git log and blame: copy the commit's sha (default "y")
 ---@field git_switch gg.ui.Keymap Git branches: switch to the branch (default "<CR>")
 ---@field git_new_branch gg.ui.Keymap Git branches: create a branch from the one under the cursor (default "n")
@@ -348,6 +349,7 @@ local function defaults()
       git_pull = "p",
       git_push = "P",
       git_log_all = "a",
+      git_log_order = "o",
       git_yank = "y",
       git_switch = "<CR>",
       git_new_branch = "n",

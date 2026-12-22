@@ -188,7 +188,7 @@ T["render: sections, rows and their metadata"] = function()
   eq(all:find(" ▾ Recent commits 1", 1, true) ~= nil, true)
   -- the commit row: its graph, sha, subject, age on the right
   local last = d.lines[#d.lines]
-  eq(vim.startswith(last, "    • 1234567  first commit"), true)
+  eq(vim.startswith(last, "    ● 1234567  first commit"), true)
   eq(vim.endswith(last, "2h"), true)
   -- folded sections show only their header
   local f = render.content(data({ folded = { unstaged = true } }), 70)
@@ -317,7 +317,7 @@ T["log render: rows, more, empty"] = function()
   local c = commit("abcdef1", "a subject", { refs = { { kind = "branch", name = "main", ref = "refs/heads/main" } } })
   local row = log_render.row(c, 80, NOW)
   local s = row:result()
-  eq(vim.startswith(s, " abcdef1  main a subject"), true)
+  eq(vim.startswith(s, " abcdef1   main  a subject"), true)
   eq(vim.endswith(s, "Test User          2h"), true)
   eq(text.width(s), 80)
   local d = log_render.content({ root = "/r", commits = { c }, status = "ready", more = true, loading_more = false, now = NOW, more_key = "P" }, 80)
@@ -496,6 +496,122 @@ T["status header: the GitLab line (merge request, pipeline, loading, error)"] = 
   eq(str(render.gitlab_line({ status = "error", branch = "b", err = "401 Unauthorized" }, nil, 80)), " GitLab    401 Unauthorized")
   -- reloading keeps what it had
   eq(str(render.gitlab_line({ status = "loading", branch = "b", mr = mr }, nil, 80)), " GitLab    !12 Rotate the credentials")
+end
+
+-- a small history of every branch: main merged topic, wip is ahead of it
+local function branchy(days)
+  local function ref(kind, name, current)
+    return { kind = kind, name = name, ref = name, current = current }
+  end
+  local function at(i)
+    return { committed_at = NOW - (days and days[i] or 0) * 86400 }
+  end
+  local a = commit("a", "root", vim.tbl_extend("force", at(4), { parents = {} }))
+  local b = commit("b", "topic work", vim.tbl_extend("force", at(3), { parents = { a.sha }, refs = { ref("branch", "topic") } }))
+  local m = commit("c", "merge topic", vim.tbl_extend("force", at(2), {
+    parents = { a.sha, b.sha },
+    refs = { ref("head", "HEAD"), ref("branch", "main", true), ref("remote", "origin/a-rather-long-name") },
+  }))
+  local w = commit("d", "wip", vim.tbl_extend("force", at(1), { parents = { m.sha }, refs = { ref("branch", "feat/a-very-long-branch-name") } }))
+  return { root = "/r", all = true, commits = { w, m, b, a }, status = "ready", more = false, loading_more = false, now = NOW, branch = { head = "main", ahead = 2 } }
+end
+
+T["log: a label column, each label tied to its commit"] = function()
+  local d = log_render.content(branchy(), 110)
+  -- the current branch keeps the first lane
+  eq(d.lines[1]:find("^   ●──── feat/a%-ver…branch%-name  d") ~= nil, true)
+  eq(d.lines[2]:find("^ ○─┴─┬── main ↑2  %+1 +c") ~= nil, true)
+  eq(d.lines[3]:find("^ │   ●── topic +b") ~= nil, true)
+  eq(vim.startswith(d.lines[4], " ●───╯" .. string.rep(" ", 27) .. "a"), true)
+  for _, l in ipairs(d.lines) do
+    eq(text.width(l), 110)
+  end
+  -- the label in the colour of its lane, the current branch filled
+  local function group(row, pat)
+    local col = d.lines[row]:find(pat, 1, true) - 1
+    for _, m in ipairs(d.marks) do
+      if m.row == row - 1 and m.col <= col and col < m.end_col then
+        return m.hl
+      end
+    end
+  end
+  eq({ group(2, "○"), group(2, "main ↑2") }, { "GitlabGitGraph1", "GitlabGitLabelHead1" })
+  eq({ group(1, "●"), group(1, "feat/a") }, { "GitlabGitGraph2", "GitlabGitLabel2" })
+  -- a narrow window: the labels before the subjects
+  local n = log_render.content(branchy(), 70)
+  eq(n.lines[3]:find("^ │   ● b +topic  topic work") ~= nil, true)
+  for _, l in ipairs(n.lines) do
+    eq(text.width(l), 70)
+  end
+end
+
+T["log: the working tree's row"] = function()
+  eq(log_render.worktree({}), nil)
+  eq(log_render.worktree(STATUS.entries), { staged = 3, unstaged = 2, untracked = 1, conflicts = 1 })
+  local data = branchy()
+  data.worktree = { staged = 2, unstaged = 1, untracked = 0, conflicts = 0 }
+  local d = log_render.content(data, 110)
+  eq(d.rows[1], { kind = "worktree" })
+  eq(vim.startswith(d.lines[1], " ◌────── working tree "), true)
+  eq(vim.endswith(d.lines[1], "·  2 staged · 1 unstaged"), true)
+  -- dashed down to HEAD
+  eq(vim.startswith(d.lines[2], " ┆ ●"), true)
+  -- a log of HEAD
+  data.all = nil
+  data.commits = vim.list_slice(data.commits, 2)
+  d = log_render.content(data, 110)
+  eq(vim.startswith(d.lines[1], " ◌──── working tree "), true)
+  eq(vim.startswith(d.lines[2], " ○─┬── main ↑2 "), true)
+end
+
+T["log: by date, a line where the days change; the lanes go on through it"] = function()
+  local data = branchy({ 0, 1, 1, 5 })
+  data.by_date = true
+  local d = log_render.content(data, 110)
+  local kinds = vim.tbl_map(function(i)
+    return d.rows[i].kind
+  end, vim.tbl_keys(d.lines))
+  eq(kinds, { "commit", "rule", "commit", "commit", "rule", "commit" })
+  eq({ vim.startswith(d.lines[2], "   │    ───"), vim.endswith(d.lines[2], "─── Yesterday ────") }, { true, true })
+  eq({ vim.startswith(d.lines[5], " │   │  ───"), vim.endswith(d.lines[5], "─── Last 7 days ────") }, { true, true })
+  eq(text.width(d.lines[5]), 110)
+  -- not in the usual order
+  data.by_date = nil
+  eq(#log_render.content(data, 110).lines, 4)
+  local _, title = log_render.header(vim.tbl_extend("force", data, { by_date = true }), 60)
+  eq(table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, title)):find("all branches · by date", 1, true) ~= nil, true)
+end
+
+T["labels: order, what does not fit is counted; days"] = function()
+  local refs = {
+    { kind = "tag", name = "v1" },
+    { kind = "remote", name = "origin/HEAD" },
+    { kind = "remote", name = "origin/main" },
+    { kind = "branch", name = "other" },
+    { kind = "head", name = "HEAD" },
+    { kind = "branch", name = "main", current = true },
+  }
+  local function str(max, list)
+    return table.concat(vim.tbl_map(function(s)
+      return s[1]
+    end, format.labels(list or refs, "GitlabGitGraph1", max)))
+  end
+  eq(str(80), " main   other   origin/main   v1   origin/HEAD ")
+  eq(str(24), " main   other  +3")
+  eq(text.width(str(6)) <= 6, true)
+  eq(str(24, {}), "")
+  -- a detached HEAD
+  eq(str(24, { refs[5], refs[1] }), " HEAD   v1 ")
+  eq(format.middle("feat/checkout-tax", 9), "feat…-tax")
+  eq(format.middle("short", 9), "short")
+  local day = 86400
+  local noon = os.time({ year = 2026, month = 3, day = 15, hour = 12 })
+  local function label(days)
+    return (format.day(noon - days * day, noon))
+  end
+  eq({ label(-1), label(0), label(1), label(7), label(8), label(45) }, { "Today", "Today", "Yesterday", "Last 7 days", "Last 30 days", "Jan 2026" })
 end
 
 T["log: a pipeline column when pipelines are known"] = function()

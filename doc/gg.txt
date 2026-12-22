@@ -937,9 +937,10 @@ committed_at, refs, subject, body }`; `author` and `committer` are
 `{ name, email }`, times are unix seconds, and `refs` lists the branches,
 remote branches and tags at the commit as `{ kind, name, ref, current? }`.
 {opts}: `rev` (default HEAD; ranges like "main..topic" work), `paths`,
-`all` (every ref), `first_parent`, `graph` (for drawing a graph:
+`all` (every ref), `first_parent`, `date_order` (newest first across the
+branches, but no parent before its children), `graph` (for drawing a graph:
 topological order, children before their parents and a branch's commits
-together; with `paths` each commit's parents are the nearest commits that
+together, unless `date_order` is set; with `paths` each commit's parents are the nearest commits that
 are listed too), `follow` (the history of one file across renames,
 `--follow`: exactly one path; `list` sets each commit's `path`, the
 file's name there, and `old_path` where the commit renamed it; git does
@@ -1352,7 +1353,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_stash = "Z", git_stash_apply = "a", git_stash_pop = "A",
         git_branches = "b", git_log = "l", git_blame = "B",
         git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
-        git_log_all = "a",
+        git_log_all = "a", git_log_order = "o",
         git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
         git_delete_branch = "x", git_upstream = "u", git_cleanup = "X",
         git_compare = "d", git_compare_with = "D", git_mark = "m",
@@ -2015,32 +2016,48 @@ Git screens                                                      *gg-ui-git*
     can take it; for markers without one, `gR` writes them again with it.
 
     Log                                                       *gg-ui-git-log*
-    One row per commit: the commit graph, short sha, decorations (`HEAD →
-    main`, remote branches, tags), subject (merges dimmed), author, age.
-    The commits are in topological order (a branch's commits together);
-    each branch is a line, `•` a commit (in its branch's colour), `◦` a
-    merge; the lines are muted, and a lane crossing a line passes over it:
+    One row per commit: the commit graph, the labels of the branches and
+    tags on it, short sha, subject (merges dimmed), author, age. Each
+    branch is a line of its own colour, `●` a commit, `○` a merge; a lane
+    crossing a line passes over it. A side branch that was merged and has
+    no name any more is muted:
 >
-      ◦─╮ 5d6e7f8  Merge branch 'topic'
-      │ • 9a0b1c2  The topic's commit
-      • │ 1a2b3c4  A commit on main
-      •─╯ 3d4e5f6  Where the topic started
+      ◌──── working tree  ·······  2 staged · 1 unstaged
+      ○─┬── main ↑3       5d6e7f8  Merge branch 'topic'
+      │ ●── topic         9a0b1c2  The topic's commit
+      ● │                 1a2b3c4  A commit on main
+      ●─╯   v1.0          3d4e5f6  Where the topic started
 <
+    A line ties each label to its commit, in the branch's colour. The
+    branch checked out is filled, with its commits not pushed (`↑3`);
+    remote branches and tags have colours of their own. A long name is cut
+    in the middle, labels that do not fit are counted (`+1`). In a narrow
+    window the labels come before the subject instead.
+    With changes in the working tree, the first row says how many files;
+    `<CR>` on it opens their diff (the staged ones when there are no
+    others).
+
+    The commits are in git's order for a graph, a branch's commits
+    together. `o` orders them by date instead, across the branches, with a
+    line where the days change (`Yesterday`, `Last 7 days`, `Last 30 days`,
+    then the months); `o` again goes back. The cursor stays on its commit.
+
     Against its upstream, the branch's commits not pushed yet branch away
     from the history both share (`GitlabGitGraphAhead`), and the commits
     not pulled yet (`◌`, dashed, dimmed subject, `GitlabGitGraphBehind`)
     come down from the top into HEAD, where a pull brings them in. The
     status's recent commits show at most 5 of them:
 >
-          ◌ 1a2b3c4  origin/main Their commit
-        •┄╯ 5d6e7f8  HEAD → main My commit, not pushed
-      •─╯   9a0b1c2  Where the two split
+          ◌── origin/main   1a2b3c4  Their commit
+        ●┄┴── main ↑1       5d6e7f8  My commit, not pushed
+      ●─╯                   9a0b1c2  Where the two split
 <
-    With every branch (`a`) git's own layout stays; those commits only
-    keep their colours and `◌`.
+    With every branch (`a`) each branch keeps its colour, the current one
+    the first lane; the commits not pulled are only marked with `◌`.
     More than 12 lines side by side end with `…`. 100 commits at a time;
     `P` (or `<CR>` on the last row) loads more. `a` shows every branch
-    (and remote branch and tag), again only the current one. `<CR>` / `i`
+    (and remote branch and tag), again only the current one; `o` the order
+    (see above). `<CR>` / `i`
     opens the commit in the diff viewer, `y` copies its sha, `gm` / `gx`
     the commit's merge request (|gg-ui-git-gitlab|).
     `r` opens the rebase editor on the commits above the one under the
@@ -2297,12 +2314,19 @@ Highlights                                                  *gg-ui-highlights*
     `GitlabBlameCurrent` (CursorLine: the run under the cursor)
     `GitlabGitHunkSection`
     (Function: the function in a hunk's header) `GitlabGitHunkRule`
-    (NonText); the graph's lines `GitlabGitGraphLine` (NonText), its
-    commits `GitlabGitGraph1` … `GitlabGitGraph6` (one per lane:
-    Function, DiagnosticWarn, DiagnosticOk, Special, Constant,
-    DiagnosticInfo), the commits not pushed `GitlabGitGraphAhead`
-    (GitlabGitAhead) and not pulled `GitlabGitGraphBehind`
-    (GitlabGitBehind). Signs (|gg-ui-git-signs|): `GitlabGitSignAdd`
+    (NonText); the graph's lanes `GitlabGitGraph1` … `GitlabGitGraph6`
+    (the first six of Function, DiagnosticWarn, DiagnosticOk, Special,
+    Constant, DiagnosticInfo, Statement, DiagnosticError, Identifier,
+    Type, PreProc and DiagnosticHint that the colourscheme gives colours
+    that can be told apart), a merged branch without a name
+    `GitlabGitGraphLine` (Comment), the commits not pushed
+    `GitlabGitGraphAhead` (GitlabGitAhead) and not pulled
+    `GitlabGitGraphBehind` (GitlabGitBehind); the labels
+    `GitlabGitLabel<Lane>` (the colour of `GitlabGitGraph<Lane>` on a tint
+    of it: 1 … 6, Ahead, Behind, Line), `GitlabGitLabelHead<Lane>` (filled:
+    what is checked out), `GitlabGitLabelRemote` (GitlabGitRemote) and
+    `GitlabGitLabelTag` (GitlabRefTag); the line between the days
+    `GitlabGitLogRule` (NonText). Signs (|gg-ui-git-signs|): `GitlabGitSignAdd`
     (Added) `GitlabGitSignChange` (Changed) `GitlabGitSignDelete`
     (Removed) `GitlabGitSignTopDelete` (GitlabGitSignDelete)
     `GitlabGitSignChangeDelete` (GitlabGitSignChange)

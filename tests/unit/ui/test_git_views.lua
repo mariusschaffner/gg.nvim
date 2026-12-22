@@ -753,8 +753,8 @@ T["status: commits not pulled come down into HEAD, commits not pushed branch awa
   end)
   eq(has(v, " ▾ Recent commits 3"), true)
   eq(row_text(v, "remote work"):match("^%s*(%S+)"), "◌")
-  eq(vim.startswith(vim.trim(row_text(v, "local work")), "•┄╯ "), true)
-  eq(vim.startswith(vim.trim(row_text(v, "first commit")), "•─╯ "), true)
+  eq(vim.startswith(vim.trim(row_text(v, "local work")), "●┄╯ "), true)
+  eq(vim.startswith(vim.trim(row_text(v, "first commit")), "●─╯ "), true)
   -- the rows are in that order, the cursor starts on HEAD
   local r, l, f = row_of(v, "remote work"), row_of(v, "local work"), row_of(v, "first commit")
   eq(r < l and l < f, true)
@@ -775,17 +775,17 @@ T["status: commits not pulled come down into HEAD, commits not pushed branch awa
   H.rmrf(bare)
 end
 
-T["log: the branch against its upstream; every branch only colours them"] = function()
+T["log: the branch against its upstream; every branch only marks them"] = function()
   local bare = diverged()
   local v = open("gg.ui.git.log.view")
   H.wait_for(function()
     return v.data.status == "ready" and v.data.upstream ~= nil and has(v, "remote work")
   end)
   local c = content(v)
-  eq(vim.startswith(c[2], "     ◌ "), true)
-  eq(c[2]:find("origin/main remote work", 1, true) ~= nil, true)
-  eq(vim.startswith(c[3], "   •┄╯ "), true)
-  eq(vim.startswith(c[4], " •─╯   "), true)
+  eq(vim.startswith(c[2], "     ◌── origin/main "), true)
+  eq(c[2]:find("remote work", 1, true) ~= nil, true)
+  eq(vim.startswith(c[3], "   ●┄┴── main ↑1 "), true)
+  eq(vim.startswith(c[4], " ●─╯   "), true)
   eq(c[4]:find("first commit", 1, true) ~= nil, true)
   eq(v:commit().subject, "local work")
   -- every branch: git's own layout, the remote's commit still marked
@@ -814,7 +814,7 @@ T["log: commits, more, <CR> opens a commit"] = function()
     end)
     local c = content(v)
     eq(c[2]:find("commit 3", 1, true) ~= nil, true)
-    eq(c[2]:find("HEAD → main", 1, true) ~= nil, true)
+    eq(vim.startswith(c[2], " ●── main "), true)
     eq(c[4], " [P] more")
     keys("P")
     H.wait_for(function()
@@ -851,11 +851,11 @@ T["log: the commit graph; a shows every branch; hints follow the row"] = functio
   end)
   local c = content(v)
   -- the merge opens a lane for the topic, the fork point closes it
-  eq(vim.startswith(c[2], " ◦─╮ "), true)
+  eq(vim.startswith(c[2], " ○─┬── main "), true)
   eq(c[2]:find("merge topic", 1, true) ~= nil, true)
-  eq(vim.startswith(c[3], " • │ ") or vim.startswith(c[3], " │ • "), true)
-  eq(vim.startswith(c[4], " • │ ") or vim.startswith(c[4], " │ • "), true)
-  eq(vim.startswith(c[5], " •─╯ "), true)
+  eq(vim.startswith(c[3], " ● │ ") or vim.startswith(c[3], " │ ●── topic "), true)
+  eq(vim.startswith(c[4], " ● │ ") or vim.startswith(c[4], " │ ●── topic "), true)
+  eq(vim.startswith(c[5], " ●─╯ "), true)
   eq(c[5]:find("first commit", 1, true) ~= nil, true)
   eq(has(v, "lonely work"), false)
   local f = footer(v)
@@ -879,6 +879,78 @@ T["log: the commit graph; a shows every branch; hints follow the row"] = functio
   H.wait_for(function()
     return v.data.status == "ready" and not has(v, "lonely work") and has(v, "merge topic")
   end)
+end
+
+T["log: o orders by date, the cursor stays on its commit; the working tree's row"] = function()
+  local now = os.time()
+  local function commit_at(msg, days)
+    local at = ("%d +0000"):format(now - days * 86400)
+    vim.env.GIT_COMMITTER_DATE, vim.env.GIT_AUTHOR_DATE = at, at
+    H.commit_all(root, msg)
+    vim.env.GIT_COMMITTER_DATE, vim.env.GIT_AUTHOR_DATE = nil, nil
+  end
+  commit_at("base", 40)
+  H.git(root, { "switch", "-q", "-c", "topic" })
+  commit_at("topic old", 30)
+  commit_at("topic new", 10)
+  H.git(root, { "switch", "-q", "main" })
+  commit_at("main middle", 20)
+  H.write(root, "a.txt", { "changed" })
+  local v = open("gg.ui.git.log.view", { all = true })
+  H.wait_for(function()
+    return v.placed
+  end)
+  local function order()
+    local out = {}
+    for _, r in ipairs({ "topic new", "main middle", "topic old" }) do
+      table.insert(out, row_of(v, r))
+    end
+    return out
+  end
+  local c = content(v)
+  eq(vim.startswith(c[2], " ◌──── working tree "), true)
+  eq(c[2]:find("1 unstaged", 1, true) ~= nil, true)
+  -- a branch's commits together; the cursor on a commit, not on the tree
+  eq(order(), { 3, 5, 4 })
+  eq(v:commit().subject, "topic new")
+  eq(footer(v):find("[o] By date", 1, true) ~= nil, true)
+  on(v, "main middle")
+  keys("o")
+  H.wait_for(function()
+    return v.placed
+  end)
+  local o = order()
+  eq(o[1] < o[2] and o[2] < o[3], true)
+  eq(has(v, " Last 30 days "), true)
+  eq(v:commit().subject, "main middle")
+  eq(footer(v):find("[o] By branch", 1, true) ~= nil, true)
+  keys("o")
+  H.wait_for(function()
+    return v.placed
+  end)
+  eq(order(), { 3, 5, 4 })
+  eq(has(v, " Last 30 days "), false)
+  eq(v:commit().subject, "main middle")
+  -- a clean tree has no row; the cursor stays on the commit
+  H.git(root, { "checkout", "-q", "a.txt" })
+  keys("R")
+  H.wait_for(function()
+    return v.data.status == "ready" and not has(v, "working tree")
+  end)
+  eq(v:commit().subject, "main middle")
+  -- <CR> on the row: the changes
+  H.write(root, "a.txt", { "changed" })
+  keys("R")
+  H.wait_for(function()
+    return has(v, "working tree")
+  end)
+  on(v, "working tree")
+  eq(v:commit(), nil)
+  keys("<CR>")
+  H.wait_for(function()
+    return table.concat(lines(vim.api.nvim_get_current_buf()), "\n"):find("changed", 1, true) ~= nil
+  end)
+  eq(#s.screens, 2)
 end
 
 T["branches: the hints follow the row"] = function()

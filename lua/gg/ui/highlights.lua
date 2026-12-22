@@ -190,17 +190,12 @@ M.LINKS = {
   -- an inline diff in the status: the function a hunk is in, its rule
   { "GitlabGitHunkSection", "Function" },
   { "GitlabGitHunkRule", "NonText" },
-  -- the commit graph: the commits take one colour per lane, cycling; the
-  -- lines are muted
-  { "GitlabGitGraphLine", "NonText" },
-  { "GitlabGitGraph1", "Function" },
-  { "GitlabGitGraph2", "DiagnosticWarn" },
-  { "GitlabGitGraph3", "DiagnosticOk" },
-  { "GitlabGitGraph4", "Special" },
-  { "GitlabGitGraph5", "Constant" },
-  { "GitlabGitGraph6", "DiagnosticInfo" },
+  -- the commit graph: a lane no branch names is muted (the others:
+  -- `LANE_COLORS`)
+  { "GitlabGitGraphLine", "Comment" },
   { "GitlabGitGraphAhead", "GitlabGitAhead" },
   { "GitlabGitGraphBehind", "GitlabGitBehind" },
+  { "GitlabGitLogRule", "NonText" },
   -- the rebase editor's actions and the rebase in progress
   { "GitlabGitRebasePick", "Normal" },
   { "GitlabGitRebaseReword", "Function" },
@@ -295,6 +290,30 @@ local function resolved(name)
   return ok and hl or {}
 end
 
+--- Where the lane colours of the commit graph (`GitlabGitGraph1` … `6`) come
+--- from: the first six that can be told apart in the colourscheme.
+M.LANE_COLORS = {
+  "Function",
+  "DiagnosticWarn",
+  "DiagnosticOk",
+  "Special",
+  "Constant",
+  "DiagnosticInfo",
+  "Statement",
+  "DiagnosticError",
+  "Identifier",
+  "Type",
+  "PreProc",
+  "DiagnosticHint",
+}
+--- Two colours closer than this (in RGB, 0 to 441) look the same.
+M.LANE_DISTANCE = 35
+
+--- The lanes of the commit graph (`GitlabGitGraph<name>`): each has a label
+--- group (`GitlabGitLabel<name>`: the lane's colour on a tint of it) and one
+--- for what is checked out (`GitlabGitLabelHead<name>`: filled with it).
+M.LANES = { "1", "2", "3", "4", "5", "6", "Ahead", "Behind", "Line" }
+
 --- Staged git signs: { name, the unstaged sign's group }. Their colour is
 --- the unstaged one halfway to the background.
 M.STAGED_SIGNS = {
@@ -317,6 +336,45 @@ function M.blend(fg, bg, share)
     local a = math.floor(fg / 2 ^ shift) % 256
     local b = math.floor(bg / 2 ^ shift) % 256
     out = out * 256 + math.floor(a + (b - a) * share + 0.5)
+  end
+  return out
+end
+
+local function distance(a, b)
+  local sum = 0
+  for shift = 0, 16, 8 do
+    local d = math.floor(a / 2 ^ shift) % 256 - math.floor(b / 2 ^ shift) % 256
+    sum = sum + d * d
+  end
+  return math.sqrt(sum)
+end
+
+--- The groups of the six lane colours: those of `LANE_COLORS` that differ
+--- from each other, from plain text and from the muted lanes; again from
+--- the first when a colourscheme has fewer.
+---@return string[]
+function M.lane_groups()
+  local out, seen = {}, {}
+  for _, name in ipairs({ "Normal", "Comment" }) do
+    table.insert(seen, resolved(name).fg)
+  end
+  for _, name in ipairs(M.LANE_COLORS) do
+    local fg = resolved(name).fg
+    local ok = fg ~= nil and #out < 6
+    for _, other in ipairs(ok and seen or {}) do
+      ok = ok and distance(fg, other) >= M.LANE_DISTANCE
+    end
+    if ok then
+      table.insert(out, name)
+      table.insert(seen, fg)
+    end
+  end
+  local distinct = #out
+  if distinct == 0 then
+    return vim.list_slice(M.LANE_COLORS, 1, 6)
+  end
+  for i = distinct + 1, 6 do
+    out[i] = out[(i - 1) % distinct + 1]
   end
   return out
 end
@@ -369,6 +427,25 @@ function M.define()
   vim.api.nvim_set_hl(0, "GitlabHiddenCursor", { blend = 100, nocombine = true, default = true })
   -- staged git signs: the unstaged colour, dimmed towards the background
   local bg = resolved("Normal").bg or (vim.o.background == "light" and 0xffffff or 0x000000)
+  for i, name in ipairs(M.lane_groups()) do
+    vim.api.nvim_set_hl(0, "GitlabGitGraph" .. i, { link = name, default = true })
+  end
+  -- the labels of the commit graph: their lane's colour, on a tint of it
+  local function label(name, from)
+    local fg = resolved(from).fg
+    if fg then
+      vim.api.nvim_set_hl(0, name, { fg = fg, bg = M.blend(fg, bg, 0.8), default = true })
+    else
+      vim.api.nvim_set_hl(0, name, { link = from, default = true })
+    end
+    return fg
+  end
+  for _, lane in ipairs(M.LANES) do
+    local fg = label("GitlabGitLabel" .. lane, "GitlabGitGraph" .. lane)
+    vim.api.nvim_set_hl(0, "GitlabGitLabelHead" .. lane, { fg = fg, reverse = true, bold = true, default = true })
+  end
+  label("GitlabGitLabelRemote", "GitlabGitRemote")
+  label("GitlabGitLabelTag", "GitlabRefTag")
   for _, p in ipairs(M.STAGED_SIGNS) do
     local fg = resolved(p[2]).fg
     if fg then

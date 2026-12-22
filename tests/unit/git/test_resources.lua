@@ -204,6 +204,27 @@ T["log: follow one file across a rename, with its path at each commit"] = functi
   eq(err.kind, "validation")
 end
 
+T["log: date_order mixes the branches, a parent never above its child"] = function()
+  local function at(msg, t)
+    vim.env.GIT_COMMITTER_DATE = ("%d +0000"):format(1700000000 + t)
+    H.commit_all(root, msg)
+    vim.env.GIT_COMMITTER_DATE = nil
+  end
+  at("base", 0)
+  H.git(root, { "switch", "-q", "-c", "side" })
+  at("s1", 100)
+  at("s2", 300)
+  H.git(root, { "switch", "-q", "main" })
+  at("m1", 200)
+  local function subjects(opts)
+    return vim.tbl_map(function(c)
+      return c.subject
+    end, H.await(git.log.list(root, opts)).items)
+  end
+  eq(subjects({ all = true, graph = true }), { "s2", "s1", "m1", "base" })
+  eq(subjects({ all = true, graph = true, date_order = true }), { "s2", "m1", "s1", "base" })
+end
+
 T["log: files of commits, diff: files between revisions"] = function()
   H.write(root, "a.txt", { "1", "2" })
   local first = H.commit_all(root, "one")

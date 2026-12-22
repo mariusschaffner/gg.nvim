@@ -128,6 +128,15 @@ end
 
 T["highlights: default links, label groups, re-defined on ColorScheme"] = function()
   highlights.setup()
+  -- the graph's lanes: no two alike, a filled label for what is checked out
+  local lanes, seen = highlights.lane_groups(), {}
+  eq(#lanes, 6)
+  for i, name in ipairs(lanes) do
+    eq(vim.api.nvim_get_hl(0, { name = "GitlabGitGraph" .. i }).link, name)
+    seen[vim.api.nvim_get_hl(0, { name = name, link = false }).fg or name] = true
+  end
+  eq(vim.tbl_count(seen) >= 5, true)
+  eq(vim.api.nvim_get_hl(0, { name = "GitlabGitLabelHead1" }).reverse, true)
   for _, pair in ipairs(highlights.LINKS) do
     eq(vim.api.nvim_get_hl(0, { name = pair[1] }).link, pair[2])
   end

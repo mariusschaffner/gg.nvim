@@ -1,19 +1,20 @@
 --- The commit graph of a list of commits, one row per commit. Pure.
 ---
 --- Commits come newest first, children before their parents (`git log
---- --topo-order`). Each commit sits in a lane; a lane is a column that
---- waits for a commit (the parent of the commit above it). Lanes keep their
---- column, so a branch is a straight line:
+--- --topo-order` or `--date-order`). Each commit sits in a lane; a lane is
+--- a column that waits for a commit (the parent of the commit above it).
+--- Lanes keep their column, so a branch is a straight line:
 ---
----   •       a commit                 ◦─╮   a merge: its second parent
+---   ●       a commit                 ○─╮   a merge: its second parent
 ---   │       a lane passing by        │ │   gets a lane of its own
----   •─╯     two children join their  •─┤   ...or joins the lane that
+---   ●─╯     two children join their  ●─┤   ...or joins the lane that
 ---           parent (a fork point)          already waits for it
----   ◦─┬─╯   a line that goes on past a joining or branching lane: a tee
----   ◦─│─╮   a lane crossing a line passes over it
+---   ○─┬─╯   a line that goes on past a joining or branching lane: a tee
+---   ○─│─╮   a lane crossing a line passes over it
 ---
---- The commits have their lane's colour; the lines are muted
---- (`GitlabGitGraphLine`), but for the commits not pushed or not pulled.
+--- A lane has one colour, its commits and its lines. A lane that a merge
+--- opens and no branch names (`refs`), a branch merged and deleted, is
+--- muted (`GitlabGitGraphLine`).
 ---
 --- A lane whose commit is not in the list (an older page, a filtered log)
 --- simply goes on to the last row.
@@ -24,9 +25,13 @@
 --- own that ends in HEAD, where a pull brings them in:
 ---
 ---       ◌     not pulled (dashed lane, `GitlabGitGraphBehind`)
----     •┄╯     HEAD, not pushed (`GitlabGitGraphAhead`)
----     •
----   •─╯       the merge base: on both sides
+---     ●┄╯     HEAD, not pushed (`GitlabGitGraphAhead`)
+---     ●
+---   ●─╯       the merge base: on both sides
+---
+--- The working tree (`opts.worktree`) is a row of its own above the first
+--- commit, in HEAD's lane, dashed down to HEAD. A label beside the graph is
+--- tied to its commit by `M.leader`: `●─│───`.
 local M = {}
 
 --- Lanes drawn at most; a wider graph ends with "…".
@@ -34,15 +39,21 @@ M.MAX_LANES = 12
 --- Lane colours of the commits (`GitlabGitGraph1` … `GitlabGitGraph<n>`).
 M.COLORS = 6
 
-M.COMMIT = "•"
-M.MERGE = "◦"
+M.COMMIT = "●"
+M.MERGE = "○"
 --- A commit not pulled yet.
 M.INCOMING = "◌"
+--- The working tree.
+M.WORKTREE = "◌"
 
 M.AHEAD_HL = "GitlabGitGraphAhead"
 M.BEHIND_HL = "GitlabGitGraphBehind"
---- The lines (a lane's commits keep its colour).
+--- The lanes no branch names.
 M.LINE_HL = "GitlabGitGraphLine"
+
+-- the lane colours left when a side is coloured: by default the 2nd and
+-- often the 6th look like `AHEAD_HL` and `BEHIND_HL`
+local BESIDE_SIDES = { 1, 3, 4, 5 }
 
 -- the lane kept for the history both sides share when no commit of it is listed
 local TRUNK = "\0trunk"
@@ -51,17 +62,23 @@ local TRUNK = "\0trunk"
 
 ---@class gg.ui.git.GraphOpts
 ---@field side? table<string, gg.ui.git.GraphSide> commits not pushed ("ahead") or not pulled ("behind"), by sha
+---@field marks_only? boolean `side` only changes the glyph of the commits not pulled: every lane keeps a colour of its own
+---@field worktree? string the commit the working tree is on (HEAD): the graph has a `worktree` row above the first commit
 ---@field reserve? string[] shas whose lanes are taken from the first row on (lane 1, 2, ...), blank until their commit
 ---@field into? string the commit where the lanes of the "behind" commits end; with it they never meet the other lanes before
 
 ---@class gg.ui.git.GraphRow
 ---@field segs { [1]: string, [2]: string|nil }[] the row's cells (2 per lane: glyph and connector)
+---@field at integer the commit's index in `segs`
+---@field hl string the highlight group of the commit's lane
+---@field above? { [1]: string, [2]: string|nil }[] the lanes that come into the row, to draw a line between it and the one above
 ---@field width integer display cells
 ---@field col integer the commit's lane (1-based)
 ---@field side? gg.ui.git.GraphSide the commit is not pushed or not pulled
 
 ---@class gg.ui.git.Graph
 ---@field rows gg.ui.git.GraphRow[] one per commit, in order
+---@field worktree? gg.ui.git.GraphRow the working tree's row
 ---@field lanes integer the most lanes of any row
 ---@field cells integer the display cells of the widest row
 
@@ -73,12 +90,18 @@ local function hl(color)
   return "GitlabGitGraph" .. ((color - 1) % M.COLORS + 1)
 end
 
--- a line's colour: muted, but for the lanes of a side (ahead, behind)
-local function line_hl(color)
-  if type(color) == "string" then
-    return color
+local function is_side(color)
+  return color == M.AHEAD_HL or color == M.BEHIND_HL
+end
+
+-- whether a branch (local or remote) points at `c`
+local function named(c)
+  for _, r in ipairs(c and c.refs or {}) do
+    if r.kind == "branch" or r.kind == "remote" then
+      return true
+    end
   end
-  return M.LINE_HL
+  return false
 end
 
 local function find(lanes, n, sha)
@@ -108,12 +131,9 @@ local function last(lanes, n)
   return n
 end
 
-local function side_color(kind)
-  return kind == "ahead" and M.AHEAD_HL or kind == "behind" and M.BEHIND_HL or nil
-end
-
---- The graph of `commits` (each with `sha` and `parents`).
----@param commits { sha: string, parents: string[] }[]
+--- The graph of `commits` (each with `sha` and `parents`, and `refs` for
+--- the branches that name their lanes).
+---@param commits { sha: string, parents: string[], refs?: gg.git.Decoration[] }[]
 ---@param opts? gg.ui.git.GraphOpts
 ---@return gg.ui.git.Graph
 function M.layout(commits, opts)
@@ -125,7 +145,20 @@ function M.layout(commits, opts)
   local next_color = 0
   local function color()
     next_color = next_color + 1
+    if next(side) and not opts.marks_only then
+      return BESIDE_SIDES[(next_color - 1) % #BESIDE_SIDES + 1]
+    end
     return next_color
+  end
+  local function side_color(kind)
+    if opts.marks_only then
+      return nil
+    end
+    return kind == "ahead" and M.AHEAD_HL or kind == "behind" and M.BEHIND_HL or nil
+  end
+  local by_sha = {}
+  for _, c in ipairs(commits) do
+    by_sha[c.sha] = c
   end
   for i, sha in ipairs(opts.reserve or {}) do
     lanes[i], colors[i], pending[i] = sha, side_color(side[sha]) or color(), true
@@ -144,8 +177,42 @@ function M.layout(commits, opts)
     end
     return nil
   end
-  local rows, most, cells_most = {}, 0, 0
+  -- a reserved lane is blank until its commit, HEAD's comes down from the
+  -- working tree
+  local function from_worktree(i)
+    return pending[i] and opts.worktree ~= nil and lanes[i] == opts.worktree
+  end
+  local worktree
+  if opts.worktree then
+    local col
+    for i = 1, n do
+      col = col or (from_worktree(i) and i or nil)
+    end
+    if not col then
+      n = n + 1
+      col = n
+      lanes[n], colors[n], pending[n] = opts.worktree, side_color(side[opts.worktree]) or color(), true
+    end
+    local segs = {}
+    for _ = 1, 2 * (col - 1) do
+      table.insert(segs, { " " })
+    end
+    table.insert(segs, { M.WORKTREE, hl(colors[col]) })
+    worktree = { segs = segs, at = #segs, hl = hl(colors[col]), width = #segs, col = col }
+  end
+  local rows = {}
+  local most, cells_most = worktree and worktree.col or 0, worktree and worktree.width or 0
   for _, c in ipairs(commits) do
+    local above = {}
+    for i = 1, math.min(n, M.MAX_LANES) do
+      if lanes[i] == nil or (pending[i] and not from_worktree(i)) then
+        table.insert(above, { " " })
+      else
+        local dashed = pending[i] or colors[i] == M.BEHIND_HL
+        table.insert(above, { dashed and "┆" or "│", hl(colors[i]) })
+      end
+      table.insert(above, { " " })
+    end
     local kind = side[c.sha]
     local behind = kind == "behind"
     local col = find_lane(c.sha, behind)
@@ -174,11 +241,14 @@ function M.layout(commits, opts)
         lanes[i] = nil
       end
     end
-    -- the commit's lane takes its side; a shared commit on a side's lane
-    -- gets a colour of its own
-    if kind then
-      colors[col] = side_color(kind)
-    elseif type(colors[col]) == "string" then
+    -- the commit's lane takes its side (but for a side branch with a name of
+    -- its own, not pushed either); a shared commit on a side's lane,
+    -- or a branch on a lane without a name, gets a colour of its own
+    if side_color(kind) then
+      if behind or type(colors[col]) ~= "number" then
+        colors[col] = side_color(kind)
+      end
+    elseif is_side(colors[col]) or (colors[col] == M.LINE_HL and named(c)) then
       colors[col] = color()
     end
     local parents = c.parents or {}
@@ -191,7 +261,9 @@ function M.layout(commits, opts)
         connecting[j] = true
       else
         j = free(lanes, before, n)
-        lanes[j], colors[j] = parents[p], side_color(kind) or color()
+        -- a side branch without a name (merged, its branch deleted) is muted
+        local own = named(by_sha[parents[p]]) and not (into and behind)
+        lanes[j], colors[j] = parents[p], own and color() or side_color(kind) or M.LINE_HL
         n = math.max(n, j)
         branching[j] = true
       end
@@ -235,16 +307,18 @@ function M.layout(commits, opts)
       -- at the end of the horizontal line a corner; where it goes on
       -- (another lane joins or branches further out) a tee
       elseif joining[i] then
-        glyph, g_hl = inner and "┴" or (i > col and "╯" or "╰"), line_hl(before_colors[i])
+        glyph, g_hl = inner and "┴" or (i > col and "╯" or "╰"), hl(before_colors[i])
       elseif branching[i] then
-        glyph, g_hl = inner and "┬" or (i > col and "╮" or "╭"), line_hl(colors[i])
+        glyph, g_hl = inner and "┬" or (i > col and "╮" or "╭"), hl(colors[i])
       elseif connecting[i] then
-        glyph, g_hl = inner and "┼" or (i > col and "┤" or "├"), line_hl(colors[i])
+        glyph, g_hl = inner and "┼" or (i > col and "┤" or "├"), hl(colors[i])
+      elseif from_worktree(i) then
+        glyph, g_hl = "┆", hl(colors[i])
       elseif pending[i] or (before[i] == nil and lanes[i] == nil) then
         -- a reserved lane is blank until its commit
         if inner then
           local cl = span_color[i] or span_color[i - 1] or colors[col]
-          glyph, g_hl = dash(cl), line_hl(cl)
+          glyph, g_hl = dash(cl), hl(cl)
         else
           glyph = " "
         end
@@ -252,13 +326,13 @@ function M.layout(commits, opts)
         -- a lane passing by, also over a horizontal line
         local cl = before_colors[i] or colors[i]
         glyph = cl == M.BEHIND_HL and "┆" or "│"
-        g_hl = line_hl(cl)
+        g_hl = hl(cl)
       end
       table.insert(segs, { glyph, g_hl })
       if i < shown then
         if i >= lo and i < hi then
           local cl = span_color[i] or colors[col]
-          table.insert(segs, { dash(cl), line_hl(cl) })
+          table.insert(segs, { dash(cl), hl(cl) })
         else
           table.insert(segs, { " " })
         end
@@ -267,18 +341,40 @@ function M.layout(commits, opts)
     if width > shown then
       table.insert(segs, { "…", "GitlabDetailMuted" })
     end
+    local at = 2 * col - 1
     local cells = shown * 2 - 1 + (width > shown and 1 or 0)
     -- a commit beyond the drawn lanes still shows, after the ellipsis
     if col > shown then
       table.insert(segs, { glyph_of_commit, hl(colors[col] or before_colors[col] or 1) })
       cells = cells + 1
+      at = #segs
     end
-    table.insert(rows, { segs = segs, width = cells, col = col, side = kind })
+    table.insert(rows, { segs = segs, at = at, hl = segs[at][2], above = above, width = cells, col = col, side = kind })
     most = math.max(most, width)
     cells_most = math.max(cells_most, cells)
     n = last(lanes, n)
   end
-  return { rows = rows, lanes = most, cells = cells_most }
+  return { rows = rows, worktree = worktree, lanes = most, cells = cells_most }
+end
+
+-- where a line goes on past the end of another
+local LEAD = { [" "] = "─", ["╮"] = "┬", ["╯"] = "┴", ["┤"] = "┼" }
+
+--- The cells of `row` with a line from its commit to the right edge of the
+--- graph (`cells` wide) and `extra` cells on, in the colour of its lane. The
+--- lanes in between pass over it.
+---@param row gg.ui.git.GraphRow
+---@param cells integer
+---@param extra integer
+---@return { [1]: string, [2]: string|nil }[]
+function M.leader(row, cells, extra)
+  local out = {}
+  for i, s in ipairs(row.segs) do
+    local to = i > row.at and LEAD[s[1]] or nil
+    out[i] = to and { to, s[2] or row.hl } or s
+  end
+  table.insert(out, { string.rep("─", cells - row.width + extra), row.hl })
+  return out
 end
 
 --- A branch against its upstream: the commits to lay out and the options.

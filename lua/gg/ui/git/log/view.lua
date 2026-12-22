@@ -1,7 +1,8 @@
 --- The git log screen (`l` in the status view, `:GG log [rev] [file]`;
 --- of one file, its history across renames: `:GG log %`, `l` in blame): the
 --- commit graph, 100 commits at a time, `P` loads more; `a` shows every
---- branch or only the current one; `<CR>` opens a commit in the diff
+--- branch or only the current one, `o` orders the commits by date instead of
+--- by branch; `<CR>` opens a commit in the diff
 --- viewer (on commits selected in visual mode, the diff between the
 --- top and the bottom one: `gg.ui.git.compare`), `y` copies its sha, `gm` opens the merge request that contains
 --- it (`gx` in the browser); `r` opens the rebase editor on the commits
@@ -109,7 +110,7 @@ end
 ---@private
 function View:_page(skip, done)
   local d = self.data
-  local opts = { rev = d.rev, paths = d.paths, follow = d.follow, all = d.all, graph = true, skip = skip, per_page = M.PER_PAGE }
+  local opts = { rev = d.rev, paths = d.paths, follow = d.follow, all = d.all, graph = true, date_order = d.by_date, skip = skip, per_page = M.PER_PAGE }
   self:_run("page", git.log.list(self.root, opts), done)
 end
 
@@ -125,7 +126,7 @@ function View:load()
   self:_run(
     "branch",
     git.task.run(function()
-      local s = git.status.get(root, { untracked = "no" }):await()
+      local s = git.status.get(root, { untracked = track and "normal" or "no" }):await()
       local up = (s and track) and upstream.read(root, s.branch, M.PER_PAGE):await() or nil
       return { status = s, up = up }
     end),
@@ -134,6 +135,7 @@ function View:load()
       if r then
         d.branch = r.status and r.status.branch or d.branch
         d.upstream = r.up or nil
+        d.worktree = r.status and track and render.worktree(r.status.entries) or nil
       end
       self:render()
       self:_place()
@@ -193,13 +195,42 @@ function View:_pipelines()
 end
 
 -- once the first page and the branch are read: the cursor on the first
--- commit
+-- commit (after `a` or `o`, on the commit it was on)
 ---@private
 function View:_place()
   if not self.placed and self.branch_read and self.data.status == "ready" then
     self.placed = true
-    self:_first()
+    local want = self.want
+    self.want = nil
+    if not (want and self:_goto(want)) then
+      self:_first()
+    end
   end
+end
+
+-- the cursor on the commit `sha`; false when it is not listed
+---@private
+function View:_goto(sha)
+  local h = self.h
+  local doc = h.docs[h:buf(M.TAB)]
+  for lnum = 1, doc and #doc.lines or 0 do
+    local r = doc.rows[lnum]
+    if r and r.commit and r.commit.sha == sha then
+      h:set_cursor(lnum)
+      return true
+    end
+  end
+  return false
+end
+
+-- load the log anew in another shape; the cursor stays on its commit
+---@private
+function View:_reshape()
+  local c = self:commit()
+  self.want = c and c.sha or self.want
+  self.placed = false
+  self.data.commits = {}
+  self:load()
 end
 
 -- the cursor on the first commit (HEAD, not the incoming commits above it)
@@ -223,8 +254,14 @@ function View:toggle_all()
     return act.refuse("A file's history follows the current branch only")
   end
   d.all = not d.all or nil
-  d.commits = {}
-  self:load()
+  self:_reshape()
+end
+
+--- `o`: the commits by date, with a line between the days, or a branch's
+--- commits together (git's order for a graph).
+function View:toggle_order()
+  self.data.by_date = not self.data.by_date or nil
+  self:_reshape()
 end
 
 --- `P`: the next page, below the rows already shown.
@@ -259,16 +296,17 @@ function View:render()
   self.data.more_key = fk(k.next_page)
   local body, title = render.header(self.data, h:header_width())
   h:set_header(body, title)
-  local _, lnum = h:current()
+  local info, lnum = h:current()
   h:set_content(M.TAB, render.content(self.data, h:content_width()))
-  if lnum then
+  -- on the same commit, also when rows came in above it
+  if lnum and not (info and info.commit and self:_goto(info.commit.sha)) then
     h:set_cursor(lnum)
   end
   self:_hints(true)
 end
 
 --- The key hints of the row under the cursor.
----@param kind? "commit"|"incoming"|"more"|"none" default: the row under the cursor ("incoming": a commit not pulled yet)
+---@param kind? "commit"|"incoming"|"worktree"|"rule"|"more"|"none" default: the row under the cursor ("incoming": a commit not pulled yet)
 ---@return { key: string|nil, desc: string }[]
 function View:hints(kind)
   local k = self.h.keys
@@ -300,6 +338,8 @@ function View:hints(kind)
     if self.target then
       add(k.git_mr, "Merge request")
     end
+  elseif kind == "worktree" then
+    add(k.open_item, "Diff")
   elseif kind == "more" then
     add(k.open_item, "More")
   end
@@ -310,6 +350,7 @@ function View:hints(kind)
   if not d.follow then
     add(k.git_log_all, not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch")
   end
+  add(k.git_log_order, d.by_date and "By branch" or "By date")
   return list
 end
 
@@ -375,6 +416,16 @@ function View:open_commit(c)
       end,
     },
   })
+end
+
+--- `<CR>` on the working tree: the diff of its unstaged changes, or of the
+--- staged ones when there are no others.
+function View:open_worktree()
+  local w = self.data.worktree
+  if w then
+    local kind = w.unstaged + w.untracked + w.conflicts > 0 and "worktree" or "index"
+    source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = kind })
+  end
 end
 
 --- The commits on rows `first..last`, top to bottom.
@@ -446,6 +497,8 @@ function View:_maps()
     local info = h:current()
     if info and info.kind == "more" then
       return self:more()
+    elseif info and info.kind == "worktree" then
+      return self:open_worktree()
     end
     local c = self:commit()
     if c then
@@ -484,6 +537,9 @@ function View:_maps()
   h:map_all(k.git_log_all, function()
     self:toggle_all()
   end, "Every branch, or only the current one")
+  h:map_all(k.git_log_order, function()
+    self:toggle_order()
+  end, "The commits by date, or grouped by branch")
   local function rctx()
     return {
       stack = self.ctx.stack,

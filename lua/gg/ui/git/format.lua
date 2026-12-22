@@ -130,6 +130,120 @@ function M.decorations(refs)
   return segs
 end
 
+--- `s` cut in the middle to at most `width` cells: "feat/ch…-tax".
+---@param s string
+---@param width integer
+---@return string
+function M.middle(s, width)
+  if text.width(s) <= width then
+    return s
+  end
+  if width < 3 then
+    return text.truncate(s, width)
+  end
+  local n = vim.fn.strchars(s)
+  local out = s
+  for keep = math.min(n - 1, width - 1), 1, -1 do
+    local head = math.floor(keep / 2)
+    out = vim.fn.strcharpart(s, 0, head) .. text.ELLIPSIS .. vim.fn.strcharpart(s, n - (keep - head))
+    if text.width(out) <= width then
+      break
+    end
+  end
+  return out
+end
+
+-- a commit's labels, the most telling first: what is checked out, local
+-- branches, remote branches (their HEAD last), tags
+local function ordered(refs)
+  local groups = { {}, {}, {}, {}, {} }
+  local current = false
+  for _, r in ipairs(refs or {}) do
+    current = current or r.current == true
+  end
+  for _, r in ipairs(refs or {}) do
+    if r.kind == "head" then
+      if not current then
+        table.insert(groups[1], r)
+      end
+    elseif r.kind == "branch" then
+      table.insert(groups[r.current and 1 or 2], r)
+    elseif r.kind == "remote" then
+      table.insert(groups[r.name:find("/HEAD$") and 5 or 3], r)
+    elseif r.kind == "tag" then
+      table.insert(groups[4], r)
+    end
+  end
+  local out = {}
+  for _, g in ipairs(groups) do
+    vim.list_extend(out, g)
+  end
+  return out
+end
+
+--- Segments of a commit's labels in at most `max` cells: branches in their
+--- lane's colour, the one checked out filled, with the commits not pushed
+--- (`↑2`). A name too long is cut in the middle; labels that do not fit are
+--- counted (`+1`).
+---@param refs gg.git.Decoration[]
+---@param lane string the highlight group of the commit's lane
+---@param max integer
+---@param branch? gg.git.StatusBranch the branch checked out
+---@return { [1]: string, [2]: string|nil }[]
+function M.labels(refs, lane, max, branch)
+  local list = ordered(refs)
+  local suffix = lane:match("^GitlabGitGraph(.+)$") or "Line"
+  local segs, used = {}, 0
+  for i, r in ipairs(list) do
+    local group, tail = "GitlabGitLabel" .. suffix, ""
+    if r.kind == "head" or r.current then
+      group = "GitlabGitLabelHead" .. suffix
+      if r.current and branch and branch.head == r.name and (branch.ahead or 0) > 0 then
+        tail = (" ↑%d"):format(branch.ahead)
+      end
+    elseif r.kind == "remote" then
+      group = "GitlabGitLabelRemote"
+    elseif r.kind == "tag" then
+      group = "GitlabGitLabelTag"
+    end
+    local more = i < #list and #(" +%d"):format(#list - i) or 0
+    local gap = i > 1 and 1 or 0
+    local w = text.width(r.name) + text.width(tail) + 2
+    if i > 1 and used + gap + w + more > max then
+      table.insert(segs, { (" +%d"):format(#list - i + 1), "GitlabDetailMuted" })
+      return segs
+    end
+    if gap > 0 then
+      table.insert(segs, { " " })
+    end
+    local name = M.middle(r.name, math.max(1, max - more - text.width(tail) - 2))
+    table.insert(segs, { " " .. name .. tail .. " ", group })
+    used = M.width(segs)
+  end
+  return segs
+end
+
+--- The day of unix time `t`, seen from `now` (local time): "Today",
+--- "Yesterday", "Last 7 days", "Last 30 days", then the month ("Nov 2025").
+---@param t integer
+---@param now integer
+---@return string label
+---@return integer age larger for an older day group
+function M.day(t, now)
+  local d, today = os.date("*t", t), os.date("*t", now)
+  local days = date.days_between(d, today)
+  if days <= 0 then
+    return "Today", 0
+  elseif days == 1 then
+    return "Yesterday", 1
+  elseif days <= 7 then
+    return "Last 7 days", 2
+  elseif days <= 30 then
+    return "Last 30 days", 3
+  end
+  return date.month(d), 4 + (today.year - d.year) * 12 + today.month - d.month
+end
+
 --- The display width of segments.
 ---@param segs { [1]: string }[]
 ---@return integer

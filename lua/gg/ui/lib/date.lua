@@ -57,6 +57,13 @@ function M.short(d, today)
   return s
 end
 
+--- "Nov 2026".
+---@param d gg.ui.Date
+---@return string
+function M.month(d)
+  return ("%s %d"):format(MONTHS[d.month] or "?", d.year)
+end
+
 -- days since 1970-01-01 of a proleptic Gregorian date (no os.time: that
 -- is local time and platform dependent)
 local function days_from_civil(y, m, d)

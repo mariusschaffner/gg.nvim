@@ -25,6 +25,7 @@ local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.detail.edit")
 local hint = require("gg.ui.lib.hint")
 local line = require("gg.ui.lib.line")
+local modified = require("gg.ui.components.modified")
 local picker = require("gg.ui.components.picker")
 local render = require("gg.ui.diff.render")
 
@@ -298,15 +299,13 @@ function State:_attach(e)
     end, M.DEBOUNCE_MS)
   end
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = self.augroup, buffer = buf, callback = changed })
-  vim.api.nvim_create_autocmd({ "BufWritePost", "BufModifiedSet" }, {
-    group = self.augroup,
-    buffer = buf,
-    callback = function()
-      if not dv.h.closed and dv.mode == "merge" then
-        self:chrome()
-      end
-    end,
-  })
+  local function chrome()
+    if not dv.h.closed and dv.mode == "merge" then
+      self:chrome()
+    end
+  end
+  vim.api.nvim_create_autocmd("BufWritePost", { group = self.augroup, buffer = buf, callback = chrome })
+  self.attached[buf].modified_au = modified.watch(self.augroup, buf, chrome)
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = self.augroup,
     buffer = buf,
@@ -328,6 +327,9 @@ function State:_detach(buf)
     return
   end
   self.attached[buf] = nil
+  if att.modified_au then
+    pcall(vim.api.nvim_del_autocmd, att.modified_au)
+  end
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end

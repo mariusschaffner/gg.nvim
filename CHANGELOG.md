@@ -220,6 +220,9 @@
 
 ### Fixed
 
+- Editing in the diff (`gL`) and the merge layout work again on Neovim's
+  development version, which removed the event `BufModifiedSet`
+  (`OptionSet` is used there).
 - Git and curl no longer fail to start on Neovim 0.10: the runner and the
   curl backend passed `true` for a collected output, which `vim.system`
   accepts only from 0.11.

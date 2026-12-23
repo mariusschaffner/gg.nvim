@@ -22,6 +22,7 @@ local edit = require("gg.ui.detail.edit")
 local live = require("gg.ui.diff.live")
 local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
+local modified = require("gg.ui.components.modified")
 local picker = require("gg.ui.components.picker")
 
 local M = {}
@@ -472,16 +473,14 @@ function Editor:_attach(e)
       end
     end,
   })
-  vim.api.nvim_create_autocmd({ "BufWritePost", "BufModifiedSet" }, {
-    group = self.augroup,
-    buffer = buf,
-    callback = function()
-      local file = dv:file()
-      if not dv.h.closed and file and self:buffer() == buf then
-        self:chrome(file)
-      end
-    end,
-  })
+  local function chrome()
+    local file = dv:file()
+    if not dv.h.closed and file and self:buffer() == buf then
+      self:chrome(file)
+    end
+  end
+  vim.api.nvim_create_autocmd("BufWritePost", { group = self.augroup, buffer = buf, callback = chrome })
+  self.attached[buf].modified_au = modified.watch(self.augroup, buf, chrome)
 end
 
 -- take the mode's keys and decorations off a buffer
@@ -492,6 +491,9 @@ function Editor:_detach(buf)
     return
   end
   self.attached[buf] = nil
+  if att.modified_au then
+    pcall(vim.api.nvim_del_autocmd, att.modified_au)
+  end
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end

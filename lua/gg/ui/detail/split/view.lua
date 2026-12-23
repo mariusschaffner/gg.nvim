@@ -21,7 +21,7 @@
 --- stacked over both. A change made in one half (the one with the focus)
 --- reloads the other.
 local confirm = require("gg.ui.components.confirm")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local group_set = require("gg.ui.components.group_set")
 local layout = require("gg.ui.components.layout")
 local resolve = require("gg.ui.detail.split.resolve")
@@ -148,7 +148,7 @@ function View:_map(view)
   view.h:map_all(keys.toggle_detail_split, function()
     self:toggle()
   end, "Toggle the split")
-  for _, lhs in ipairs(picker.lhs_list(keys.focus_detail_split)) do
+  for _, lhs in ipairs(keymap.list(keys.focus_detail_split)) do
     view.h:map_all(lhs, function()
       if not self:focus_other() then
         -- one view: the key does what it does anywhere else

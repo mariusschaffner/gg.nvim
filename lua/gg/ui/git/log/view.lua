@@ -13,8 +13,8 @@ local act = require("gg.ui.git.act")
 local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
-local picker = require("gg.ui.components.picker")
+local host = require("gg.ui.runtime.host")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.log.render")
 local source = require("gg.ui.git.source")
 local upstream = require("gg.ui.git.upstream")
@@ -40,7 +40,7 @@ View.__index = View
 M.View = View
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the log screen on `ctx.stack`.
@@ -505,7 +505,7 @@ function View:_maps()
       self:open_commit(c)
     end
   end, "Diff of the commit")
-  for _, lhs in ipairs(picker.lhs_list(k.open_item)) do
+  for _, lhs in ipairs(keymap.list(k.open_item)) do
     vim.keymap.set("x", lhs, function()
       local first, last = vim.fn.line("v"), vim.fn.line(".")
       vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)

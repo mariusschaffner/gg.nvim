@@ -182,7 +182,7 @@ T["pure UI modules do not touch vim.api"] = function()
     "lua/gg/ui/git/signs/model.lua",
     "lua/gg/ui/detail" }
   -- under lua/gg/ui/detail everything but the windows is pure
-  local impure = { ["view.lua"] = true, ["host.lua"] = true, ["init.lua"] = true, ["edit.lua"] = true, ["editing.lua"] = true, ["fields.lua"] = true }
+  local impure = { ["view.lua"] = true, ["init.lua"] = true, ["fields.lua"] = true }
   local bad = {}
   for _, file in ipairs(sources()) do
     for _, prefix in ipairs(pure) do
@@ -198,7 +198,7 @@ end
 T["the diff viewer knows nothing about GitLab or git"] = function()
   local allowed = {
     "^gg%.diff$", "^gg%.ui%.diff%.", "^gg%.ui%.lib%.", "^gg%.ui%.components%.", "^gg%.ui%.highlights$",
-    "^gg%.ui%.detail%.host$", "^gg%.ui%.detail%.editing$", "^gg%.ui%.detail%.edit$",
+    "^gg%.ui%.runtime%.",
   }
   local bad = {}
   for _, file in ipairs(H.files("lua/gg/ui/diff", "%.lua$")) do
@@ -212,6 +212,29 @@ T["the diff viewer knows nothing about GitLab or git"] = function()
       end
     end
   end
+  eq(bad, {})
+end
+
+-- the shared parts of the UI, lowest first: each may require itself and what
+-- is before it, never a screen
+T["the shared UI parts do not require a screen"] = function()
+  local below = {
+    lib = { "lib" },
+    components = { "components", "lib", "highlights", "config" },
+    runtime = { "runtime", "components", "lib", "highlights", "config" },
+  }
+  local bad = {}
+  for part, allowed in pairs(below) do
+    for _, file in ipairs(H.files("lua/gg/ui/" .. part, "%.lua$")) do
+      for _, dep in ipairs(requires(H.read(file))) do
+        local sub = dep:match("^gg%.ui%.([%w_]+)")
+        if dep:match("^gg") and not (sub and vim.tbl_contains(allowed, sub)) then
+          table.insert(bad, file .. " -> " .. dep)
+        end
+      end
+    end
+  end
+  table.sort(bad)
   eq(bad, {})
 end
 

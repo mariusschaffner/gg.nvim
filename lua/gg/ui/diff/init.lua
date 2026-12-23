@@ -5,7 +5,7 @@
 --- the unchanged lines, its own annotations, keys and panes. The viewer
 --- itself knows nothing about GitLab or git; it requires only `gg.diff`,
 --- `gg.ui.lib`, `gg.ui.components`, `gg.ui.highlights` and the detail screen
---- host (`gg.ui.detail.host`, `editing`, `edit`).
+--- host (`gg.ui.runtime.host`, `editing`, `edit`).
 ---
 --- Pure parts (tested without windows): `model` (files, rows, pairs),
 --- `render`, `intraline`, `files` (the files pane). `viewed` stores the

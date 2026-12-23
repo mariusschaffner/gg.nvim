@@ -5,6 +5,8 @@
 ---
 --- Only these two keys are mapped in the edit buffer, so the view's own keys
 --- (`i`, `x`, `q`, the tab keys) cannot fire while editing.
+local keymap = require("gg.ui.lib.keymap")
+
 local M = {}
 
 ---@class gg.ui.TextEditOpts
@@ -26,7 +28,7 @@ local Edit = {}
 Edit.__index = Edit
 
 local function map(buf, modes, k, fn, desc)
-  for _, lhs in ipairs(require("gg.ui.components.picker").lhs_list(k)) do
+  for _, lhs in ipairs(keymap.list(k)) do
     vim.keymap.set(modes, lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
   end
 end

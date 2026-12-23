@@ -16,7 +16,7 @@ local doc = require("gg.ui.lib.doc")
 local git = require("gg.git")
 local header = require("gg.ui.detail.header")
 local line = require("gg.ui.lib.line")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local progress = require("gg.ui.git.operation.progress")
 local task = git.task
 
@@ -205,7 +205,7 @@ function M.spec(ctx, opts)
     end
     local buf = dv.mg:buffer(file.path)
     if not buf then
-      return act.refuse(("Take a side whole first ([%s] / [%s])"):format(picker.first_key(k.merge_ours_file) or "cO", picker.first_key(k.merge_theirs_file) or "cT"))
+      return act.refuse(("Take a side whole first ([%s] / [%s])"):format(keymap.first(k.merge_ours_file) or "cO", keymap.first(k.merge_theirs_file) or "cT"))
     end
     local function run()
       if vim.bo[buf].modified then
@@ -403,7 +403,7 @@ function M.spec(ctx, opts)
         if err then
           return done(nil, err)
         end
-        done(M.merge_of(root, v, state.labels, { ours = picker.first_key(k.merge_ours_file), theirs = picker.first_key(k.merge_theirs_file) }))
+        done(M.merge_of(root, v, state.labels, { ours = keymap.first(k.merge_ours_file), theirs = keymap.first(k.merge_theirs_file) }))
       end)
     end,
     badges = function(dv)
@@ -426,14 +426,14 @@ function M.spec(ctx, opts)
       return out
     end,
     hints = function(dv, file, own)
-      local stage_hint = { key = picker.first_key(k.merge_stage), desc = "Mark resolved" }
+      local stage_hint = { key = keymap.first(k.merge_stage), desc = "Mark resolved" }
       if file.status == "U" then
         if dv.mg:buffer(file.path) then
           return { own.ours, own.theirs, own.both, own.next, stage_hint }
         end
-        return { { key = picker.first_key(k.merge_ours_file), desc = "Ours" }, { key = picker.first_key(k.merge_theirs_file), desc = "Theirs" } }
+        return { { key = keymap.first(k.merge_ours_file), desc = "Ours" }, { key = keymap.first(k.merge_theirs_file), desc = "Theirs" } }
       end
-      return { own.next_file, own.split, { key = picker.first_key(k.merge_restore), desc = "Conflicts again" } }
+      return { own.next_file, own.split, { key = keymap.first(k.merge_restore), desc = "Conflicts again" } }
     end,
     actions = actions,
   }

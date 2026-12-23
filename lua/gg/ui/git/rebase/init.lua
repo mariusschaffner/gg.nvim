@@ -14,7 +14,7 @@ local git = require("gg.git")
 local model = require("gg.ui.git.rebase.model")
 local operation = require("gg.ui.git.operation")
 local progress = require("gg.ui.git.operation.progress")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 
 local task = git.task
 
@@ -26,7 +26,7 @@ local function alive(ctx)
 end
 
 local function key(ctx, name)
-  return picker.first_key(ctx.cfg.keymaps[name])
+  return keymap.first(ctx.cfg.keymaps[name])
 end
 
 local function short(sha)

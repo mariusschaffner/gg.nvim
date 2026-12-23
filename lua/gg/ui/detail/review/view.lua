@@ -18,15 +18,15 @@ local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local diff = require("gg.ui.diff")
 local doc = require("gg.ui.lib.doc")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local git = require("gg.git")
 local gg = require("gg.gitlab")
 local header = require("gg.ui.detail.header")
 local hint = require("gg.ui.lib.hint")
 local mr_render = require("gg.ui.detail.merge_request.render")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local position = require("gg.ui.detail.review.position")
 local source = require("gg.ui.detail.review.source")
 local submit = require("gg.ui.detail.review.submit")
@@ -49,7 +49,7 @@ local Review = {}
 Review.__index = Review
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the review of a merge request (called through `gg.ui.detail.review`).
@@ -354,7 +354,7 @@ function Review:_threads_pane(dv, width)
   local padded = doc.new()
   padded:blank()
   padded:append(d)
-  local open = picker.lhs_list(dv.h.keys.open_item)
+  local open = keymap.list(dv.h.keys.open_item)
   return padded,
     { { (" Threads %s "):format(dv.status == "ready" and count or ""), "GitlabDetailTabActive" } },
     open[#open] and hint.chunks({ { key = open[#open], desc = "Open" } }) or ""

@@ -2,10 +2,10 @@
 --- description), a field edited in an overlay (a title, a date) or chosen
 --- from a list (people, labels, a milestone, a branch), the lists to choose
 --- from loaded once per view, and cursor hints. Every
---- change goes through `gg.ui.detail.edit.run`.
+--- change goes through `gg.ui.runtime.edit.run`.
 local chooser = require("gg.ui.components.select")
 local composer = require("gg.ui.components.composer")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local field_edit = require("gg.ui.components.field_edit")
 local text_edit = require("gg.ui.components.text_edit")
 

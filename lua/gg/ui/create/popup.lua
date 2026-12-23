@@ -21,7 +21,7 @@ local highlights = require("gg.ui.highlights")
 local layout = require("gg.ui.components.layout")
 local create_layout = require("gg.ui.create.layout")
 local model = require("gg.ui.create.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local placeholders = require("gg.ui.create.placeholders")
 
 local M = {}
@@ -105,7 +105,7 @@ local SIDE_WIN_OPTS = {
 }
 
 local function first_key(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- The float name of field `id`.
@@ -295,7 +295,7 @@ end
 
 ---@private
 function Popup:_map(buf, modes, k, fn, desc)
-  for _, lhs in ipairs(picker.lhs_list(k)) do
+  for _, lhs in ipairs(keymap.list(k)) do
     vim.keymap.set(modes, lhs, fn, { buffer = buf, silent = true, desc = desc })
   end
 end

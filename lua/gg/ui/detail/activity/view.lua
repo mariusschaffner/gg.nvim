@@ -6,12 +6,12 @@
 local avatar = require("gg.ui.lib.avatar")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local gg = require("gg.gitlab")
 local model = require("gg.ui.detail.activity.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.detail.activity.render")
 
 local M = {}
@@ -116,7 +116,7 @@ function Tab:_hint(info, lnum, rows)
     return nil
   end
   local k = self.host.keys
-  local fk = require("gg.ui.components.picker").first_key
+  local fk = keymap.first
   local parts = {}
   if self:_open() then
     table.insert(parts, { fk(k.reply), "reply" })
@@ -442,7 +442,7 @@ function Tab:render()
     })
   end
   local k = self.host.keys
-  local open = picker.lhs_list(k.open_item)
+  local open = keymap.list(k.open_item)
   local d = render.render({
     width = self.host:content_width(),
     status = self.status == "idle" and "loading" or self.status,
@@ -452,12 +452,12 @@ function Tab:render()
     me = self.me,
     utc_offset = date.utc_offset(),
     user_colors = self.host.cfg.user_colors,
-    keys = { expand = open[#open], fold = picker.first_key(k.toggle_fold) },
+    keys = { expand = open[#open], fold = keymap.first(k.toggle_fold) },
   })
   -- the collapsed comment box, pinned to the bottom of the tab
   local dock = self:_open() and self.status == "ready" and render.dock({
     initials = avatar.initials(self.me_name or self.me or "you"),
-    key = picker.first_key(k.comment),
+    key = keymap.first(k.comment),
   }, self.host:content_width() - 2) or nil
   self.host:set_dock(o.tab, dock)
   self.host:set_content(o.tab, d)

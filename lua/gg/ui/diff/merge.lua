@@ -22,11 +22,11 @@
 local align = require("gg.ui.diff.align")
 local conflict = require("gg.ui.diff.conflict")
 local doc = require("gg.ui.lib.doc")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local hint = require("gg.ui.lib.hint")
 local line = require("gg.ui.lib.line")
 local modified = require("gg.ui.components.modified")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.diff.render")
 
 local M = {}
@@ -106,7 +106,7 @@ function M.new(dv)
 end
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- True when `file` is shown in the merge layout.
@@ -236,7 +236,7 @@ end
 -- map `lhs` in the result buffer, keeping the user's own mapping to put back
 local function map_kept(st, buf, key, fn, desc)
   local att = st.attached[buf]
-  for _, lhs in ipairs(picker.lhs_list(key)) do
+  for _, lhs in ipairs(keymap.list(key)) do
     if att.maps[lhs] == nil then
       local old
       vim.api.nvim_buf_call(buf, function()

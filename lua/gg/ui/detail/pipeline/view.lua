@@ -14,16 +14,16 @@
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local doc = require("gg.ui.lib.doc")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local gg = require("gg.gitlab")
 local graph = require("gg.ui.detail.pipeline.graph")
 local header = require("gg.ui.detail.header")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local layout = require("gg.ui.components.layout")
 local log_model = require("gg.ui.detail.pipeline.log_model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local status = require("gg.ui.detail.pipeline.status")
 
 local M = {}
@@ -247,14 +247,14 @@ end
 
 ---@private
 function View:_map(name, fn, desc)
-  for _, lhs in ipairs(picker.lhs_list(self.h.keys[name])) do
+  for _, lhs in ipairs(keymap.list(self.h.keys[name])) do
     vim.keymap.set("n", lhs, fn, { buffer = self.buf, nowait = true, silent = true, desc = desc })
   end
 end
 
 ---@private
 function View:_unmap(name)
-  for _, lhs in ipairs(picker.lhs_list(self.h.keys[name])) do
+  for _, lhs in ipairs(keymap.list(self.h.keys[name])) do
     pcall(vim.keymap.del, "n", lhs, { buffer = self.buf })
   end
 end
@@ -703,35 +703,35 @@ function View:render_header()
   local hints = {}
   if self.mode == "graph" then
     local function pair(a, b)
-      local ka, kb = picker.first_key(k[a]), picker.first_key(k[b])
+      local ka, kb = keymap.first(k[a]), keymap.first(k[b])
       return ka and kb and (ka .. "/" .. kb) or ka or kb
     end
     hints = {
       { key = pair("graph_left", "graph_right"), desc = "Stage" },
       { key = pair("graph_down", "graph_up"), desc = "Job" },
-      { key = picker.first_key(k.log_focus), desc = "Log" },
+      { key = keymap.first(k.log_focus), desc = "Log" },
     }
     -- the job actions that apply to the selected job
     local can = self.status == "ready" and self:_can() or {}
     if can.retry_job then
-      table.insert(hints, { key = picker.first_key(k.retry_job), desc = "Retry" })
+      table.insert(hints, { key = keymap.first(k.retry_job), desc = "Retry" })
     end
     if can.play_job and (self:_job() or {}).playable ~= false then
-      table.insert(hints, { key = picker.first_key(k.play_job), desc = "Play" })
+      table.insert(hints, { key = keymap.first(k.play_job), desc = "Play" })
     end
     if can.cancel_job then
-      table.insert(hints, { key = picker.first_key(k.cancel_job), desc = "Cancel" })
+      table.insert(hints, { key = keymap.first(k.cancel_job), desc = "Cancel" })
     end
   else
-    hints = { { key = picker.first_key(k.graph_back), desc = "Graph" } }
+    hints = { { key = keymap.first(k.graph_back), desc = "Graph" } }
   end
   -- the pipeline actions that apply
   local pcan = self.status == "ready" and self:_can() or {}
   if pcan.retry_pipeline then
-    table.insert(hints, { key = picker.first_key(k.retry_pipeline), desc = "Retry failed" })
+    table.insert(hints, { key = keymap.first(k.retry_pipeline), desc = "Retry failed" })
   end
   if pcan.cancel_pipeline then
-    table.insert(hints, { key = picker.first_key(k.cancel_pipeline), desc = "Cancel pipeline" })
+    table.insert(hints, { key = keymap.first(k.cancel_pipeline), desc = "Cancel pipeline" })
   end
   hints = vim.tbl_filter(function(x)
     return x.key ~= nil
@@ -761,7 +761,7 @@ function View:_log_chrome()
   h:set_title(title)
   local k = h.keys
   local hints = {
-    { key = picker.first_key(k.log_follow), desc = "Follow" },
+    { key = keymap.first(k.log_follow), desc = "Follow" },
     { key = "/", desc = "Search" },
   }
   h:set_hints("main", hints)

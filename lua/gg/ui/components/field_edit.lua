@@ -5,6 +5,8 @@
 --- mode) or leaving the window cancels. What is chosen rather than typed
 --- (people, labels, a milestone, a branch) goes through
 --- `gg.ui.components.select` instead.
+local keymap = require("gg.ui.lib.keymap")
+
 local M = {}
 
 M.MIN_WIDTH = 24
@@ -40,7 +42,7 @@ function M.place(col, width, limit)
 end
 
 local function keys_of(k)
-  return require("gg.ui.components.picker").lhs_list(k)
+  return keymap.list(k)
 end
 
 --- Open the overlay (it takes the focus, in insert mode at the end).

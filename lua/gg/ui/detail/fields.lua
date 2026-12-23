@@ -1,12 +1,12 @@
 --- The field editors the issue, merge request and milestone views share:
 --- title, people (assignees, reviewers), labels, milestone, dates and the
 --- target branch. What is typed (a title, a date) is edited in an overlay
---- over its field (`gg.ui.detail.editing.field`); what is chosen (people,
+--- over its field (`gg.ui.runtime.editing.field`); what is chosen (people,
 --- labels, a milestone, a branch) in a filtered list over it
---- (`gg.ui.detail.editing.choice`). Either way the result is a payload.
+--- (`gg.ui.runtime.editing.choice`). Either way the result is a payload.
 local chooser = require("gg.ui.components.select")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local gg = require("gg.gitlab")
 local ref_picker = require("gg.ui.create.ref_picker")

@@ -20,9 +20,9 @@ local gdiff = require("gg.diff")
 local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local model = require("gg.ui.git.status.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local operation = require("gg.ui.git.operation")
 local progress = require("gg.ui.git.operation.progress")
 local rebase = require("gg.ui.git.rebase")
@@ -61,7 +61,7 @@ View.__index = View
 M.View = View
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the status screen on `ctx.stack` (as its first screen, or on top).
@@ -1236,7 +1236,7 @@ function View:_maps()
     h:map_all(key, fn, desc)
   end
   local function v(key, fn, desc)
-    for _, lhs in ipairs(picker.lhs_list(key)) do
+    for _, lhs in ipairs(keymap.list(key)) do
       vim.keymap.set("x", lhs, function()
         local first, last = vim.fn.line("v"), vim.fn.line(".")
         vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)

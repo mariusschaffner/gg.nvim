@@ -8,20 +8,20 @@
 --- reopen.
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local fields = require("gg.ui.detail.fields")
 local detail_table = require("gg.ui.components.detail_table")
 local doc = require("gg.ui.lib.doc")
 local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local issues_model = require("gg.ui.issues.model")
 local issues_render = require("gg.ui.issues.render")
 local markdown = require("gg.ui.lib.markdown")
 local mr_model = require("gg.ui.merge_requests.model")
 local mr_render = require("gg.ui.merge_requests.render")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.detail.milestone.render")
 
 local M = {}
@@ -382,8 +382,8 @@ function View:render()
   local date_hints = editable and vim.tbl_filter(function(x)
     return x.key ~= nil
   end, {
-    { key = picker.first_key(k.edit_start_date), desc = "Start" },
-    { key = picker.first_key(k.edit_due_date), desc = "Due" },
+    { key = keymap.first(k.edit_start_date), desc = "Start" },
+    { key = keymap.first(k.edit_due_date), desc = "Due" },
   }) or {}
   h:set_header(body, title, #date_hints > 0 and require("gg.ui.lib.hint").chunks(date_hints) or nil)
   if h:has_sidebar() then
@@ -422,7 +422,7 @@ function View:render()
     error = self.issues.error,
     no_tabs = true,
     label_hl = highlights.label,
-    retry_key = picker.first_key(h.keys.refresh) or false,
+    retry_key = keymap.first(h.keys.refresh) or false,
   }))
 
   local mr_mdl
@@ -439,11 +439,11 @@ function View:render()
     summaries = self.summaries,
     user_colors = self.ctx.cfg.user_colors,
     no_tabs = true,
-    retry_key = picker.first_key(h.keys.refresh) or false,
+    retry_key = keymap.first(h.keys.refresh) or false,
   }))
 
-  local open = picker.first_key(k.open_item)
-  local ek = picker.first_key(k.edit)
+  local open = keymap.first(k.open_item)
+  local ek = keymap.first(k.edit)
   h:set_hints("description", editable and ek and { { key = ek, desc = "Edit" } } or {})
   h:set_hints("work_items", { { key = open, desc = "Issue" } })
   h:set_hints("merge_requests", { { key = open, desc = "Merge request" } })

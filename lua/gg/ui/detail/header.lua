@@ -1,4 +1,4 @@
---- The header of a detail view, and the titles of its windows. Pure.
+--- The header of a detail view. Pure.
 ---
 --- The header is a bordered float. Its border title carries the breadcrumb
 --- on the left and meta text on the right; its body has the title line
@@ -13,7 +13,6 @@ local M = {}
 M.FILL = "─"
 M.BORDER_HL = "GitlabDetailBorder"
 M.MIN_CRUMB = 20
-M.TAB_SEP = "·" -- between the tab titles
 
 ---@alias gg.ui.Segs { [1]: string, [2]: string|nil }[]
 
@@ -83,30 +82,6 @@ function M.border_title(width, crumb, ref, meta)
       table.insert(out, { s[1], s[2] or "GitlabDetailMeta" })
     end
     table.insert(out, { " ", "GitlabDetailMeta" })
-  end
-  return out
-end
-
----@class gg.ui.TabSpec
----@field key string
----@field label string
----@field count? integer|string
-
---- Tab bar chunks for a window title: " Description · Activity 12 ",
---- starting right after the border's corner like " Table " in the picker.
---- The active tab in the picker's title colour, the others gray (no
---- background), a gray `TAB_SEP` between them.
----@param tabs gg.ui.TabSpec[]
----@param active string
----@return gg.ui.Chunk[]
-function M.tabs_title(tabs, active)
-  local out = {}
-  for i, t in ipairs(tabs) do
-    if i > 1 then
-      table.insert(out, { M.TAB_SEP, "GitlabDetailTab" })
-    end
-    local label = t.count ~= nil and ("%s %s"):format(t.label, tostring(t.count)) or t.label
-    table.insert(out, { " " .. label .. " ", t.key == active and "GitlabDetailTabActive" or "GitlabDetailTab" })
   end
   return out
 end

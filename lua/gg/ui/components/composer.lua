@@ -6,6 +6,8 @@
 --- `submit` (`<C-s>`) posts, `submit_resolve` (`<C-r>`) posts and resolves
 --- (replies to a resolvable thread), `cancel_edit` (`<Esc>` in normal mode)
 --- or leaving the window cancels.
+local complete = require("gg.ui.lib.complete")
+local keymap = require("gg.ui.lib.keymap")
 local hint = require("gg.ui.lib.hint")
 
 local M = {}
@@ -40,11 +42,11 @@ local Composer = {}
 Composer.__index = Composer
 
 local function lhs(k)
-  return require("gg.ui.components.picker").lhs_list(k)
+  return keymap.list(k)
 end
 
 local function first(k)
-  return require("gg.ui.components.picker").first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the composer (it takes the focus, in insert mode).
@@ -206,7 +208,7 @@ function Composer:_mention()
   if not at then
     return
   end
-  local items = require("gg.ui.detail.edits").match(query, self.opts.mentions())
+  local items = complete.match(query, self.opts.mentions())
   self.last_items = items
   if #items > 0 and vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
     vim.fn.complete(at + 1, vim.tbl_map(function(c)

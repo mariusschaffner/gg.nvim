@@ -21,6 +21,7 @@ local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.merge_requests.model")
+local keymap = require("gg.ui.lib.keymap")
 local picker = require("gg.ui.components.picker")
 local project = require("gg.ui.project")
 local queue = require("gg.ui.components.queue")
@@ -249,7 +250,7 @@ function View:_output()
     error = self.err_msg,
     loaded = self.loaded,
     truncated = self.truncated and self.cfg.limit or nil,
-    retry_key = picker.first_key(self.keys.refresh) or false,
+    retry_key = keymap.first(self.keys.refresh) or false,
     summaries = self:_summaries(),
     user_colors = self.cfg.user_colors,
     me = self.me,
@@ -428,7 +429,7 @@ end
 ---@private
 function View:_footer()
   local hints = {}
-  local k = picker.first_key
+  local k = keymap.first
   if k(self.keys.inspect_mr) then
     table.insert(hints, { key = k(self.keys.inspect_mr), desc = "Merge Request" })
   end

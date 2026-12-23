@@ -18,12 +18,12 @@
 ---
 --- Like the rest of the viewer it knows nothing about git or GitLab.
 local doc = require("gg.ui.lib.doc")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local live = require("gg.ui.diff.live")
 local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
 local modified = require("gg.ui.components.modified")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 
 local M = {}
 
@@ -61,7 +61,7 @@ local Editor = {}
 Editor.__index = Editor
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- The edit mode of viewer `dv` (off).

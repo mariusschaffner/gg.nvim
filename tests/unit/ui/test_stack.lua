@@ -3,7 +3,7 @@ local D = require("tests.support.ui_data")
 local H = require("tests.helpers")
 local config = require("gg.ui.config")
 local doc = require("gg.ui.lib.doc")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local view = require("gg.ui.issues.view")
 local eq = MiniTest.expect.equality
 

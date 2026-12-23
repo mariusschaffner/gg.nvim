@@ -11,12 +11,13 @@
 ---
 --- A detail view is a screen of the picker's stack: `host.screen` is what
 --- the view hands to `stack:push`.
+local keymap = require("gg.ui.lib.keymap")
 local float = require("gg.ui.components.float")
 local doc = require("gg.ui.lib.doc")
 local float_group = require("gg.ui.components.float_group")
-local header = require("gg.ui.detail.header")
 local hint = require("gg.ui.lib.hint")
 local layout = require("gg.ui.components.layout")
+local tabline = require("gg.ui.components.tabs")
 
 local M = {}
 
@@ -77,7 +78,7 @@ local Host = {}
 Host.__index = Host
 
 local function map(buf, k, fn, desc)
-  for _, lhs in ipairs(require("gg.ui.components.picker").lhs_list(k)) do
+  for _, lhs in ipairs(keymap.list(k)) do
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
   end
 end
@@ -323,7 +324,7 @@ function Host:map_later(key, name, desc, what)
   self:map(key, self.keys[name], function()
     vim.notify(("gg.ui: %s is not available yet"):format(what), vim.log.levels.INFO)
   end, desc)
-  return { key = require("gg.ui.components.picker").first_key(self.keys[name]), desc = desc }
+  return { key = keymap.first(self.keys[name]), desc = desc }
 end
 
 --- An edit starts: the content box turns orange for a text edit, its
@@ -338,7 +339,7 @@ function Host:begin_edit(e)
   if e.kind == "composer" or e.kind == "choice" then
     self._edit_footer = ""
   else
-    local pk = require("gg.ui.components.picker").first_key
+    local pk = keymap.first
     local hints = { { key = pk(self.keys.submit), desc = "Save" }, { key = pk(self.keys.cancel_edit), desc = "Cancel" } }
     self._edit_footer = hint.chunks(vim.tbl_filter(function(h)
       return h.key ~= nil
@@ -486,7 +487,7 @@ function Host:_chrome()
   if not win or not vim.api.nvim_win_is_valid(win) then
     return
   end
-  local title = self.named_tabs and header.tabs_title(self.tabs, self.active) or (self._title or " ")
+  local title = self.named_tabs and tabline.title(self.tabs, self.active) or (self._title or " ")
   local hints = self._footers[self.active]
   local footer = hints and #hints > 0 and hint.chunks(hints) or nil
   local tail = self._tails and self._tails[self.active]

@@ -22,6 +22,7 @@
 local float = require("gg.ui.components.float")
 local float_group = require("gg.ui.components.float_group")
 local hint = require("gg.ui.lib.hint")
+local keymap = require("gg.ui.lib.keymap")
 local layout = require("gg.ui.components.layout")
 local list_buffer = require("gg.ui.components.list_buffer")
 local prompt = require("gg.ui.components.prompt")
@@ -31,7 +32,7 @@ local M = {}
 
 -- the filter box's border title: `[/] <label>` (no key: just the label)
 local function filter_title(keys, label)
-  local fkey = M.first_key(keys.focus_filter)
+  local fkey = keymap.first(keys.focus_filter)
   return fkey and hint.chunks({ { key = fkey, desc = label } }, { desc_hl = "GitlabPickerTitle" }) or (" %s "):format(label)
 end
 
@@ -89,28 +90,8 @@ local function stack()
   return { filter = r[1], table = r[2] }
 end
 
---- Every lhs of a keymap option (a string, a list, or false).
----@param k gg.ui.Keymap|nil
----@return string[]
-function M.lhs_list(k)
-  if not k then
-    return {}
-  end
-  if type(k) == "table" then
-    return k
-  end
-  return { k }
-end
-
---- The key shown in hints for a keymap option (its first lhs).
----@param k gg.ui.Keymap|nil
----@return string|nil
-function M.first_key(k)
-  return M.lhs_list(k)[1]
-end
-
 local function map(buf, modes, k, fn, desc)
-  for _, lhs in ipairs(M.lhs_list(k)) do
+  for _, lhs in ipairs(keymap.list(k)) do
     vim.keymap.set(modes, lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
   end
 end
@@ -291,7 +272,7 @@ function Picker:activate(view)
   self.active = view
   self:add(view)
   for _, m in ipairs(view:keymaps()) do
-    for _, lhs in ipairs(M.lhs_list(m[1])) do
+    for _, lhs in ipairs(keymap.list(m[1])) do
       vim.keymap.set("n", lhs, m[2], { buffer = buf, nowait = true, silent = true, desc = m[3] })
       table.insert(self._view_maps, lhs)
     end

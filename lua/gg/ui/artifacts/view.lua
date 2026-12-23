@@ -28,6 +28,7 @@ local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.artifacts.model")
 local paths = require("gg.ui.artifacts.paths")
+local keymap = require("gg.ui.lib.keymap")
 local picker = require("gg.ui.components.picker")
 local project = require("gg.ui.project")
 local queue = require("gg.ui.components.queue")
@@ -382,7 +383,7 @@ function View:_output()
     now = os.time(),
     utc_offset = self.utc_offset,
     error = self.err_msg,
-    retry_key = picker.first_key(self.keys.refresh) or false,
+    retry_key = keymap.first(self.keys.refresh) or false,
     icon_of = self:_icon_of(),
   })
 end
@@ -425,7 +426,7 @@ function View:_title()
   end
   local tree = self.tree
   if tree and (tree.total > #tree.roots or self.next_cursor) then
-    local key = picker.first_key(self.keys.next_page)
+    local key = keymap.first(self.keys.next_page)
     if key then
       return (" Table · %d pipelines · [%s] more "):format(#tree.roots, key)
     end
@@ -435,7 +436,7 @@ end
 
 ---@private
 function View:_footer()
-  local k = picker.first_key
+  local k = keymap.first
   local hints = {}
   for _, h in ipairs({ { self.keys.download, "Download" }, { self.keys.open_file, "Open in buffer" }, { self.keys.yank_path, "Copy path" } }) do
     if k(h[1]) then

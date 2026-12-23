@@ -6,6 +6,7 @@
 --- without an `origin` it asks which remote. A branch that has diverged
 --- from its upstream (after a rebase) is force-pushed after asking, and
 --- only if the upstream is still where it was last fetched.
+local keymap = require("gg.ui.lib.keymap")
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
@@ -114,7 +115,7 @@ function M.force_push(ctx, branch, remote, upstream, expect, done)
     end
     if err then
       if err.kind == "conflict" then
-        local key = require("gg.ui.components.picker").first_key(require("gg.ui.config").get().keymaps.git_fetch) or "f"
+        local key = keymap.first(require("gg.ui.config").get().keymaps.git_fetch) or "f"
         act.refuse(("%s changed since the last fetch: [%s] fetch and look first"):format(upstream, key))
       else
         act.refuse(act.failure("Push", err))

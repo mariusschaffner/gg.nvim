@@ -9,7 +9,7 @@
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local progress = require("gg.ui.git.operation.progress")
 
 local M = {}
@@ -19,7 +19,7 @@ local function alive(ctx)
 end
 
 local function key(ctx, name)
-  return ctx.cfg and picker.first_key(ctx.cfg.keymaps[name]) or nil
+  return ctx.cfg and keymap.first(ctx.cfg.keymaps[name]) or nil
 end
 
 local function noun(op)

@@ -18,19 +18,19 @@
 --- the box shows the file's own buffer with the diff drawn around it.
 local confirm = require("gg.ui.components.confirm")
 local doc = require("gg.ui.lib.doc")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local editor = require("gg.ui.diff.editor")
-local editing = require("gg.ui.detail.editing")
+local editing = require("gg.ui.runtime.editing")
 local files_pane = require("gg.ui.diff.files")
 local float = require("gg.ui.components.float")
 local gdiff = require("gg.diff")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local layout = require("gg.ui.components.layout")
 local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.diff.render")
 local viewed = require("gg.ui.diff.viewed")
 
@@ -117,7 +117,7 @@ View.TAB = M.TAB
 View.PANE_WIN_OPTS = M.PANE_WIN_OPTS
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 M.first_key = fk
 
@@ -212,7 +212,7 @@ end
 -- `map(key, fn, desc)` for buffer `buf` in normal mode
 local function buf_mapper(buf)
   return function(key, fn, desc)
-    for _, lhs in ipairs(picker.lhs_list(key)) do
+    for _, lhs in ipairs(keymap.list(key)) do
       vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
     end
   end
@@ -646,7 +646,7 @@ function View:_side()
     collapsed = self.collapsed,
   }))
   local k = h.keys
-  local open = picker.lhs_list(k.open_item)
+  local open = keymap.list(k.open_item)
   local own = { open = { key = open[#open], desc = "Open" } }
   local hints = self.spec.files_hints and self.spec.files_hints(self, own) or { own.open }
   hints = vim.tbl_filter(function(x)
@@ -734,7 +734,7 @@ function View:_box_setup(key, win, name)
   local buf = h:buf(key)
   for _, a in ipairs(self.spec.actions or {}) do
     if a.visual then
-      for _, lhs in ipairs(picker.lhs_list(a.key)) do
+      for _, lhs in ipairs(keymap.list(a.key)) do
         vim.keymap.set("x", lhs, function()
           local first, last = vim.fn.line("v"), vim.fn.line(".")
           vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)

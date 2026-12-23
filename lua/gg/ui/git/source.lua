@@ -14,7 +14,7 @@ local task = git.task
 local header = require("gg.ui.detail.header")
 local line = require("gg.ui.lib.line")
 local model = require("gg.ui.git.status.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local text = require("gg.ui.lib.text")
 
 local M = {}
@@ -625,7 +625,7 @@ function M.spec(ctx, opts)
   local own = {}
   for _, a in ipairs(actions) do
     if a.hint ~= false then
-      table.insert(own, { key = picker.first_key(a.key), desc = a.desc })
+      table.insert(own, { key = keymap.first(a.key), desc = a.desc })
     end
   end
 

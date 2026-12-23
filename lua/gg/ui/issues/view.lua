@@ -18,6 +18,7 @@ local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.issues.model")
 local paginate = require("gg.ui.issues.paginate")
+local keymap = require("gg.ui.lib.keymap")
 local picker = require("gg.ui.components.picker")
 local project = require("gg.ui.project")
 local render = require("gg.ui.issues.render")
@@ -227,7 +228,7 @@ function View:render()
     error = self.err_msg,
     loaded = self.loaded,
     truncated = self.truncated and self.cfg.limit or nil,
-    retry_key = picker.first_key(self.keys.refresh) or false,
+    retry_key = keymap.first(self.keys.refresh) or false,
     label_hl = highlights.label,
   })
   self.rendered = r
@@ -266,7 +267,7 @@ end
 ---@private
 function View:_footer()
   local hints = {}
-  local k = picker.first_key
+  local k = keymap.first
   -- like the Milestone column: only when some loaded issue has a milestone
   if k(self.keys.inspect_milestone) and self.model and self.model.has_milestones then
     table.insert(hints, { key = k(self.keys.inspect_milestone), desc = "Milestone" })

@@ -8,14 +8,14 @@
 --- title, `ga` assignees, `gl` labels, `gM` milestone, `gs` / `gd` dates.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local fields = require("gg.ui.detail.fields")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local doc = require("gg.ui.lib.doc")
 local markdown = require("gg.ui.lib.markdown")
 local render = require("gg.ui.detail.issue.render")
@@ -124,8 +124,8 @@ function View:_edit_keys()
     self:toggle_task()
   end, "Toggle the task")
   self.task_hint = editing.cursor_hint(h, "description", function(info)
-    if info.kind == "task" and self:_open() and picker.first_key(k.toggle_task) then
-      return { { "[" .. picker.first_key(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
+    if info.kind == "task" and self:_open() and keymap.first(k.toggle_task) then
+      return { { "[" .. keymap.first(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
     end
   end)
   local all = {
@@ -568,7 +568,7 @@ end
 function View:_hint_keys()
   local out = {}
   for name, v in pairs(self.h.keys) do
-    out[name] = picker.first_key(v)
+    out[name] = keymap.first(v)
   end
   return out
 end
@@ -585,7 +585,7 @@ function View:render()
   if h:has_sidebar() then
     h:set_sidebar(render.sidebar(data, h:sidebar_width()))
   end
-  local ek = picker.first_key(h.keys.edit)
+  local ek = keymap.first(h.keys.edit)
   h:set_hints("description", self:_open() and ek and { { key = ek, desc = "Edit" } } or {})
   local d
   if self.status == "error" then

@@ -135,7 +135,7 @@ T["regions: sidebar fields, header title, appended docs"] = function()
 end
 
 T["header: tabs title"] = function()
-  local t = header.tabs_title({ { key = "a", label = "Description" }, { key = "b", label = "Activity", count = 12 } }, "b")
+  local t = require("gg.ui.components.tabs").title({ { key = "a", label = "Description" }, { key = "b", label = "Activity", count = 12 } }, "b")
   -- right after the border corner, like " Table " in the picker
   eq(joined(t), " Description · Activity 12 ")
   eq(t[2], { "·", "GitlabDetailTab" }) -- a gray separator between the titles

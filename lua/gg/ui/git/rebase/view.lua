@@ -11,9 +11,9 @@ local confirm = require("gg.ui.components.confirm")
 local effect = require("gg.ui.git.rebase.effect")
 local git = require("gg.git")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local model = require("gg.ui.git.rebase.model")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.rebase.render")
 local source = require("gg.ui.git.source")
 
@@ -70,7 +70,7 @@ View.__index = View
 M.View = View
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the editor on `ctx.stack`.
@@ -550,7 +550,7 @@ function View:_maps()
     h:map_all(key, fn, desc)
   end
   local function v(key, fn, desc)
-    for _, lhs in ipairs(picker.lhs_list(key)) do
+    for _, lhs in ipairs(keymap.list(key)) do
       vim.keymap.set("x", lhs, function()
         local a, b = vim.fn.line("v"), vim.fn.line(".")
         vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)

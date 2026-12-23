@@ -1,7 +1,7 @@
 --- A document: buffer lines, their highlights and per-line metadata. Pure.
 ---
 --- The detail views render every pane (header, tab content, sidebar) into a
---- document first; `gg.ui.detail.host` writes it into a buffer.
+--- document first; `gg.ui.runtime.host` writes it into a buffer.
 local line = require("gg.ui.lib.line")
 local text = require("gg.ui.lib.text")
 

@@ -9,8 +9,8 @@ local confirm = require("gg.ui.components.confirm")
 local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
-local picker = require("gg.ui.components.picker")
+local host = require("gg.ui.runtime.host")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.branches.render")
 
 local M = {}
@@ -27,7 +27,7 @@ View.__index = View
 M.View = View
 
 local function fk(k)
-  return picker.first_key(k)
+  return keymap.first(k)
 end
 
 --- Open the branches screen on `ctx.stack`.

@@ -2,7 +2,7 @@
 -- helpers.
 local H = require("tests.helpers")
 local confirm = require("gg.ui.components.confirm")
-local edit = require("gg.ui.detail.edit")
+local edit = require("gg.ui.runtime.edit")
 local task = require("gg.core.task")
 local sel = require("tests.support.select")
 local eq = MiniTest.expect.equality

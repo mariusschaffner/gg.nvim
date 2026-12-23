@@ -11,8 +11,8 @@
 --- approve / merge / draft / close / check out locally.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
-local edit = require("gg.ui.detail.edit")
-local editing = require("gg.ui.detail.editing")
+local edit = require("gg.ui.runtime.edit")
+local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local fields = require("gg.ui.detail.fields")
 local changes = require("gg.ui.detail.merge_request.changes")
@@ -22,9 +22,9 @@ local date = require("gg.ui.lib.date")
 local doc = require("gg.ui.lib.doc")
 local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
-local host = require("gg.ui.detail.host")
+local host = require("gg.ui.runtime.host")
 local list_buffer = require("gg.ui.components.list_buffer")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local pipelines = require("gg.ui.pipelines.view")
 local render = require("gg.ui.detail.merge_request.render")
 
@@ -153,7 +153,7 @@ function M.open(ctx, item, opts)
     local info = self.h:current()
     self:review(info and info.kind == "file" and info.path or nil)
   end, "Open the file")
-  self.file_hint = { key = picker.first_key(k.open_item), desc = "File" }
+  self.file_hint = { key = keymap.first(k.open_item), desc = "File" }
   self:load()
   return self
 end
@@ -169,8 +169,8 @@ function View:_edit_keys()
     self:toggle_task()
   end, "Toggle the task")
   editing.cursor_hint(h, "description", function(info)
-    if info.kind == "task" and self:_open() and picker.first_key(k.toggle_task) then
-      return { { "[" .. picker.first_key(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
+    if info.kind == "task" and self:_open() and keymap.first(k.toggle_task) then
+      return { { "[" .. keymap.first(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
     end
   end)
   for _, m in ipairs({
@@ -614,7 +614,7 @@ function View:_mount_pipelines()
   h:map(tab, k.next_page, function()
     ctrl:next_page()
   end, "Load more")
-  h:set_hints(tab, { { key = picker.first_key(k.open_item), desc = "Pipeline" } })
+  h:set_hints(tab, { { key = keymap.first(k.open_item), desc = "Pipeline" } })
 end
 
 ---@private
@@ -748,7 +748,7 @@ function View:_data()
     chip_hl = highlights.chip,
     user_colors = self.ctx.cfg.user_colors,
     me = self.me or self.activity.me,
-    pipeline_key = picker.first_key(self.h.keys.goto_pipeline) or nil,
+    pipeline_key = keymap.first(self.h.keys.goto_pipeline) or nil,
     keys = self:_hint_keys(),
     editing = self.h.editing and self.h.editing.id or nil,
     split = self.in_split ~= nil and self.in_split() or false,
@@ -759,7 +759,7 @@ end
 function View:_hint_keys()
   local out = {}
   for name, v in pairs(self.h.keys) do
-    out[name] = picker.first_key(v)
+    out[name] = keymap.first(v)
   end
   return out
 end
@@ -809,9 +809,9 @@ function View:render()
     user_colors = self.ctx.cfg.user_colors,
   }))
   local k = h.keys
-  local ek = picker.first_key(h.keys.edit)
+  local ek = keymap.first(h.keys.edit)
   h:set_hints("description", self:_open() and ek and { { key = ek, desc = "Edit" } } or {})
-  h:set_hints("changes", { self.file_hint, { key = picker.first_key(k.review), desc = "Review" } })
+  h:set_hints("changes", { self.file_hint, { key = keymap.first(k.review), desc = "Review" } })
   h:set_hints("commits", {})
   self:_tabs()
   if self.activity.status ~= "idle" then

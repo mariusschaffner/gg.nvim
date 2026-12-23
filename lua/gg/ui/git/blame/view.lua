@@ -13,7 +13,7 @@ local act = require("gg.ui.git.act")
 local git = require("gg.git")
 local hint = require("gg.ui.lib.hint")
 local highlights = require("gg.ui.highlights")
-local picker = require("gg.ui.components.picker")
+local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.blame.render")
 
 local M = {}
@@ -243,7 +243,7 @@ end
 ---@private
 function View:_statusline()
   local k = self.cfg.keymaps
-  local fk = picker.first_key
+  local fk = keymap.first
   local hints = {
     { key = fk(k.open_item), desc = "Diff" },
     { key = fk(k.git_log), desc = "History" },
@@ -276,7 +276,7 @@ end
 function View:_maps()
   local k = self.cfg.keymaps
   local function m(key, fn, desc)
-    for _, lhs in ipairs(picker.lhs_list(key)) do
+    for _, lhs in ipairs(keymap.list(key)) do
       vim.keymap.set("n", lhs, fn, { buffer = self.buf, nowait = true, silent = true, desc = "gg: " .. desc })
     end
   end

@@ -5,6 +5,7 @@ local graph = require("gg.ui.git.graph")
 local header = require("gg.ui.detail.header")
 local hunks = require("gg.ui.git.hunks")
 local line = require("gg.ui.lib.line")
+local log_render = require("gg.ui.git.log.render")
 local model = require("gg.ui.git.status.model")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
 local progress = require("gg.ui.git.operation.progress")
@@ -222,7 +223,10 @@ local function inline(d, item, exp, width)
   })
 end
 
-local function item_line(item, width, now, exp, graph_row, graph_cells)
+-- the blanks before a recent commit
+local COMMIT_INDENT = 4
+
+local function item_line(item, width, now, exp)
   if item.progress then
     return progress.line(item.progress, width)
   end
@@ -256,22 +260,6 @@ local function item_line(item, width, now, exp, graph_row, graph_cells)
   elseif item.stash then
     l:add("  "):add(text.pad(item.stash.ref, 11), "GitlabSha"):add(" ")
     l:add(text.truncate(item.stash.message, math.max(1, width - l.cells - 1)))
-  elseif item.commit then
-    local c = item.commit
-    local age = format.age(c.committed_at, now)
-    l:add("  ")
-    if graph_row then
-      for _, sg in ipairs(graph_row.segs) do
-        l:add(sg[1], sg[2])
-      end
-      -- the shas line up
-      l:add(string.rep(" ", (graph_cells or graph_row.width) - graph_row.width + 1))
-    end
-    l:add(c.short_sha, "GitlabSha"):add("  ")
-    format.subject(l, c, math.max(1, width - l.cells - text.width(age) - 2), item.incoming)
-    if age ~= "" then
-      l:add(" "):add(age, "GitlabDetailMuted")
-    end
   end
   return l
 end
@@ -317,7 +305,7 @@ function M.content(data, width)
     end
     local folded = data.folded[s.key]
     local items = s.items
-    local g
+    local g, row_opts
     if s.key == "commits" then
       -- the rows left below the section's title
       items = vim.list_slice(items, 1, M.commits_shown(#items, #d.lines + 1, data.rows))
@@ -327,7 +315,15 @@ function M.content(data, width)
       for _, it in ipairs(items) do
         table.insert(it.incoming and incoming or head, it.commit)
       end
-      g = graph.layout(graph.upstream(head, incoming, data.ahead))
+      -- drawn like the log
+      local commits, opts = graph.upstream(head, incoming, data.ahead)
+      g = graph.layout(commits, opts)
+      local branch = data.status.branch
+      row_opts = {
+        indent = COMMIT_INDENT,
+        branch = branch,
+        labels_width = log_render.labels_width({ branch = branch }, commits, g, width - COMMIT_INDENT + 1),
+      }
     end
     local l = line.new():add(" "):add(folded and "▸ " or "▾ ", "GitlabDetailMuted")
     l:add(s.title, "GitlabGitSection"):add(" "):add(s.count or tostring(#items), "GitlabDetailMuted")
@@ -335,7 +331,8 @@ function M.content(data, width)
     if not folded then
       for i, item in ipairs(items) do
         local exp = data.expanded[item.key]
-        d:line(item_line(item, width, data.now, exp, g and g.rows[i], g and g.cells), { kind = "item", item = item })
+        local l = g and log_render.row(item.commit, width, data.now, nil, g.rows[i], g.cells, false, row_opts) or item_line(item, width, data.now, exp)
+        d:line(l, { kind = "item", item = item })
         if exp then
           inline(d, item, exp, width)
         end

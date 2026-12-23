@@ -24,9 +24,12 @@ detail host: a header float and one content box.
   tint of it, tied to the commit by a line (`graph.leader`: it passes under
   the lanes to the right; a corner there becomes a tee); the branch checked
   out filled, with `↑n`; remote branches dim, tags in the tag colour. The
-  order is: checked out, local, remote, tags, a remote's HEAD. The column is
+  order is: checked out, local, remote or merged, tags, a remote's HEAD.
+  The newest commit of a merged branch that no ref names any more has the
+  name from the merge's message (`graph.merged`), in its lane's colour
+  without a tint. The column is
   as wide as the widest labels, at most 24 cells: a long name is cut in the
-  middle, the labels that do not fit are counted (`+1`). When it would leave
+  middle, the labels that do not fit are left out. When it would leave
   less than 30 cells for the subjects there is no column and the labels come
   before the subject.
 - **Working tree:** when something is changed, in a log that starts at HEAD
@@ -49,9 +52,10 @@ detail host: a header float and one content box.
   whose second parent opens a lane while another lane joins it further
   out; a lane crossing a horizontal line passes over it (`○─│─╮`), and
   only a merge joining a lane that goes on is a cross (`┼`). A lane
-  has one colour, commits and lines (`GitlabGitGraph1..6`, in turn); a lane
-  that a merge opens is muted (`GitlabGitGraphLine`) until a branch names a
-  commit on it. At most 12 lanes; a wider row ends with `…`.
+  has one colour, commits and lines (`GitlabGitGraph1..6`, in turn, not one
+  of a lane beside it); the parts of one branch have the same. A lane that a
+  merge opens is muted (`GitlabGitGraphLine`) when neither a ref nor the
+  merge's message names it, until a branch names a commit on it. At most 12 lanes; a wider row ends with `…`.
   The graph is padded so the shas line up. A lane whose commit is not
   loaded yet goes on to the last row; the next page continues it.
 - **Upstream** (`gg.ui.git.upstream` reads `<upstream>..HEAD` and

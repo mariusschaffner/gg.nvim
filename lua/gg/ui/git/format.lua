@@ -154,9 +154,13 @@ function M.middle(s, width)
 end
 
 -- a commit's labels, the most telling first: what is checked out, local
--- branches, remote branches (their HEAD last), tags
-local function ordered(refs)
+-- branches, remote branches (their HEAD last), a merged branch (`merged`),
+-- tags
+local function ordered(refs, merged)
   local groups = { {}, {}, {}, {}, {} }
+  if merged then
+    table.insert(groups[3], { kind = "merged", name = merged })
+  end
   local current = false
   for _, r in ipairs(refs or {}) do
     current = current or r.current == true
@@ -183,18 +187,18 @@ end
 
 --- Segments of a commit's labels in at most `max` cells: branches in their
 --- lane's colour, the one checked out filled, with the commits not pushed
---- (`↑2`). A name too long is cut in the middle; labels that do not fit are
---- counted (`+1`).
+--- (`↑2`); the name of a merged branch that is gone is plain text. A name
+--- too long is cut in the middle; labels that do not fit are left out.
 ---@param refs gg.git.Decoration[]
 ---@param lane string the highlight group of the commit's lane
 ---@param max integer
 ---@param branch? gg.git.StatusBranch the branch checked out
+---@param merged? string the merged branch the commit is the newest of (`gg.ui.git.GraphRow`)
 ---@return { [1]: string, [2]: string|nil }[]
-function M.labels(refs, lane, max, branch)
-  local list = ordered(refs)
+function M.labels(refs, lane, max, branch, merged)
   local suffix = lane:match("^GitlabGitGraph(.+)$") or "Line"
   local segs, used = {}, 0
-  for i, r in ipairs(list) do
+  for i, r in ipairs(ordered(refs, merged)) do
     local group, tail = "GitlabGitLabel" .. suffix, ""
     if r.kind == "head" or r.current then
       group = "GitlabGitLabelHead" .. suffix
@@ -205,18 +209,18 @@ function M.labels(refs, lane, max, branch)
       group = "GitlabGitLabelRemote"
     elseif r.kind == "tag" then
       group = "GitlabGitLabelTag"
+    elseif r.kind == "merged" then
+      group = lane
     end
-    local more = i < #list and #(" +%d"):format(#list - i) or 0
     local gap = i > 1 and 1 or 0
     local w = text.width(r.name) + text.width(tail) + 2
-    if i > 1 and used + gap + w + more > max then
-      table.insert(segs, { (" +%d"):format(#list - i + 1), "GitlabDetailMuted" })
+    if i > 1 and used + gap + w > max then
       return segs
     end
     if gap > 0 then
       table.insert(segs, { " " })
     end
-    local name = M.middle(r.name, math.max(1, max - more - text.width(tail) - 2))
+    local name = M.middle(r.name, math.max(1, max - text.width(tail) - 2))
     table.insert(segs, { " " .. name .. tail .. " ", group })
     used = M.width(segs)
   end

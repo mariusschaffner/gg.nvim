@@ -1920,7 +1920,7 @@ Git screens                                                      *gg-ui-git*
     the lines added and removed on the right: `+3 −1`). The diff under it
     has a header per hunk (its range, the function it is in, a rule), the
     old and new line numbers, tinted added and removed lines and the
-    changed characters marked. The recent commits are drawn as a graph,
+    changed characters marked. The recent commits are drawn exactly
     like the log (|gg-ui-git-log|).
     The screen reloads after each change, when a buffer is written, when
     Neovim gets the focus back and whenever it is on top again. The cursor
@@ -2019,8 +2019,7 @@ Git screens                                                      *gg-ui-git*
     One row per commit: the commit graph, the labels of the branches and
     tags on it, short sha, subject (merges dimmed), author, age. Each
     branch is a line of its own colour, `●` a commit, `○` a merge; a lane
-    crossing a line passes over it. A side branch that was merged and has
-    no name any more is muted:
+    crossing a line passes over it:
 >
       ◌──── working tree  ·······  2 staged · 1 unstaged
       ○─┬── main ↑3       5d6e7f8  Merge branch 'topic'
@@ -2031,8 +2030,12 @@ Git screens                                                      *gg-ui-git*
     A line ties each label to its commit, in the branch's colour. The
     branch checked out is filled, with its commits not pushed (`↑3`);
     remote branches and tags have colours of their own. A long name is cut
-    in the middle, labels that do not fit are counted (`+1`). In a narrow
+    in the middle, labels that do not fit are left out. In a narrow
     window the labels come before the subject instead.
+    A branch deleted after it was merged keeps its name, as plain text in
+    its colour: it is read from the message of the merge commit
+    (`Merge branch 'topic' into 'main'`, and those of GitHub and
+    Bitbucket). A side branch without such a message is muted.
     With changes in the working tree, the first row says how many files;
     `<CR>` on it opens their diff (the staged ones when there are no
     others).
@@ -2318,7 +2321,7 @@ Highlights                                                  *gg-ui-highlights*
     (the first six of Function, DiagnosticWarn, DiagnosticOk, Special,
     Constant, DiagnosticInfo, Statement, DiagnosticError, Identifier,
     Type, PreProc and DiagnosticHint that the colourscheme gives colours
-    that can be told apart), a merged branch without a name
+    that can be told apart), a merged branch of unknown name
     `GitlabGitGraphLine` (Comment), the commits not pushed
     `GitlabGitGraphAhead` (GitlabGitAhead) and not pulled
     `GitlabGitGraphBehind` (GitlabGitBehind); the labels

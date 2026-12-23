@@ -8,12 +8,13 @@
   graph has one colour, commits and lines, with bigger dots (`●` / `○`),
   and the branches and tags are labels in a column of their own, tied to
   their commit by a line; the branch checked out is filled and shows its
-  commits not pushed. Merged branches without a name are muted. In a log
+  commits not pushed. A branch deleted after its merge keeps its name (from
+  the merge's message) as plain text; one of unknown name is muted. In a log
   of every branch the current one keeps the first lane. A first row shows
   the changes in the working tree (`<CR>`: their diff). `o` (new keymap
   `git_log_order`) orders the commits by date, with a line between the
   days, and back. The lane colours are picked so that they differ in the
-  colourscheme. The status's recent commits use the same graph. New
+  colourscheme. The status's recent commits look the same. New
   highlight groups `GitlabGitLabel*` and `GitlabGitLogRule`;
   `GitlabGitGraphLine` now is the muted lanes (default Comment). New
   option `date_order` of `gg.git.log.list` and `list_all`.

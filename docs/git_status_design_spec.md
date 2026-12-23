@@ -60,9 +60,9 @@ Sections in this order, each only when it has items, each with its count:
  ▾ Stashes 1
     stash@{0}  On main: wip
  ▾ Recent commits 3
-    ○─╮ 1a2b3c4  Merge branch 'topic'                 2h
-    │ ● 5d6e7f8  The topic's commit                   3h
-    ●─╯ 9a0b1c2  subject                              4h
+    ○─┬── main   1a2b3c4  Merge branch 'topic'     Test User   2h
+    │ ●── topic  5d6e7f8  The topic's commit       Test User   3h
+    ●─╯          9a0b1c2  subject                  Test User   4h
 ```
 
 - **File rows:** `▸` (`▾` while the inline diff is shown, dim), the status
@@ -73,9 +73,8 @@ Sections in this order, each only when it has items, each with its count:
 - **Recent commits:** the commits of HEAD in topological order, as many as
   fit in the window below the other sections (at least 10; more are read
   when the window grows),
-  with the commit graph of the log (`docs/git_log_design_spec.md`): short
-  sha (yellow), subject, age on the right. Ref decorations before the
-  subject. Against the upstream like the log: the commits not pushed
+  drawn by the log's renderer (`docs/git_log_design_spec.md`): the commit
+  graph, the label column, short sha, subject, author and age. Against the upstream like the log: the commits not pushed
   branch away, up to 5 commits not pulled come down from the top into
   HEAD; the cursor starts on HEAD, not on them.
 - **Clean tree:** `Nothing to commit, working tree clean` under the header

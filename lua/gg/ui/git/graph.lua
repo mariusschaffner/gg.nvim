@@ -12,9 +12,11 @@
 ---   ○─┬─╯   a line that goes on past a joining or branching lane: a tee
 ---   ○─│─╮   a lane crossing a line passes over it
 ---
---- A lane has one colour, its commits and its lines. A lane that a merge
---- opens and no branch names (`refs`), a branch merged and deleted, is
---- muted (`GitlabGitGraphLine`).
+--- A lane has one colour, its commits and its lines, and lanes side by side
+--- have different ones as long as there are enough. A lane that a merge opens
+--- has its name from the branch on it (`refs`), or, when that was deleted,
+--- from the message of the merge (`M.merged`); parts of one branch have the
+--- same colour. Without either it is muted (`GitlabGitGraphLine`).
 ---
 --- A lane whose commit is not in the list (an older page, a filtered log)
 --- simply goes on to the last row.
@@ -54,6 +56,7 @@ M.LINE_HL = "GitlabGitGraphLine"
 -- the lane colours left when a side is coloured: by default the 2nd and
 -- often the 6th look like `AHEAD_HL` and `BEHIND_HL`
 local BESIDE_SIDES = { 1, 3, 4, 5 }
+local EVERY = { 1, 2, 3, 4, 5, 6 }
 
 -- the lane kept for the history both sides share when no commit of it is listed
 local TRUNK = "\0trunk"
@@ -75,6 +78,7 @@ local TRUNK = "\0trunk"
 ---@field width integer display cells
 ---@field col integer the commit's lane (1-based)
 ---@field side? gg.ui.git.GraphSide the commit is not pushed or not pulled
+---@field merged? string the newest commit of a merged branch that no ref names: the branch, from the merge's message
 
 ---@class gg.ui.git.Graph
 ---@field rows gg.ui.git.GraphRow[] one per commit, in order
@@ -102,6 +106,54 @@ local function named(c)
     end
   end
   return false
+end
+
+-- the branch at `c`, without its remote: what names a lane
+local function branch_name(c)
+  local remote
+  for _, r in ipairs(c and c.refs or {}) do
+    if r.kind == "branch" then
+      return r.name
+    elseif r.kind == "remote" then
+      remote = remote or r.name:gsub("^[^/]+/", "")
+    end
+  end
+  return remote
+end
+
+--- The branches a merge commit brought in, from its subject as git, GitLab,
+--- GitHub and Bitbucket write it; one per parent after the first. Empty for
+--- another message, and for a branch merged into itself (a pull).
+---@param subject string|nil
+---@return string[]
+function M.merged(subject)
+  subject = subject or ""
+  local name = subject:match("^Merge pull request #%d+ from [^/%s]+/(%S+)") or subject:match("^Merged in (%S+) %(pull request #%d+%)")
+  if name then
+    return { name }
+  end
+  local what, rest = subject:match("^Merge (%l[%l%-]* ?%l*) ('.+)$")
+  if not what then
+    return {}
+  end
+  local remote = what:find("^remote%-tracking branch") ~= nil
+  if not remote and what ~= "branch" and what ~= "branches" then
+    return {}
+  end
+  local list, target = rest:match("^(.*) into (%S+)$")
+  target = target and target:gsub("^'(.*)'$", "%1")
+  local out = {}
+  for quoted in (list or rest):gmatch("'([^']+)'") do
+    if remote then
+      quoted = quoted:gsub("^[^/]+/", "")
+    end
+    -- git leaves "into" out for the default branch
+    if quoted == target or (not target and (quoted == "main" or quoted == "master")) then
+      return {}
+    end
+    table.insert(out, quoted)
+  end
+  return out
 end
 
 local function find(lanes, n, sha)
@@ -132,8 +184,8 @@ local function last(lanes, n)
 end
 
 --- The graph of `commits` (each with `sha` and `parents`, and `refs` for
---- the branches that name their lanes).
----@param commits { sha: string, parents: string[], refs?: gg.git.Decoration[] }[]
+--- the branches that name their lanes, `subject` for those merged).
+---@param commits { sha: string, parents: string[], refs?: gg.git.Decoration[], subject?: string }[]
 ---@param opts? gg.ui.git.GraphOpts
 ---@return gg.ui.git.Graph
 function M.layout(commits, opts)
@@ -142,13 +194,41 @@ function M.layout(commits, opts)
   local lanes, colors = {}, {}
   local pending = {} -- reserved lanes whose commit is still to come
   local n = 0 -- columns in use (lanes may have holes)
+  local before = {} -- the lanes that come into the current row
+  local names = {} -- the branch of each lane, when known
+  local opened = {} -- lanes a merge opened: the name in its message, until their first commit
+  local by_name = {} -- branch -> its colour
+  local palette = (next(side) and not opts.marks_only) and BESIDE_SIDES or EVERY
   local next_color = 0
-  local function color()
-    next_color = next_color + 1
-    if next(side) and not opts.marks_only then
-      return BESIDE_SIDES[(next_color - 1) % #BESIDE_SIDES + 1]
+  -- whether a lane of another branch beside this row has colour `cl`
+  local function taken(cl, name)
+    for i = 1, n do
+      if colors[i] == cl and (lanes[i] ~= nil or before[i] ~= nil) and not (name and names[i] == name) then
+        return true
+      end
     end
-    return next_color
+    return false
+  end
+  -- a colour for a new lane, of branch `name`: the one it had before, else
+  -- the next that no lane beside it has
+  local function color(name)
+    local cl = name and by_name[name]
+    if cl and not taken(cl, name) then
+      return cl
+    end
+    local pick = next_color % #palette + 1
+    for k = 0, #palette - 1 do
+      local i = (next_color + k) % #palette + 1
+      if not taken(palette[i]) then
+        pick = i
+        break
+      end
+    end
+    next_color = pick
+    if name then
+      by_name[name] = palette[pick]
+    end
+    return palette[pick]
   end
   local function side_color(kind)
     if opts.marks_only then
@@ -161,7 +241,8 @@ function M.layout(commits, opts)
     by_sha[c.sha] = c
   end
   for i, sha in ipairs(opts.reserve or {}) do
-    lanes[i], colors[i], pending[i] = sha, side_color(side[sha]) or color(), true
+    names[i] = branch_name(by_sha[sha])
+    lanes[i], colors[i], pending[i] = sha, side_color(side[sha]) or color(names[i]), true
     n = i
   end
   local function incoming(i)
@@ -191,7 +272,8 @@ function M.layout(commits, opts)
     if not col then
       n = n + 1
       col = n
-      lanes[n], colors[n], pending[n] = opts.worktree, side_color(side[opts.worktree]) or color(), true
+      names[n] = branch_name(by_sha[opts.worktree])
+      lanes[n], colors[n], pending[n] = opts.worktree, side_color(side[opts.worktree]) or color(names[n]), true
     end
     local segs = {}
     for _ = 1, 2 * (col - 1) do
@@ -219,11 +301,12 @@ function M.layout(commits, opts)
     if not col then
       -- a branch head: no child above it
       col = free(lanes, lanes, n)
-      lanes[col], colors[col] = c.sha, side_color(kind) or color()
+      names[col], opened[col] = branch_name(c), nil
+      lanes[col], colors[col] = c.sha, side_color(kind) or color(names[col])
       n = math.max(n, col)
     end
     pending[col] = nil
-    local before = {}
+    before = {}
     for i = 1, n do
       before[i] = lanes[i]
     end
@@ -249,21 +332,32 @@ function M.layout(commits, opts)
         colors[col] = side_color(kind)
       end
     elseif is_side(colors[col]) or (colors[col] == M.LINE_HL and named(c)) then
-      colors[col] = color()
+      names[col] = branch_name(c)
+      colors[col] = color(names[col])
     end
+    -- the first commit of a merged branch, unless it is on a line that goes
+    -- on above it (that branch was merged before its newest commit)
+    local merged = not next(joining) and not named(c) and opened[col] or nil
+    opened[col] = nil
     local parents = c.parents or {}
     lanes[col] = parents[1]
     -- the other parents: a lane that already waits for one, or a new lane
     local branching, connecting = {}, {}
+    local from = #parents > 1 and M.merged(c.subject) or {}
+    if #from ~= #parents - 1 then
+      from = {}
+    end
     for p = 2, #parents do
       local j = find_lane(parents[p], behind)
       if j and not pending[j] then
         connecting[j] = true
       else
         j = free(lanes, before, n)
-        -- a side branch without a name (merged, its branch deleted) is muted
-        local own = named(by_sha[parents[p]]) and not (into and behind)
-        lanes[j], colors[j] = parents[p], own and color() or side_color(kind) or M.LINE_HL
+        -- a side branch without a name is muted
+        names[j] = branch_name(by_sha[parents[p]]) or from[p - 1]
+        opened[j] = from[p - 1]
+        local own = names[j] and not (into and behind)
+        lanes[j], colors[j] = parents[p], own and color(names[j]) or side_color(kind) or M.LINE_HL
         n = math.max(n, j)
         branching[j] = true
       end
@@ -349,7 +443,7 @@ function M.layout(commits, opts)
       cells = cells + 1
       at = #segs
     end
-    table.insert(rows, { segs = segs, at = at, hl = segs[at][2], above = above, width = cells, col = col, side = kind })
+    table.insert(rows, { segs = segs, at = at, hl = segs[at][2], above = above, width = cells, col = col, side = kind, merged = merged })
     most = math.max(most, width)
     cells_most = math.max(cells_most, cells)
     n = last(lanes, n)

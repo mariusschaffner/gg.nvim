@@ -106,6 +106,65 @@ T["colours: a merged branch without a name is muted, until a branch on its lane"
   eq(graph.layout({ c("m", "a", "b"), on("o/b", c("b", "a"), "remote"), c("a") }).rows[2].hl, "GitlabGitGraph2")
 end
 
+T["merged: the branches in a merge's message"] = function()
+  for subject, names in pairs({
+    ["Merge branch 'feat/x' into 'test'"] = { "feat/x" },
+    ["Merge branch 'feat/x' into test"] = { "feat/x" },
+    ["Merge branch 'feat/x'"] = { "feat/x" },
+    ["Merge branches 'a', 'b' and 'c' into main"] = { "a", "b", "c" },
+    ["Merge remote-tracking branch 'origin/feat/x' into test"] = { "feat/x" },
+    ["Merge pull request #12 from someone/feat/x"] = { "feat/x" },
+    ["Merged in feat/x (pull request #3)"] = { "feat/x" },
+    -- a pull: the branch into itself
+    ["Merge branch 'test' of example.com:a/b into test"] = {},
+    ["Merge branch 'main' of example.com:a/b"] = {},
+    ["Merge remote-tracking branch 'origin/test' into test"] = {},
+    ["Merge tag 'v1' into main"] = {},
+    ["Merge the two lists of 'names'"] = {},
+    ["fix: a thing"] = {},
+  }) do
+    eq({ subject, graph.merged(subject) }, { subject, names })
+  end
+  eq(graph.merged(nil), {})
+end
+
+T["merged: a deleted branch has its name and a colour, the same for each part"] = function()
+  local function merge(name, commit)
+    commit.subject = ("Merge branch '%s' into 'main'"):format(name)
+    return commit
+  end
+  local function rows(list, opts)
+    return vim.tbl_map(function(r)
+      return { r.hl:match("%w$"), r.merged }
+    end, graph.layout(list, opts).rows)
+  end
+  -- old, merged twice; only its newest commit of each part has the name
+  eq(rows({ merge("old", c("m2", "m1", "o3")), c("o3", "o2"), c("o2", "m1"), merge("old", c("m1", "a", "o1")), c("o1", "a"), c("a") }), {
+    { "1" }, { "2", "old" }, { "2" }, { "1" }, { "2", "old" }, { "1" },
+  })
+  -- a branch still there names its commit itself
+  eq(rows({ merge("old", c("m", "a", "o")), on("old", c("o", "a")), c("a") })[2], { "2" })
+  -- main merged into a branch, from below its newest commit: not named there
+  eq(rows({ on("main", c("h", "x")), on("t", merge("main", c("m", "b", "x"))), c("x", "b"), c("b") })[3], { "1" })
+end
+
+T["colours: lanes side by side differ, also past the last colour"] = function()
+  -- seven branches one after another beside the first lane
+  local list = {}
+  for i = 1, 7 do
+    table.insert(list, c("m" .. i, "m" .. (i + 1), "b" .. i))
+    table.insert(list, on("b" .. i, c("b" .. i, "m" .. (i + 1))))
+  end
+  local out = {}
+  for i, r in ipairs(graph.layout(list).rows) do
+    out[i] = tonumber(r.hl:match("%d$"))
+  end
+  for i = 2, #out, 2 do
+    eq(out[i] ~= 1, true)
+    eq(i == 2 or out[i] ~= out[i - 2], true)
+  end
+end
+
 T["leader: from the commit past the lanes to the right of the graph"] = function()
   local g = graph.layout({ c("x", "m"), c("m", "a", "b"), c("b", "a"), c("a") }, { reserve = { "m" } })
   local function lead(i)

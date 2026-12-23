@@ -85,7 +85,7 @@ end
 ---@param graph_row? gg.ui.git.GraphRow
 ---@param graph_cells? integer
 ---@param marked? boolean marked to compare (`m`): a bar in the first cell
----@param opts? { labels_width?: integer, branch?: gg.git.StatusBranch }
+---@param opts? { labels_width?: integer, branch?: gg.git.StatusBranch, indent?: integer } `indent`: blanks before the row (default 1)
 ---@return gg.ui.Line
 function M.row(c, width, now, pipelines, graph_row, graph_cells, marked, opts)
   opts = opts or {}
@@ -94,11 +94,10 @@ function M.row(c, width, now, pipelines, graph_row, graph_cells, marked, opts)
   local l = line.new()
   if marked then
     l:add("▌", "GitlabGitMarked")
-  else
-    l:add(" ")
   end
+  l:pad_to(opts.indent or 1)
   if graph_row then
-    local labels = column and format.labels(c.refs, lane, column, opts.branch) or {}
+    local labels = column and format.labels(c.refs, lane, column, opts.branch, graph_row.merged) or {}
     graph_cells_of(l, graph_row, graph_cells or graph_row.width, labels, column)
   end
   l:add(c.short_sha, "GitlabSha"):add("  ")
@@ -118,7 +117,7 @@ function M.row(c, width, now, pipelines, graph_row, graph_cells, marked, opts)
   local note = renamed and math.min(text.width(renamed), math.floor(room / 2)) or 0
   room = room - note
   if not column then
-    local labels = format.labels(c.refs, lane, math.floor(room / 2) - 1, opts.branch)
+    local labels = format.labels(c.refs, lane, math.floor(room / 2) - 1, opts.branch, graph_row and graph_row.merged)
     local used = math.min(format.width(labels), math.max(0, math.floor(room / 2) - 1))
     if used > 0 then
       l:segments(labels, used):add(" ")
@@ -273,7 +272,7 @@ end
 --- The width of the label column: the widest labels of the commits, at most
 --- `LABELS_WIDTH`; 0 when there are none, nil when the window is too narrow
 --- for a column.
----@param data gg.ui.git.LogData
+---@param data { branch?: gg.git.StatusBranch, pipelines?: table<string, gg.Pipeline> }
 ---@param commits gg.git.Commit[]
 ---@param g gg.ui.git.Graph
 ---@param width integer
@@ -281,7 +280,7 @@ end
 function M.labels_width(data, commits, g, width)
   local w = g.worktree and #M.WORKTREE + 2 or 0
   for i, c in ipairs(commits) do
-    w = math.max(w, format.width(format.labels(c.refs, g.rows[i].hl, M.LABELS_WIDTH, data.branch)))
+    w = math.max(w, format.width(format.labels(c.refs, g.rows[i].hl, M.LABELS_WIDTH, data.branch, g.rows[i].merged)))
   end
   w = math.min(w, M.LABELS_WIDTH)
   if w == 0 then

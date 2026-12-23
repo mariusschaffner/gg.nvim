@@ -520,7 +520,7 @@ T["log: a label column, each label tied to its commit"] = function()
   local d = log_render.content(branchy(), 110)
   -- the current branch keeps the first lane
   eq(d.lines[1]:find("^   ●──── feat/a%-ver…branch%-name  d") ~= nil, true)
-  eq(d.lines[2]:find("^ ○─┴─┬── main ↑2  %+1 +c") ~= nil, true)
+  eq(d.lines[2]:find("^ ○─┴─┬── main ↑2 +c") ~= nil, true)
   eq(d.lines[3]:find("^ │   ●── topic +b") ~= nil, true)
   eq(vim.startswith(d.lines[4], " ●───╯" .. string.rep(" ", 27) .. "a"), true)
   for _, l in ipairs(d.lines) do
@@ -543,6 +543,20 @@ T["log: a label column, each label tied to its commit"] = function()
   for _, l in ipairs(n.lines) do
     eq(text.width(l), 70)
   end
+end
+
+T["render: the recent commits look like the log"] = function()
+  local b = branchy()
+  b.branch.oid = "c"
+  table.remove(b.commits, 1)
+  local sections = model.sections({ branch = b.branch, entries = {} }, {}, b.commits)
+  local d = render.content(data({ status = { branch = b.branch, entries = {} }, sections = sections }), 113)
+  b.all = nil
+  local log = log_render.content(b, 110)
+  -- three cells further in, under the section's title
+  eq(vim.list_slice(d.lines, #d.lines - 2), vim.tbl_map(function(l)
+    return "   " .. l
+  end, log.lines))
 end
 
 T["log: the working tree's row"] = function()
@@ -584,7 +598,7 @@ T["log: by date, a line where the days change; the lanes go on through it"] = fu
   end, title)):find("all branches · by date", 1, true) ~= nil, true)
 end
 
-T["labels: order, what does not fit is counted; days"] = function()
+T["labels: order, what does not fit is left out; days"] = function()
   local refs = {
     { kind = "tag", name = "v1" },
     { kind = "remote", name = "origin/HEAD" },
@@ -599,9 +613,11 @@ T["labels: order, what does not fit is counted; days"] = function()
     end, format.labels(list or refs, "GitlabGitGraph1", max)))
   end
   eq(str(80), " main   other   origin/main   v1   origin/HEAD ")
-  eq(str(24), " main   other  +3")
+  eq(str(24), " main   other ")
   eq(text.width(str(6)) <= 6, true)
   eq(str(24, {}), "")
+  -- a merged branch that is gone: plain text in its lane's colour
+  eq(format.labels({ refs[1] }, "GitlabGitGraph3", 24, nil, "old"), { { " old ", "GitlabGitGraph3" }, { " " }, { " v1 ", "GitlabGitLabelTag" } })
   -- a detached HEAD
   eq(str(24, { refs[5], refs[1] }), " HEAD   v1 ")
   eq(format.middle("feat/checkout-tax", 9), "feat…-tax")

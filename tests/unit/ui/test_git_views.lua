@@ -752,8 +752,8 @@ T["status: commits not pulled come down into HEAD, commits not pushed branch awa
     return has(v, "remote work")
   end)
   eq(has(v, " ▾ Recent commits 3"), true)
-  eq(row_text(v, "remote work"):match("^%s*(%S+)"), "◌")
-  eq(vim.startswith(vim.trim(row_text(v, "local work")), "●┄╯ "), true)
+  eq(row_text(v, "remote work"):match("^%s*(%S+)"), "◌──")
+  eq(vim.startswith(vim.trim(row_text(v, "local work")), "●┄┴── main ↑1 "), true)
   eq(vim.startswith(vim.trim(row_text(v, "first commit")), "●─╯ "), true)
   -- the rows are in that order, the cursor starts on HEAD
   local r, l, f = row_of(v, "remote work"), row_of(v, "local work"), row_of(v, "first commit")

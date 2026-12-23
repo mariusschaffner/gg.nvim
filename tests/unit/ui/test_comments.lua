@@ -5,7 +5,7 @@ local X = require("tests.support.detail_data")
 local config = require("gg.ui.config")
 local date = require("gg.ui.lib.date")
 local detail = require("gg.ui.detail")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local s

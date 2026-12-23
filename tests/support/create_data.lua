@@ -6,7 +6,7 @@ local config = require("gg.ui.config")
 local create = require("gg.ui.create")
 local date = require("gg.ui.lib.date")
 local float_group = require("gg.ui.components.float_group")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 
 local P = {}
 

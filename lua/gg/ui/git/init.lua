@@ -64,7 +64,7 @@ end
 -- a new stack with `open(ctx)`'s screen at the bottom
 local function start(root, open)
   require("gg.ui.highlights").setup()
-  local stack = require("gg.ui.components.stack").new()
+  local stack = require("gg.ui.runtime.stack").new()
   local ctx = { stack = stack, cfg = cfg(), root = root }
   return stack:push(function(s)
     ctx.stack = s

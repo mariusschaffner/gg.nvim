@@ -1,6 +1,6 @@
 --- Detail views: issue, milestone, merge request and pipeline.
 ---
---- Each one is pushed onto the picker's stack (`gg.ui.components.stack`);
+--- Each one is pushed onto the picker's stack (`gg.ui.runtime.stack`);
 --- `q` goes back to the screen below, `Q` closes everything. Detail views
 --- open each other through the same functions, so every jump can be undone
 --- with `q`. An issue and its merge request share the screen (`gS`).

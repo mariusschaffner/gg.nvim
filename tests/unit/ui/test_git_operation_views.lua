@@ -3,7 +3,7 @@
 -- with c / s / x and :GG continue|skip|abort.
 local H = require("tests.helpers")
 local config = require("gg.ui.config")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local root, s

@@ -7,7 +7,7 @@ local detail = require("gg.ui.detail")
 local edits = require("gg.ui.detail.edits")
 local chooser = require("gg.ui.components.select")
 local sel = require("tests.support.select")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local s

@@ -9,7 +9,7 @@ local detail = require("gg.ui.detail")
 local layout = require("gg.ui.components.layout")
 local resolve = require("gg.ui.detail.split.resolve")
 local sel = require("tests.support.select")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local s -- the stack under test

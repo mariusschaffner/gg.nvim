@@ -264,7 +264,7 @@ end
 ---@private
 function View:_start(open)
   local root = self.root
-  local stack = require("gg.ui.components.stack").new()
+  local stack = require("gg.ui.runtime.stack").new()
   local ctx = { stack = stack, cfg = self.cfg, root = root }
   return stack:push(function(s)
     ctx.stack = s
@@ -303,7 +303,7 @@ function View:_maps()
     m(k[key], function()
       local c = self:commit()
       if c then
-        local stack = require("gg.ui.components.stack").new()
+        local stack = require("gg.ui.runtime.stack").new()
         require("gg.ui.git.gitlab").commit_mr({ stack = stack, cfg = self.cfg, root = self.root }, c.sha, browse, function()
           return not self.closed
         end)

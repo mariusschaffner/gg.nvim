@@ -4,7 +4,7 @@
 local H = require("tests.helpers")
 local config = require("gg.ui.config")
 local gitui = require("gg.ui.git")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local root, s

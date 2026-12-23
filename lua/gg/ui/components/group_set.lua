@@ -1,5 +1,5 @@
 --- Several float groups shown as one screen (e.g. two detail views, one
---- above the other): what `gg.ui.components.stack` needs of a screen's
+--- above the other): what `gg.ui.runtime.stack` needs of a screen's
 --- group (`hide`, `show`, `close`, `on_close`), for all of them at once.
 ---
 --- The first group is the main one: `members` are its members, and closing

@@ -35,7 +35,7 @@ end
 ---@return gg.ui.IssuesView|gg.ui.MrView|gg.ui.PipelinesView
 function M.open(opts)
   opts = opts or {}
-  local modules = require("gg.ui.components.picker").MODULES
+  local modules = require("gg.ui.runtime.picker").MODULES
   local view = require(modules[opts.view or "issues"] or modules.issues)
   if opts.host and opts.project then
     return view.open({ host = opts.host, project = opts.project })

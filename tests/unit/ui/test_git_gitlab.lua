@@ -7,7 +7,7 @@ local MR = require("tests.support.mr_data")
 local X = require("tests.support.detail_data")
 local config = require("gg.ui.config")
 local gitlab = require("gg.ui.git.gitlab")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
 local URL = ("https://%s/%s.git"):format(X.HOST, X.PROJECT)

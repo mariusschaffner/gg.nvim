@@ -7,7 +7,7 @@
 --- * A member with a right border label (`title_right`, `footer_right`) gets
 ---   its labels rebuilt when its width or its border colour changes.
 --- * `hide` / `show` keep the group alive while another screen covers it
----   (see `gg.ui.components.stack`); while hidden, leaving the group does
+---   (see `gg.ui.runtime.stack`); while hidden, leaving the group does
 ---   not close it.
 --- * `hold` keeps it open while a prompt outside the group has the focus.
 --- * `link` joins two groups shown side by side (one screen): the focus moves

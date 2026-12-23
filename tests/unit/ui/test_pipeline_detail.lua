@@ -7,7 +7,7 @@ local date = require("gg.ui.lib.date")
 local detail = require("gg.ui.detail")
 local graph = require("gg.ui.detail.pipeline.graph")
 local log_model = require("gg.ui.detail.pipeline.log_model")
-local stack = require("gg.ui.components.stack")
+local stack = require("gg.ui.runtime.stack")
 local status = require("gg.ui.detail.pipeline.status")
 local eq = MiniTest.expect.equality
 

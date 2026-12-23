@@ -17,7 +17,7 @@
 ---   teardown()          the picker closed
 ---   suspend(), resume() optional: a detail view covers the picker / is gone
 ---
---- The picker is the bottom screen of a `gg.ui.components.stack`; detail
+--- The picker is the bottom screen of a `gg.ui.runtime.stack`; detail
 --- views are pushed on top of it with `push` and `q` comes back to it.
 local float = require("gg.ui.components.float")
 local float_group = require("gg.ui.components.float_group")
@@ -26,7 +26,7 @@ local keymap = require("gg.ui.lib.keymap")
 local layout = require("gg.ui.components.layout")
 local list_buffer = require("gg.ui.components.list_buffer")
 local prompt = require("gg.ui.components.prompt")
-local screens = require("gg.ui.components.stack")
+local screens = require("gg.ui.runtime.stack")
 
 local M = {}
 
@@ -222,7 +222,7 @@ function Picker:_each_view(method)
   end
 end
 
---- Push a screen (a detail view) over the picker; see `gg.ui.components.stack`.
+--- Push a screen (a detail view) over the picker; see `gg.ui.runtime.stack`.
 ---@param open fun(stack: gg.ui.Stack): gg.ui.Screen
 ---@return gg.ui.Screen|nil
 function Picker:push(open)

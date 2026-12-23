@@ -244,7 +244,7 @@ nothing outside gg.ui requires gg.ui
   the remote that points to a configured host; without one the git screens
   stay silent about GitLab. The review reads files from the local
   repository when it has the commit (`git show`), else from GitLab.
-- Screens stack: the picker is the bottom of a `ui/components/stack`; detail
+- Screens stack: the picker is the bottom of a `ui/runtime/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its
   timers are suspended. An issue or merge request is pushed as a split

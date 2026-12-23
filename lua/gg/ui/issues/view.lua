@@ -9,7 +9,7 @@
 --- until each stream has finished.
 ---
 --- The windows, prompt, cursor rules and shared keys are the picker shell
---- (`gg.ui.components.picker`); `<Tab>` switches to the merge requests view.
+--- (`gg.ui.runtime.picker`); `<Tab>` switches to the merge requests view.
 local gg = require("gg.gitlab")
 local config = require("gg.ui.config")
 local date = require("gg.ui.lib.date")
@@ -19,7 +19,7 @@ local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.issues.model")
 local paginate = require("gg.ui.issues.paginate")
 local keymap = require("gg.ui.lib.keymap")
-local picker = require("gg.ui.components.picker")
+local picker = require("gg.ui.runtime.picker")
 local project = require("gg.ui.project")
 local render = require("gg.ui.issues.render")
 local streams = require("gg.ui.components.streams")

@@ -15,6 +15,7 @@
 --- pipeline, `gx` the merge request in the browser. The first push of a
 --- branch offers to create its merge request.
 local act = require("gg.ui.git.act")
+local actions = require("gg.ui.runtime.actions")
 local confirm = require("gg.ui.components.confirm")
 local gdiff = require("gg.diff")
 local git = require("gg.git")
@@ -64,6 +65,94 @@ local function fk(k)
   return keymap.first(k)
 end
 
+local VERB = { stage = "Stage", unstage = "Unstage", discard = "Discard" }
+
+-- the action that calls `method` with `arg`
+local function call(key, desc, method, arg)
+  return {
+    key = key,
+    desc = desc,
+    run = function(v)
+      v[method](v, arg)
+    end,
+  }
+end
+
+-- `s`, `u`, `x`: on the row under the cursor, or on the selected lines
+local function change(key, action)
+  return {
+    key = key,
+    desc = VERB[action],
+    visual_desc = VERB[action] .. " the selection",
+    run = function(v)
+      v:apply(action)
+    end,
+    visual = function(v, first, last)
+      v:apply_lines(action, first, last)
+    end,
+  }
+end
+
+--- The keys. Which of them the footer shows, and what they are called
+--- there, depends on the row under the cursor: `View:hints`.
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  change("git_stage", "stage"),
+  change("git_unstage", "unstage"),
+  change("git_discard", "discard"),
+  { lhs = "V", desc = "Select lines" },
+  call("git_stage_all", "Stage everything", "stage_all"),
+  call("git_unstage_all", "Unstage everything", "unstage_all"),
+  call("git_inline_diff", "Show or hide the diff; fold a section", "tab"),
+  call("toggle_fold", "Fold the section", "toggle_fold"),
+  {
+    key = "open_item",
+    desc = "Open the diff",
+    visual_desc = "Diff of the selected commits",
+    run = function(v)
+      v:open()
+    end,
+    visual = function(v, first, last)
+      v:compare(first, last)
+    end,
+  },
+  call("open_file", "Edit the file", "edit_file"),
+  call("git_commit", "Commit", "commit", false),
+  call("git_amend", "Amend the last commit", "commit", true),
+  {
+    key = "git_stash",
+    desc = "Stash: the file, the section, or every change",
+    visual_desc = "Stash the selected files",
+    run = function(v)
+      v:stash()
+    end,
+    visual = function(v, first, last)
+      v:stash(first, last)
+    end,
+  },
+  call("git_new_branch", "A new branch from the stash", "branch_stash"),
+  call("git_stash_apply", "Apply the stash", "apply_stash", false),
+  call("git_stash_pop", "Pop the stash", "apply_stash", true),
+  call("git_branches", "Branches", "branches"),
+  call("git_log", "Log", "log"),
+  call("git_blame", "Blame the file", "blame"),
+  call("git_fetch", "Fetch", "fetch"),
+  call("git_pull", "Pull", "pull"),
+  call("git_push", "Push", "push"),
+  call("git_mr", "The branch's merge request", "_mr", false),
+  call("git_browse", "The merge request in the browser", "_mr", true),
+  call("git_pipeline", "The branch's pipeline", "_pipeline"),
+  -- rebasing a commit is the log's (`l`): here `r` only renames a stash
+  call("git_rebase", "Rename the stash", "rename_stash"),
+  {
+    key = "git_rebase_undo",
+    desc = "Undo the last rebase",
+    run = function(v)
+      rebase.undo(v:_rebase_ctx())
+    end,
+  },
+}
+
 --- Open the status screen on `ctx.stack` (as its first screen, or on top).
 ---@param ctx gg.ui.git.Ctx
 ---@return gg.ui.git.StatusView
@@ -72,8 +161,6 @@ function M.open(ctx)
   local self = setmetatable({
     ctx = ctx,
     root = ctx.root,
-    tasks = {},
-    covered = false,
     data = { root = ctx.root, sections = {}, folded = {}, expanded = {}, now = os.time() },
   }, View)
   self.h = host.new({
@@ -86,27 +173,21 @@ function M.open(ctx)
     on_refresh = function()
       self:load()
     end,
+    -- a merge request or pipeline changed in a screen above: ask GitLab
+    -- again (the repository itself is read again on resume)
+    on_change = function(kinds)
+      if kinds.merge_request or kinds.pipeline then
+        self.gitlab_at = nil
+        self:_gitlab()
+      end
+    end,
   })
   self.screen = self.h.screen
-  self.screen.suspend = function()
-    self.covered = true
-  end
   -- on top again: the screens above may have changed the repository
-  self.screen.resume = function()
-    self.covered = false
+  self.h.scope:on_resume(function()
     self:load()
-  end
-  -- a merge request or pipeline changed above: ask GitLab again
-  self.screen.refresh = function(_, kinds)
-    if kinds.merge_request or kinds.pipeline then
-      self.gitlab_at = nil
-      self:_gitlab()
-    end
-  end
-  self.screen.teardown = function()
-    self:_cancel()
-  end
-  self:_maps()
+  end)
+  self.h:actions(M.ACTIONS, self, { footer = false })
   self:_watch()
   self:render()
   self:load()
@@ -123,31 +204,6 @@ function View:_alive()
   return not self.h.closed
 end
 
----@private
-function View:_cancel()
-  for _, t in pairs(self.tasks) do
-    t:cancel()
-  end
-  self.tasks = {}
-  self.poke = (self.poke or 0) + 1
-end
-
--- run `t` as `name` (a newer one replaces it); `done` only while open
----@private
-function View:_run(name, t, done)
-  if self.tasks[name] then
-    self.tasks[name]:cancel()
-  end
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
-    done(v, err)
-  end)
-end
-
 -- refresh on writes and focus, debounced; not while covered. The hints
 -- follow the cursor.
 ---@private
@@ -156,23 +212,18 @@ function View:_watch()
     group = self.h.augroup,
     buffer = self.h:buf(M.TAB),
     callback = function()
-      if not self.h.closed then
-        self:_hints()
-      end
+      self:_hints()
     end,
   })
   vim.api.nvim_create_autocmd({ "BufWritePost", "FocusGained" }, {
     group = self.h.augroup,
     callback = function()
-      self.poke = (self.poke or 0) + 1
-      local id = self.poke
-      vim.defer_fn(function()
-        -- covered: it reloads when shown again
-        if id ~= self.poke or self.h.closed or self.covered then
-          return
-        end
-        self:load()
-      end, M.DEBOUNCE_MS)
+      -- covered: it reloads when shown again
+      if not self.h.scope.suspended then
+        self.h.scope:after("poke", M.DEBOUNCE_MS, function()
+          self:load()
+        end)
+      end
     end,
   })
 end
@@ -185,7 +236,7 @@ function View:load()
   -- enough commits to fill the window even when they are all there is
   local commits = math.max(M.COMMITS, self.h:content_height())
   self.commits_read = commits
-  self:_run(
+  self.h.scope:run(
     "load",
     task.run(function()
       local res, err = task.all({
@@ -276,8 +327,8 @@ function View:_gitlab()
     return
   end
   if self.target == nil then
-    if not self.tasks.gitlab_target then
-      self:_run("gitlab_target", gitlab.target(self.root), function(t)
+    if not self.h.scope:busy("gitlab_target") then
+      self.h.scope:run("gitlab_target", gitlab.target(self.root), function(t)
         self.target = t or false
         if t then
           self:_gitlab()
@@ -304,7 +355,7 @@ function View:_gitlab()
     gl.status = "loading"
   end
   self.gitlab_at, self.gitlab_head = self:_now(), b.oid
-  self:_run("gitlab", gitlab.branch(self.target, branch), function(info, err)
+  self.h.scope:run("gitlab", gitlab.branch(self.target, branch), function(info, err)
     local cur = self.data.gitlab
     if not cur or cur.branch ~= branch then
       return
@@ -337,7 +388,7 @@ function View:_load_inline(item)
     end
     t = item.section == "staged" and git.diff.index(root, { paths = paths }) or git.diff.worktree(root, { paths = paths })
   end
-  self:_run("inline:" .. key, t, function(sections, err)
+  self.h.scope:run("inline:" .. key, t, function(sections, err)
     if not d.expanded[key] then
       return
     end
@@ -387,108 +438,110 @@ end
 ---@param context? string default: the row under the cursor (`View:_context`)
 ---@return { key: string|nil, desc: string }[]
 function View:hints(context)
-  local k = self.h.keys
   context = context or self:_context()
   local kind, section = context:match("^(%w+):?(%w*)$")
-  local list = {}
+  local wanted = {}
   local function add(key, desc)
-    table.insert(list, { key = fk(key), desc = desc })
+    table.insert(wanted, { key, desc })
+  end
+  local function hints()
+    return actions.pick(M.ACTIONS, self.h.keys, wanted)
   end
   local files = section == "untracked" or section == "unstaged" or section == "staged"
   local op = self.data.op
   local busy = op ~= nil
   if section == "operation" then
-    add(k.git_commit, op and op.kind == "merge" and "Commit the merge" or "Continue")
+    add("git_commit", op and op.kind == "merge" and "Commit the merge" or "Continue")
     if not (op and op.kind == "merge") then
-      add(k.git_stage, "Skip")
+      add("git_stage", "Skip")
     end
-    add(k.git_discard, "Abort")
+    add("git_discard", "Abort")
     if kind == "item" then
-      add(k.open_item, "Diff")
+      add("open_item", "Diff")
     end
-    add(k.git_fetch, "Fetch")
-    return list
+    add("git_fetch", "Fetch")
+    return hints()
   end
   if kind == "section" then
     if section == "untracked" or section == "unstaged" then
-      add(k.git_stage, "Stage all")
-      add(k.git_discard, section == "untracked" and "Delete all" or "Discard all")
-      add(k.git_stash, "Stash")
+      add("git_stage", "Stage all")
+      add("git_discard", section == "untracked" and "Delete all" or "Discard all")
+      add("git_stash", "Stash")
     elseif section == "staged" then
-      add(k.git_unstage, "Unstage all")
-      add(k.git_stash, "Stash")
+      add("git_unstage", "Unstage all")
+      add("git_stash", "Stash")
     elseif section == "stashes" then
-      add(k.git_stash, "Stash")
+      add("git_stash", "Stash")
     elseif section == "commits" then
-      add(k.git_log, "Log")
+      add("git_log", "Log")
     elseif section == "conflicts" then
-      add(k.open_item, "Resolve")
+      add("open_item", "Resolve")
     end
-    add(k.git_inline_diff, "Fold")
+    add("git_inline_diff", "Fold")
   elseif section == "conflicts" then
-    add(k.open_item, "Resolve")
-    add(k.open_file, "Edit")
-    add(k.git_stage, "Mark resolved")
+    add("open_item", "Resolve")
+    add("open_file", "Edit")
+    add("git_stage", "Mark resolved")
   elseif section == "stashes" then
-    add(k.open_item, "Diff")
-    add(k.git_stash_apply, "Apply")
-    add(k.git_stash_pop, "Pop")
-    add(k.git_discard, "Drop")
-    add(k.git_new_branch, "Branch")
-    add(k.git_rebase, "Rename")
+    add("open_item", "Diff")
+    add("git_stash_apply", "Apply")
+    add("git_stash_pop", "Pop")
+    add("git_discard", "Drop")
+    add("git_new_branch", "Branch")
+    add("git_rebase", "Rename")
   elseif section == "commits" then
-    add(k.open_item, "Diff")
-    table.insert(list, { key = "V", desc = "Select to compare" })
-    add(k.git_log, "Log")
+    add("open_item", "Diff")
+    add("V", "Select to compare")
+    add("git_log", "Log")
     if self.target then
-      add(k.git_mr, "Merge request")
+      add("git_mr", "Merge request")
     end
   elseif files and (kind == "item" or kind == "open") then
     if section == "staged" then
-      add(k.git_unstage, "Unstage")
+      add("git_unstage", "Unstage")
     else
-      add(k.git_stage, "Stage")
-      add(k.git_discard, section == "untracked" and "Delete" or "Discard")
+      add("git_stage", "Stage")
+      add("git_discard", section == "untracked" and "Delete" or "Discard")
     end
-    add(k.git_inline_diff, kind == "open" and "Hide diff" or "Diff")
-    add(k.open_item, "Diff view")
-    add(k.git_stash, "Stash")
-    add(k.open_file, "Edit")
+    add("git_inline_diff", kind == "open" and "Hide diff" or "Diff")
+    add("open_item", "Diff view")
+    add("git_stash", "Stash")
+    add("open_file", "Edit")
     if section ~= "untracked" then
-      add(k.git_blame, "Blame")
-      add(k.git_log, "History")
+      add("git_blame", "Blame")
+      add("git_log", "History")
     end
   elseif files and kind == "diff" then
     if section == "staged" then
-      add(k.git_unstage, "Unstage hunk")
+      add("git_unstage", "Unstage hunk")
     elseif section == "untracked" then
-      add(k.git_stage, "Stage")
+      add("git_stage", "Stage")
     else
-      add(k.git_stage, "Stage hunk")
-      add(k.git_discard, "Discard hunk")
+      add("git_stage", "Stage hunk")
+      add("git_discard", "Discard hunk")
     end
     if section ~= "untracked" then
-      table.insert(list, { key = "V", desc = "Select lines" })
+      add("V", "Select lines")
     end
-    add(k.git_inline_diff, "Hide diff")
-    add(k.open_file, "Edit here")
+    add("git_inline_diff", "Hide diff")
+    add("open_file", "Edit here")
   end
   if busy then
-    add(k.git_commit, op.kind == "merge" and "Commit the merge" or "Continue")
+    add("git_commit", op.kind == "merge" and "Commit the merge" or "Continue")
   elseif model.staged_count(self.data.sections) > 0 then
-    add(k.git_commit, "Commit")
+    add("git_commit", "Commit")
   end
-  add(k.git_fetch, "Fetch")
+  add("git_fetch", "Fetch")
   local b = self.data.status and self.data.status.branch
   if not busy and b and not b.detached and b.oid then
     if (b.behind or 0) > 0 then
-      add(k.git_pull, "Pull")
+      add("git_pull", "Pull")
     end
     if (b.upstream and (b.ahead or 0) > 0) or (not b.upstream and self.data.unpushed) then
-      add(k.git_push, "Push")
+      add("git_push", "Push")
     end
   end
-  return list
+  return hints()
 end
 
 -- the footer's hints; on a cursor move only when the kind of row changed
@@ -549,10 +602,10 @@ function View:render()
   self.data.now = self:_now()
   self.data.rows = h:content_height() - 1
   -- taller than when the commits were read: read more to fill it
-  if self.more_commits and self.commits_read and h:content_height() > self.commits_read and not self.tasks.load then
+  if self.more_commits and self.commits_read and h:content_height() > self.commits_read and not self.h.scope:busy("load") then
     self.commits_read = h:content_height()
     vim.schedule(function()
-      if not h.closed and not self.covered then
+      if not h.closed and not self.h.scope.suspended then
         self:load()
       end
     end)
@@ -646,8 +699,6 @@ function View:_change(what, start, success)
     end,
   })
 end
-
-local VERB = { stage = "Stage", unstage = "Unstage", discard = "Discard" }
 
 -- stage, unstage or discard the files `items` of one section
 ---@private
@@ -859,10 +910,7 @@ function View:toggle_inline()
   local d = self.data
   if d.expanded[item.key] then
     d.expanded[item.key] = nil
-    if self.tasks["inline:" .. item.key] then
-      self.tasks["inline:" .. item.key]:cancel()
-      self.tasks["inline:" .. item.key] = nil
-    end
+    self.h.scope:cancel("inline:" .. item.key)
     -- back to the file's row
     self:render()
     local doc = self.h.docs[self.h:buf(M.TAB)]
@@ -1195,7 +1243,7 @@ function View:_rebase_ctx()
     return self:_alive()
   end
   ctx.reload = function()
-    if not self.covered then
+    if not self.h.scope.suspended then
       self:load()
     end
   end
@@ -1229,113 +1277,18 @@ function View:_remote()
   }
 end
 
----@private
-function View:_maps()
-  local h, k = self.h, self.h.keys
-  local function m(key, fn, desc)
-    h:map_all(key, fn, desc)
-  end
-  local function v(key, fn, desc)
-    for _, lhs in ipairs(keymap.list(key)) do
-      vim.keymap.set("x", lhs, function()
-        local first, last = vim.fn.line("v"), vim.fn.line(".")
-        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-        fn(math.min(first, last), math.max(first, last))
-      end, { buffer = h:buf(M.TAB), nowait = true, silent = true, desc = desc })
-    end
-  end
-  for action, name in pairs({ stage = "git_stage", unstage = "git_unstage", discard = "git_discard" }) do
-    m(k[name], function()
-      self:apply(action)
-    end, VERB[action])
-    v(k[name], function(first, last)
-      self:apply_lines(action, first, last)
-    end, VERB[action] .. " the selection")
-  end
-  m(k.git_stage_all, function()
-    self:stage_all()
-  end, "Stage everything")
-  m(k.git_unstage_all, function()
-    self:unstage_all()
-  end, "Unstage everything")
-  m(k.git_inline_diff, function()
-    self:tab()
-  end, "Show or hide the diff; fold a section")
-  m(k.toggle_fold, function()
-    self:toggle_fold()
-  end, "Fold the section")
-  m(k.open_item, function()
-    self:open()
-  end, "Open the diff")
-  v(k.open_item, function(first, last)
-    self:compare(first, last)
-  end, "Diff of the selected commits")
-  m(k.open_file, function()
-    self:edit_file()
-  end, "Edit the file")
-  m(k.git_commit, function()
-    self:commit(false)
-  end, "Commit")
-  m(k.git_amend, function()
-    self:commit(true)
-  end, "Amend the last commit")
-  m(k.git_stash, function()
-    self:stash()
-  end, "Stash: the file, the section, or every change")
-  v(k.git_stash, function(first, last)
-    self:stash(first, last)
-  end, "Stash the selected files")
-  m(k.git_new_branch, function()
-    self:branch_stash()
-  end, "A new branch from the stash")
-  m(k.git_stash_apply, function()
-    self:apply_stash(false)
-  end, "Apply the stash")
-  m(k.git_stash_pop, function()
-    self:apply_stash(true)
-  end, "Pop the stash")
-  m(k.git_branches, function()
-    self:branches()
-  end, "Branches")
-  m(k.git_log, function()
-    self:log()
-  end, "Log")
-  m(k.git_blame, function()
-    self:blame()
-  end, "Blame the file")
-  m(k.git_fetch, function()
-    remote.fetch(self:_remote(), { prune = (self.ctx.cfg.git or {}).fetch_prune }, function()
-      self:load()
-    end)
-  end, "Fetch")
-  m(k.git_pull, function()
-    remote.pull(self:_remote(), function()
-      self:load()
-    end)
-  end, "Pull")
-  m(k.git_push, function()
-    self:push()
-  end, "Push")
-  m(k.git_mr, function()
-    self:_mr(false)
-  end, "The branch's merge request")
-  m(k.git_browse, function()
-    self:_mr(true)
-  end, "The merge request in the browser")
-  m(k.git_pipeline, function()
-    self:_pipeline()
-  end, "The branch's pipeline")
-  -- rebasing a commit is the log's (`l`): here `r` only renames a stash
-  m(k.git_rebase, function()
-    local info = self.h:current()
-    if info and info.item and info.item.stash then
-      return self:rename_stash()
-    end
-    act.refuse("Put the cursor on a stash")
-  end, "Rename the stash")
-  m(k.git_rebase_undo, function()
-    rebase.undo(self:_rebase_ctx())
-  end, "Undo the last rebase")
+--- `f`: fetch.
+function View:fetch()
+  remote.fetch(self:_remote(), { prune = (self.ctx.cfg.git or {}).fetch_prune }, function()
+    self:load()
+  end)
+end
+
+--- `p`: pull.
+function View:pull()
+  remote.pull(self:_remote(), function()
+    self:load()
+  end)
 end
 
 return M

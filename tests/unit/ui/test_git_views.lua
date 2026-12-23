@@ -117,7 +117,7 @@ end
 -- the status after the next reload that satisfies `cond`
 local function reloaded(view, cond)
   H.wait_for(function()
-    return not view.tasks.load and cond()
+    return not view.h.scope:busy("load") and cond()
   end, 4000)
 end
 
@@ -1119,7 +1119,7 @@ T["blame: follows unsaved text and writes; <CR> opens the commit"] = function()
   end)
   vim.cmd("silent write")
   H.wait_for(function()
-    return lines(v.buf)[4]:find("Not committed yet", 1, true) ~= nil and v.task == nil
+    return lines(v.buf)[4]:find("Not committed yet", 1, true) ~= nil and not v.scope:busy("blame")
   end)
   vim.api.nvim_set_current_win(v.win)
   vim.api.nvim_win_set_cursor(v.win, { 4, 0 })

@@ -43,6 +43,140 @@ local function fk(k)
   return keymap.first(k)
 end
 
+local function on_commit(at)
+  return at.kind == "commit" or at.kind == "incoming"
+end
+
+-- rewrite the history from a commit. One not pulled yet is not on the
+-- branch: nothing to rebase; in a file's history the rows are only the
+-- commits of the file.
+local function rewrite(key, desc, what, hint)
+  return {
+    key = key,
+    desc = desc,
+    hint = function(v, at)
+      return at.kind == "commit" and not v.data.follow and hint or nil
+    end,
+    run = function(v)
+      v:rewrite(what)
+    end,
+  }
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  {
+    key = "open_item",
+    desc = "Diff of the commit",
+    visual_desc = "Diff of the selected commits",
+    hint = function(_, at)
+      return at.kind == "more" and "More" or (on_commit(at) or at.kind == "worktree") and "Diff" or nil
+    end,
+    run = function(v)
+      v:open()
+    end,
+    visual = function(v, first, last)
+      v:compare(first, last)
+    end,
+  },
+  {
+    lhs = "V",
+    desc = "Select to compare",
+    hint = function(_, at)
+      return on_commit(at) and "Select to compare" or nil
+    end,
+  },
+  {
+    key = "git_mark",
+    desc = "Mark a commit to compare, or compare with the marked one",
+    hint = function(v, at)
+      if not on_commit(at) then
+        return nil
+      end
+      local marked, c = v.data.marked, v:commit()
+      if not marked then
+        return "Mark to compare"
+      end
+      return (c and c.sha == marked.sha) and "Unmark" or ("Compare with " .. marked.short_sha)
+    end,
+    run = function(v)
+      v:mark()
+    end,
+  },
+  rewrite("git_rebase", "Rebase the commits above", "above", "Rebase from here"),
+  rewrite("git_fixup", "Fix up the commit", "fixup", "Fix up"),
+  rewrite("git_reword", "Reword the commit", "reword", "Reword"),
+  rewrite("git_drop", "Drop the commit", "drop", "Drop"),
+  {
+    key = "git_mr",
+    desc = "The commit's merge request",
+    hint = function(v, at)
+      return on_commit(at) and v.target and "Merge request" or nil
+    end,
+    run = function(v)
+      v:merge_request(false)
+    end,
+  },
+  {
+    key = "git_browse",
+    desc = "The commit's merge request in the browser",
+    run = function(v)
+      v:merge_request(true)
+    end,
+  },
+  {
+    key = "next_page",
+    desc = "More commits",
+    hint = function(v, at)
+      return v.data.more and at.kind ~= "more" and "More" or nil
+    end,
+    run = function(v)
+      v:more()
+    end,
+  },
+  {
+    key = "git_log_all",
+    desc = "Every branch, or only the current one",
+    hint = function(v)
+      local d = v.data
+      if d.follow then
+        return nil
+      end
+      return not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch"
+    end,
+    run = function(v)
+      v:toggle_all()
+    end,
+  },
+  {
+    key = "git_log_order",
+    desc = "The commits by date, or grouped by branch",
+    hint = function(v)
+      return v.data.by_date and "By branch" or "By date"
+    end,
+    run = function(v)
+      v:toggle_order()
+    end,
+  },
+  {
+    key = "git_yank",
+    desc = "Copy the sha",
+    run = function(v)
+      local c = v:commit()
+      if c then
+        act.yank(c.sha)
+      end
+    end,
+  },
+  {
+    key = "git_rebase_undo",
+    desc = "Undo the last rebase",
+    run = function(v)
+      require("gg.ui.git.rebase").undo(v:_rebase_ctx())
+    end,
+  },
+}
+
 --- Open the log screen on `ctx.stack`.
 ---@param ctx gg.ui.git.Ctx
 ---@param opts? gg.ui.git.LogOpts
@@ -53,7 +187,6 @@ function M.open(ctx, opts)
   local self = setmetatable({
     ctx = ctx,
     root = ctx.root,
-    tasks = {},
     data = {
       root = ctx.root,
       rev = opts.rev,
@@ -80,38 +213,21 @@ function M.open(ctx, opts)
     end,
   })
   self.screen = self.h.screen
-  self.screen.teardown = function()
-    for _, t in pairs(self.tasks) do
-      t:cancel()
-    end
-    self.tasks = {}
-  end
-  self:_maps()
+  self.h:actions(M.ACTIONS, self, {
+    where = function()
+      return self:_where()
+    end,
+  })
   self:render()
   self:load()
   return self
 end
 
 ---@private
-function View:_run(name, t, done)
-  if self.tasks[name] then
-    self.tasks[name]:cancel()
-  end
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
-    done(v, err)
-  end)
-end
-
----@private
 function View:_page(skip, done)
   local d = self.data
   local opts = { rev = d.rev, paths = d.paths, follow = d.follow, all = d.all, graph = true, date_order = d.by_date, skip = skip, per_page = M.PER_PAGE }
-  self:_run("page", git.log.list(self.root, opts), done)
+  self.h.scope:run("page", git.log.list(self.root, opts), done)
 end
 
 --- (Re)load the first page and the branch line, and for a log of HEAD
@@ -123,7 +239,7 @@ function View:load()
   self.branch_read = false
   local root = self.root
   local track = not d.rev and not (d.paths and #d.paths > 0)
-  self:_run(
+  self.h.scope:run(
     "branch",
     git.task.run(function()
       local s = git.status.get(root, { untracked = track and "normal" or "no" }):await()
@@ -141,10 +257,10 @@ function View:load()
       self:_place()
     end
   )
-  if self.target == nil and not self.tasks.target then
-    self:_run("target", gitlab.target(self.root), function(t)
+  if self.target == nil and not self.h.scope:busy("target") then
+    self.h.scope:run("target", gitlab.target(self.root), function(t)
       self.target = t or false
-      self:_hints(true)
+      self.h:sync_hints(true)
     end)
   end
   self:_page(0, function(page, err)
@@ -173,7 +289,7 @@ function View:_pipelines()
     return
   end
   local d, root = self.data, self.root
-  self:_run(
+  self.h.scope:run(
     "pipelines",
     git.task.run(function()
       local target = gitlab.target(root):await()
@@ -241,7 +357,7 @@ function View:_first()
   for lnum = 1, doc and #doc.lines or 0 do
     if doc.rows[lnum] and doc.rows[lnum].kind == "commit" and not doc.rows[lnum].incoming then
       h:set_cursor(lnum)
-      return self:_hints()
+      return self.h:sync_hints()
     end
   end
 end
@@ -302,82 +418,27 @@ function View:render()
   if lnum and not (info and info.commit and self:_goto(info.commit.sha)) then
     h:set_cursor(lnum)
   end
-  self:_hints(true)
+  self.h:sync_hints(true)
 end
 
 --- The key hints of the row under the cursor.
 ---@param kind? "commit"|"incoming"|"worktree"|"rule"|"more"|"none" default: the row under the cursor ("incoming": a commit not pulled yet)
----@return { key: string|nil, desc: string }[]
+---@return gg.ui.Hint[]
 function View:hints(kind)
-  local k = self.h.keys
-  if not kind then
-    kind = self:_kind()
-  end
-  local list = {}
-  local function add(key, desc)
-    table.insert(list, { key = fk(key), desc = desc })
-  end
-  if kind == "commit" or kind == "incoming" then
-    add(k.open_item, "Diff")
-    table.insert(list, { key = "V", desc = "Select to compare" })
-    local marked = self.data.marked
-    if not marked then
-      add(k.git_mark, "Mark to compare")
-    else
-      local c = self:commit()
-      add(k.git_mark, (c and c.sha == marked.sha) and "Unmark" or ("Compare with " .. marked.short_sha))
-    end
-    -- a commit not pulled yet is not on the branch: nothing to rebase; in
-    -- a file's history the rows are only the commits of the file
-    if kind == "commit" and not self.data.follow then
-      add(k.git_rebase, "Rebase from here")
-      add(k.git_fixup, "Fix up")
-      add(k.git_reword, "Reword")
-      add(k.git_drop, "Drop")
-    end
-    if self.target then
-      add(k.git_mr, "Merge request")
-    end
-  elseif kind == "worktree" then
-    add(k.open_item, "Diff")
-  elseif kind == "more" then
-    add(k.open_item, "More")
-  end
-  if self.data.more and kind ~= "more" then
-    add(k.next_page, "More")
-  end
-  local d = self.data
-  if not d.follow then
-    add(k.git_log_all, not d.all and "All branches" or d.rev and ("Only " .. d.rev) or "Current branch")
-  end
-  add(k.git_log_order, d.by_date and "By branch" or "By date")
-  return list
+  return self.h:hints(M.TAB, kind and { kind = kind } or nil)
 end
 
--- the footer's hints; on a cursor move only when the kind of row changed
--- the kind of the row under the cursor, a commit not pulled yet apart
+-- the kind of the row under the cursor (a commit not pulled yet apart), and
+-- while a commit is marked whether it is this one: the hints follow both
 ---@private
-function View:_kind()
+function View:_where()
   local info = self.h:current()
-  if info and info.kind == "commit" and info.incoming then
-    return "incoming"
+  local kind = info and info.kind or "none"
+  if kind == "commit" and info.incoming then
+    kind = "incoming"
   end
-  return info and info.kind or "none"
-end
-
----@private
-function View:_hints(force)
-  local kind = self:_kind()
-  local m = self.data.marked
-  if m then
-    local c = self:commit()
-    kind = kind .. ((c and c.sha == m.sha) and ":marked" or ":other")
-  end
-  if kind == self.hint_kind and not force then
-    return
-  end
-  self.hint_kind = kind
-  self.h:set_hints(M.TAB, self:hints((kind:gsub(":.*$", ""))))
+  local m, c = self.data.marked, info and info.commit
+  return { kind = kind, marked = m and (c ~= nil and c.sha == m.sha) }
 end
 
 --- The commit under the cursor, or nil.
@@ -490,91 +551,58 @@ function View:mark()
   end)
 end
 
+--- `<CR>`: the diff of the commit or the working tree under the cursor, or
+--- the next page.
+function View:open()
+  local info = self.h:current()
+  if info and info.kind == "more" then
+    return self:more()
+  elseif info and info.kind == "worktree" then
+    return self:open_worktree()
+  end
+  local c = self:commit()
+  if c then
+    self:open_commit(c)
+  end
+end
+
+--- `gm` / `gx`: the merge request that contains the commit under the cursor.
+---@param browse boolean
+function View:merge_request(browse)
+  local c = self:commit()
+  if c then
+    local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }
+    gitlab.commit_mr(ctx, c.sha, browse, function()
+      return not self.h.closed
+    end)
+  end
+end
+
+-- the context of gg.ui.git.rebase: this screen's stack, while it is open
 ---@private
-function View:_maps()
-  local h, k = self.h, self.h.keys
-  h:map_all(k.open_item, function()
-    local info = h:current()
-    if info and info.kind == "more" then
-      return self:more()
-    elseif info and info.kind == "worktree" then
-      return self:open_worktree()
-    end
-    local c = self:commit()
-    if c then
-      self:open_commit(c)
-    end
-  end, "Diff of the commit")
-  for _, lhs in ipairs(keymap.list(k.open_item)) do
-    vim.keymap.set("x", lhs, function()
-      local first, last = vim.fn.line("v"), vim.fn.line(".")
-      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-      self:compare(math.min(first, last), math.max(first, last))
-    end, { buffer = h:buf(M.TAB), nowait = true, silent = true, desc = "Diff of the selected commits" })
-  end
-  h:map_all(k.git_yank, function()
-    local c = self:commit()
-    if c then
-      act.yank(c.sha)
-    end
-  end, "Copy the sha")
-  h:map_all(k.next_page, function()
-    self:more()
-  end, "More commits")
-  for key, browse in pairs({ git_mr = false, git_browse = true }) do
-    h:map_all(k[key], function()
-      local c = self:commit()
-      if c then
-        gitlab.commit_mr({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, c.sha, browse, function()
-          return not h.closed
-        end)
-      end
-    end, browse and "The commit's merge request in the browser" or "The commit's merge request")
-  end
-  h:map_all(k.git_mark, function()
-    self:mark()
-  end, "Mark a commit to compare, or compare with the marked one")
-  h:map_all(k.git_log_all, function()
-    self:toggle_all()
-  end, "Every branch, or only the current one")
-  h:map_all(k.git_log_order, function()
-    self:toggle_order()
-  end, "The commits by date, or grouped by branch")
-  local function rctx()
-    return {
-      stack = self.ctx.stack,
-      cfg = self.ctx.cfg,
-      root = self.root,
-      now = self.ctx.now,
-      alive = function()
-        return not h.closed
-      end,
-    }
-  end
-  for what, name in pairs({ above = "git_rebase", fixup = "git_fixup", reword = "git_reword", drop = "git_drop" }) do
-    h:map_all(k[name], function()
-      if self.data.follow then
-        return act.refuse("Rebase from the full log: a file's history shows only the file's commits")
-      end
-      local c = self:commit()
-      if not c then
-        return act.refuse("Put the cursor on a commit")
-      end
-      require("gg.ui.git.rebase")[what](rctx(), c)
-    end, ({ above = "Rebase the commits above", fixup = "Fix up the commit", reword = "Reword the commit", drop = "Drop the commit" })[what])
-  end
-  h:map_all(k.git_rebase_undo, function()
-    require("gg.ui.git.rebase").undo(rctx())
-  end, "Undo the last rebase")
-  vim.api.nvim_create_autocmd("CursorMoved", {
-    group = h.augroup,
-    buffer = h:buf(M.TAB),
-    callback = function()
-      if not h.closed then
-        self:_hints()
-      end
+function View:_rebase_ctx()
+  return {
+    stack = self.ctx.stack,
+    cfg = self.ctx.cfg,
+    root = self.root,
+    now = self.ctx.now,
+    alive = function()
+      return not self.h.closed
     end,
-  })
+  }
+end
+
+--- Rewrite the history from the commit under the cursor.
+---@param what "above"|"fixup"|"reword"|"drop"
+function View:rewrite(what)
+  if self.data.follow then
+    return act.refuse("Rebase from the full log: a file's history shows only the file's commits")
+  end
+  local c = self:commit()
+  if not c then
+    return act.refuse("Put the cursor on a commit")
+  end
+  require("gg.ui.git.rebase")[what](self:_rebase_ctx(), c)
 end
 
 return M

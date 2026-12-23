@@ -132,7 +132,7 @@ end
 
 local function reloaded(view, cond)
   H.wait_for(function()
-    return not view.tasks.load and cond()
+    return not view.h.scope:busy("load") and cond()
   end, 5000)
 end
 

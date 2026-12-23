@@ -6,6 +6,7 @@
 --- Opened by `gg.ui.git.rebase` (which reads the commits and refuses what
 --- cannot be rebased); messages are written in the commit popup
 --- (`gg.ui.git.commit.view.message`) before the rebase starts.
+local actions = require("gg.ui.runtime.actions")
 local act = require("gg.ui.git.act")
 local confirm = require("gg.ui.components.confirm")
 local effect = require("gg.ui.git.rebase.effect")
@@ -73,6 +74,86 @@ local function fk(k)
   return keymap.first(k)
 end
 
+-- run `fn` on the commits of the selected lines, if there are any
+local function on_rows(fn)
+  return function(v, first, last)
+    local lo, hi = v:_indexes(first, last)
+    if lo then
+      fn(v, lo, hi)
+    end
+  end
+end
+
+-- set what happens to a commit
+local function set(key, action, label)
+  return {
+    key = key,
+    desc = label,
+    visual_desc = label .. " the selection",
+    hint = label,
+    run = function(v)
+      local i = v:index()
+      if i and action == "drop" and v.data.plan.rows[i].action == "drop" then
+        return v:set("pick")
+      end
+      v:set(action)
+    end,
+    visual = action ~= "reword" and on_rows(function(v, first, last)
+      v:set(action, first, last)
+    end) or nil,
+  }
+end
+
+local function call(key, desc, method, arg, hint)
+  return {
+    key = key,
+    desc = desc,
+    hint = hint,
+    run = function(v)
+      v[method](v, arg)
+    end,
+  }
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  set("git_rebase_pick", "pick", "Pick"),
+  set("git_rebase_reword", "reword", "Reword"),
+  set("git_rebase_squash", "squash", "Squash"),
+  set("git_rebase_fixup", "fixup", "Fixup"),
+  set("git_rebase_drop", "drop", "Drop"),
+  {
+    key = "git_rebase_down",
+    desc = "Move down",
+    visual_desc = "Move the selection down",
+    run = function(v)
+      v:move(math.max(1, vim.v.count))
+    end,
+    visual = on_rows(function(v, first, last)
+      v:move(math.max(1, vim.v.count), first, last)
+    end),
+  },
+  {
+    key = "git_rebase_up",
+    desc = "Move up",
+    visual_desc = "Move the selection up",
+    run = function(v)
+      v:move(-math.max(1, vim.v.count))
+    end,
+    visual = on_rows(function(v, first, last)
+      v:move(-math.max(1, vim.v.count), first, last)
+    end),
+  },
+  { key = { "git_rebase_down", "git_rebase_up" }, desc = "Move", hint = "Move" },
+  call("open_item", "Diff of the commit", "open_commit", nil, "Diff"),
+  call("git_rebase_message", "Edit the message", "message"),
+  call("git_rebase_plan_undo", "Undo", "undo", false),
+  call("git_rebase_plan_redo", "Redo", "undo", true),
+  call("git_rebase_reset", "Reset the plan", "reset"),
+  call("git_rebase_start", "Start the rebase", "start"),
+  call("close", "Back", "close"),
+}
+
 --- Open the editor on `ctx.stack`.
 ---@param ctx gg.ui.git.Ctx
 ---@param opts gg.ui.git.RebaseOpts
@@ -114,17 +195,17 @@ function M.open(ctx, opts)
   })
   self.screen = self.h.screen
   self.screen.teardown = function()
-    if self.request then
-      -- the rebase goes on in git; only the screen is gone
-      self.request = nil
-    end
-    local loading = self.loading
-    self.loading = nil
-    if loading then
-      loading:cancel()
-    end
+    -- the rebase goes on in git; only the screen is gone
+    self.request = nil
   end
-  self:_maps()
+  self.h:actions(M.ACTIONS, self, { footer = false })
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = self.h.augroup,
+    buffer = self.h:buf(M.TAB),
+    callback = function()
+      self:pane()
+    end,
+  })
   self:render()
   self:_first()
   self:_load()
@@ -146,12 +227,7 @@ function View:_load()
     git.log.files(self.root, shas),
     up and git.diff.files(self.root, range.base, range.onto.sha) or git.task.resolved({}),
   })
-  self.loading = t
-  t:on_done(function(res, err)
-    if self.loading ~= t or self.h.closed then
-      return
-    end
-    self.loading = nil
+  self.h.scope:run("files", t, function(res, err)
     if not res then
       d.stats_err = act.failure("Reading the changes", err)
     else
@@ -202,25 +278,10 @@ function View:render()
   self:pane()
 end
 
---- The footer's hints.
+--- The footer's hints (cut to the width by `render`).
 ---@return gg.ui.Hint[]
 function View:hints()
-  local k = self.h.keys
-  local list = {}
-  local function add(key, desc)
-    table.insert(list, { key = fk(key), desc = desc })
-  end
-  add(k.git_rebase_pick, "Pick")
-  add(k.git_rebase_reword, "Reword")
-  add(k.git_rebase_squash, "Squash")
-  add(k.git_rebase_fixup, "Fixup")
-  add(k.git_rebase_drop, "Drop")
-  local down, up = fk(k.git_rebase_down), fk(k.git_rebase_up)
-  if down and up then
-    table.insert(list, { key = down .. "/" .. up, desc = "Move" })
-  end
-  add(k.open_item, "Diff")
-  return list
+  return actions.hints(M.ACTIONS, self, self.h.keys)
 end
 
 --- The row index under the cursor (a commit row or its "was:" line).
@@ -543,82 +604,13 @@ function M.stop_notice(res, continue_key)
   return require("gg.ui.git.operation.progress").stop_notice(vim.tbl_extend("force", res, { state = op }), continue_key)
 end
 
----@private
-function View:_maps()
-  local h, k = self.h, self.h.keys
-  local function m(key, fn, desc)
-    h:map_all(key, fn, desc)
-  end
-  local function v(key, fn, desc)
-    for _, lhs in ipairs(keymap.list(key)) do
-      vim.keymap.set("x", lhs, function()
-        local a, b = vim.fn.line("v"), vim.fn.line(".")
-        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-        local first, last = self:_indexes(math.min(a, b), math.max(a, b))
-        if first then
-          fn(first, last)
-        end
-      end, { buffer = h:buf(M.TAB), nowait = true, silent = true, desc = desc })
-    end
-  end
-  for action, name in pairs({ pick = "git_rebase_pick", reword = "git_rebase_reword", squash = "git_rebase_squash", fixup = "git_rebase_fixup", drop = "git_rebase_drop" }) do
-    local desc = action:sub(1, 1):upper() .. action:sub(2)
-    m(k[name], function()
-      local i = self:index()
-      if i and action == "drop" and self.data.plan.rows[i].action == "drop" then
-        return self:set("pick")
-      end
-      self:set(action)
-    end, desc)
-    if action ~= "reword" then
-      v(k[name], function(first, last)
-        self:set(action, first, last)
-      end, desc .. " the selection")
-    end
-  end
-  for delta, name in pairs({ [1] = "git_rebase_down", [-1] = "git_rebase_up" }) do
-    m(k[name], function()
-      self:move(delta * math.max(1, vim.v.count))
-    end, delta > 0 and "Move down" or "Move up")
-    v(k[name], function(first, last)
-      self:move(delta * math.max(1, vim.v.count), first, last)
-    end, delta > 0 and "Move the selection down" or "Move the selection up")
-  end
-  m(k.git_rebase_message, function()
-    self:message()
-  end, "Edit the message")
-  m(k.git_rebase_plan_undo, function()
-    self:undo(false)
-  end, "Undo")
-  m(k.git_rebase_plan_redo, function()
-    self:undo(true)
-  end, "Redo")
-  m(k.git_rebase_reset, function()
-    self:reset()
-  end, "Reset the plan")
-  m(k.git_rebase_start, function()
-    self:start()
-  end, "Start the rebase")
-  m(k.open_item, function()
-    local i = self:index()
-    if not i then
-      return
-    end
+--- `<CR>`: the diff of the commit under the cursor.
+function View:open_commit()
+  local i = self:index()
+  if i then
     local c = self.data.plan.rows[i].commit
     source.open({ stack = self.ctx.stack, cfg = self.ctx.cfg }, { root = self.root, kind = "commit", rev = c.sha, commit = c })
-  end, "Diff of the commit")
-  m(k.close, function()
-    self:close()
-  end, "Back")
-  vim.api.nvim_create_autocmd("CursorMoved", {
-    group = h.augroup,
-    buffer = h:buf(M.TAB),
-    callback = function()
-      if not h.closed then
-        self:pane()
-      end
-    end,
-  })
+  end
 end
 
 return M

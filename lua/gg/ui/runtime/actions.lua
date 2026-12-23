@@ -100,4 +100,34 @@ function M.hints(list, view, keys, where, tab)
   return out
 end
 
+--- Hints for a footer whose keys and order depend on what the cursor is on:
+--- `wanted` lists { key option or fixed key, label }, looked up in `list`,
+--- so no hint can name a key that does nothing. Raises for one that is not
+--- there: that is a mistake in the view, not something the user did.
+---@param list gg.ui.Action[]
+---@param keys gg.ui.Keymaps
+---@param wanted { [1]: string, [2]: string }[]
+---@return gg.ui.Hint[]
+function M.pick(list, keys, wanted)
+  local by = {}
+  for _, a in ipairs(list) do
+    if a.lhs then
+      by[a.lhs] = a
+    else
+      for _, name in ipairs(names(a)) do
+        by[name] = a
+      end
+    end
+  end
+  local out = {}
+  for _, w in ipairs(wanted) do
+    local a = by[w[1]] or error(("no action for the hint %q (%s)"):format(w[2], w[1]))
+    local key = a.lhs or keymap.first(keys[w[1]])
+    if key then
+      table.insert(out, { key = key, desc = w[2] })
+    end
+  end
+  return out
+end
+
 return M

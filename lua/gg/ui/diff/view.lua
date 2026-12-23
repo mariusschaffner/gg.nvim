@@ -134,7 +134,6 @@ function M.open(ctx, spec)
     status = "loading",
     list = {},
     idx = 1,
-    tasks = {},
     viewed = {},
     collapsed = {}, -- directory path -> closed in the files pane
     expanded = {}, -- path -> gap index -> true
@@ -178,7 +177,6 @@ function M.open(ctx, spec)
   })
   self.screen = self.h.screen
   self.screen.teardown = function()
-    self:cancel()
     self.mg:teardown()
     self.ed:teardown()
     if spec.teardown then
@@ -465,10 +463,7 @@ end
 
 --- Cancel every task the viewer runs.
 function View:cancel()
-  for _, t in pairs(self.tasks) do
-    t:cancel()
-  end
-  self.tasks = {}
+  self.h.scope:cancel()
 end
 
 --- Run task `t` under `name` (a newer one of the same name replaces it);
@@ -477,14 +472,7 @@ end
 ---@param t gg.Task
 ---@param done fun(result: any, err: table|nil)
 function View:run(name, t, done)
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
-    done(v, err)
-  end)
+  self.h.scope:run(name, t, done)
 end
 
 --- (Re)load through the source.

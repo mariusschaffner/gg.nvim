@@ -10,11 +10,12 @@
 --- closes it (so does `:GG blame` again). The blame follows the buffer:
 --- again after a write, and on the unsaved text while it is edited.
 local act = require("gg.ui.git.act")
+local actions = require("gg.ui.runtime.actions")
 local git = require("gg.git")
 local hint = require("gg.ui.lib.hint")
 local highlights = require("gg.ui.highlights")
-local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.blame.render")
+local scope = require("gg.ui.runtime.scope")
 
 local M = {}
 
@@ -40,6 +41,28 @@ M.SYNCED = { "scrollbind", "cursorbind", "wrap", "foldenable" }
 local View = {}
 View.__index = View
 M.View = View
+
+local function call(key, desc, method, hinted, arg)
+  return {
+    key = key,
+    desc = desc,
+    hint = hinted,
+    run = function(v)
+      v[method](v, arg)
+    end,
+  }
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  call("open_item", "Diff of the commit", "open_commit", "Diff"),
+  call("git_log", "The file's history", "log", "History"),
+  call("git_yank", "Copy the sha", "yank", "Sha"),
+  call("git_mr", "The commit's merge request", "merge_request", "MR", false),
+  call("git_browse", "The commit's merge request in the browser", "merge_request", nil, true),
+  call("refresh", "Blame again", "load"),
+  call("close", "Close the blame", "close", "Close"),
+}
 
 -- the open columns, by file window
 local open_by_win = {}
@@ -92,6 +115,7 @@ function M.open(opts)
     file_buf = vim.api.nvim_win_get_buf(file_win),
     data = { root = opts.root, path = opts.path, status = "loading" },
     saved = {},
+    scope = scope.new(),
   }, View)
   self.buf = vim.api.nvim_create_buf(false, true)
   vim.bo[self.buf].bufhidden = "wipe"
@@ -136,20 +160,11 @@ function View:load()
   if self.closed then
     return
   end
-  if self.task then
-    self.task:cancel()
-  end
   local contents
   if vim.api.nvim_buf_is_valid(self.file_buf) and vim.bo[self.file_buf].modified then
     contents = table.concat(vim.api.nvim_buf_get_lines(self.file_buf, 0, -1, false), "\n") .. "\n"
   end
-  local t = git.blame.file(self.root, self.path, { contents = contents })
-  self.task = t
-  t:on_done(function(b, err)
-    if self.closed or self.task ~= t then
-      return
-    end
-    self.task = nil
+  self.scope:run("blame", git.blame.file(self.root, self.path, { contents = contents }), function(b, err)
     local d = self.data
     if err then
       d.status, d.err = "error", err.message or tostring(err)
@@ -242,19 +257,9 @@ end
 -- the keys, in the column's statusline
 ---@private
 function View:_statusline()
-  local k = self.cfg.keymaps
-  local fk = keymap.first
-  local hints = {
-    { key = fk(k.open_item), desc = "Diff" },
-    { key = fk(k.git_log), desc = "History" },
-    { key = fk(k.git_yank), desc = "Sha" },
-    { key = fk(k.git_mr), desc = "MR" },
-    { key = fk(k.close), desc = "Close" },
-  }
+  local hints = actions.hints(M.ACTIONS, self, self.cfg.keymaps)
   local parts = {}
-  for _, c in ipairs(hint.chunks(vim.tbl_filter(function(h)
-    return h.key ~= nil
-  end, hints), { sep = " " })) do
+  for _, c in ipairs(hint.chunks(hints, { sep = " " })) do
     table.insert(parts, "%#" .. c[2] .. "#" .. c[1]:gsub("%%", "%%%%"))
   end
   vim.wo[self.win].statusline = table.concat(parts) .. "%#StatusLine#"
@@ -274,48 +279,46 @@ end
 
 ---@private
 function View:_maps()
-  local k = self.cfg.keymaps
-  local function m(key, fn, desc)
-    for _, lhs in ipairs(keymap.list(key)) do
-      vim.keymap.set("n", lhs, fn, { buffer = self.buf, nowait = true, silent = true, desc = "gg: " .. desc })
-    end
+  for _, m in ipairs(actions.maps(M.ACTIONS, self, self.cfg.keymaps)) do
+    vim.keymap.set("n", m.lhs, m.fn, { buffer = self.buf, nowait = true, silent = true, desc = "gg: " .. m.desc })
   end
-  m(k.open_item, function()
-    local c = self:commit()
-    if c then
-      self:_start(function(ctx)
-        return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, { root = self.root, kind = "commit", rev = c.sha, path = c.filename }))
-      end)
-    end
-  end, "Diff of the commit")
-  m(k.git_yank, function()
-    local c = self:commit()
-    if c then
-      act.yank(c.sha)
-    end
-  end, "Copy the sha")
-  m(k.git_log, function()
+end
+
+--- `<CR>`: the diff of the commit of this line, at the file.
+function View:open_commit()
+  local c = self:commit()
+  if c then
     self:_start(function(ctx)
-      return require("gg.ui.git.log.view").open(ctx, { paths = { self.path } })
+      return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, { root = self.root, kind = "commit", rev = c.sha, path = c.filename }))
     end)
-  end, "The file's history")
-  for key, browse in pairs({ git_mr = false, git_browse = true }) do
-    m(k[key], function()
-      local c = self:commit()
-      if c then
-        local stack = require("gg.ui.runtime.stack").new()
-        require("gg.ui.git.gitlab").commit_mr({ stack = stack, cfg = self.cfg, root = self.root }, c.sha, browse, function()
-          return not self.closed
-        end)
-      end
-    end, browse and "The commit's merge request in the browser" or "The commit's merge request")
   end
-  m(k.refresh, function()
-    self:load()
-  end, "Blame again")
-  m(k.close, function()
-    self:close()
-  end, "Close the blame")
+end
+
+--- `l`: the file's history.
+function View:log()
+  self:_start(function(ctx)
+    return require("gg.ui.git.log.view").open(ctx, { paths = { self.path } })
+  end)
+end
+
+--- `y`: copy the sha of the line's commit.
+function View:yank()
+  local c = self:commit()
+  if c then
+    act.yank(c.sha)
+  end
+end
+
+--- `gm` / `gx`: the merge request of the line's commit.
+---@param browse boolean
+function View:merge_request(browse)
+  local c = self:commit()
+  if c then
+    local stack = require("gg.ui.runtime.stack").new()
+    require("gg.ui.git.gitlab").commit_mr({ stack = stack, cfg = self.cfg, root = self.root }, c.sha, browse, function()
+      return not self.closed
+    end)
+  end
 end
 
 ---@private
@@ -348,13 +351,9 @@ function View:_autocmds()
   au({ "TextChanged", "TextChangedI" }, {
     buffer = self.file_buf,
     callback = function()
-      if self.timer then
-        self.timer:stop()
-      end
-      self.timer = vim.defer_fn(function()
-        self.timer = nil
+      self.scope:after("edited", M.DEBOUNCE_MS, function()
         self:load()
-      end, M.DEBOUNCE_MS)
+      end)
     end,
   })
   -- the file's window shows another buffer, or either window closes
@@ -386,12 +385,7 @@ function View:close()
     return
   end
   self.closed = true
-  if self.task then
-    self.task:cancel()
-  end
-  if self.timer then
-    self.timer:stop()
-  end
+  self.scope:close()
   pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
   if open_by_win[self.file_win] == self then
     open_by_win[self.file_win] = nil

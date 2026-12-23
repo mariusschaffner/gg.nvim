@@ -10,7 +10,6 @@ local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.runtime.host")
-local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.git.branches.render")
 
 local M = {}
@@ -26,9 +25,48 @@ local View = {}
 View.__index = View
 M.View = View
 
-local function fk(k)
-  return keymap.first(k)
+-- the action that calls `method`; `hint` by what the cursor is on (see
+-- `View:_context`), or one text for every kind of row
+local function on(key, desc, method, hint)
+  return {
+    key = key,
+    desc = desc,
+    hint = type(hint) == "table" and function(_, context)
+      return hint[context]
+    end or hint,
+    run = function(v)
+      v[method](v)
+    end,
+  }
 end
+
+local function for_kinds(text, ...)
+  local out = {}
+  for _, kind in ipairs({ ... }) do
+    out[kind] = text
+  end
+  return out
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  on("git_switch", "Switch", "switch", { branch = "Switch", remote = "Switch", tag = "Check out" }),
+  on("git_new_branch", "New branch", "create", function(_, context)
+    return (context == "section" or context == "none") and "New branch" or "New from here"
+  end),
+  on("git_rename_branch", "Rename", "rename", for_kinds("Rename", "branch", "current")),
+  on("git_delete_branch", "Delete", "delete", for_kinds("Delete", "branch", "remote")),
+  on("git_upstream", "Set the upstream", "upstream", for_kinds("Upstream", "branch", "current")),
+  on("git_rebase_onto", "Rebase the current branch onto this one", "rebase_onto", for_kinds("Rebase onto", "branch", "remote", "tag")),
+  on("git_compare", "Compare with the current branch", "compare", for_kinds("Compare", "branch", "remote", "tag")),
+  on("git_compare_with", "Compare with a branch or tag", "compare_with", for_kinds("Compare with…", "branch", "current", "remote", "tag")),
+  on("git_log", "Log", "log", for_kinds("Log", "branch", "current", "remote", "tag")),
+  on("toggle_fold", "Fold the section", "toggle_fold", { section = "Fold" }),
+  on("git_cleanup", "Delete the merged and gone branches", "cleanup", function(v)
+    return #v:stale() > 0 and "Clean up" or nil
+  end),
+  on("git_fetch", "Fetch and prune", "fetch", "Fetch"),
+}
 
 --- Open the branches screen on `ctx.stack`.
 ---@param ctx gg.ui.git.Ctx
@@ -38,7 +76,6 @@ function M.open(ctx)
   local self = setmetatable({
     ctx = ctx,
     root = ctx.root,
-    tasks = {},
     data = { root = ctx.root, sections = {}, folded = {}, status = "loading", now = os.time() },
   }, View)
   self.h = host.new({
@@ -53,31 +90,14 @@ function M.open(ctx)
     end,
   })
   self.screen = self.h.screen
-  self.screen.teardown = function()
-    for _, t in pairs(self.tasks) do
-      t:cancel()
-    end
-    self.tasks = {}
-  end
-  self:_maps()
+  self.h:actions(M.ACTIONS, self, {
+    where = function()
+      return self:_context()
+    end,
+  })
   self:render()
   self:load()
   return self
-end
-
----@private
-function View:_run(name, t, done)
-  if self.tasks[name] then
-    self.tasks[name]:cancel()
-  end
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
-    done(v, err)
-  end)
 end
 
 --- (Re)load the refs (marked merged into the default branch) and the
@@ -85,7 +105,7 @@ end
 function View:load()
   local d = self.data
   local root = self.root
-  self:_run(
+  self.h.scope:run(
     "load",
     git.task.run(function()
       local default = git.refs.default(root):await()
@@ -126,7 +146,7 @@ function View:_first()
   for lnum = 1, doc and #doc.lines or 0 do
     if doc.rows[lnum] and doc.rows[lnum].kind == "ref" then
       h:set_cursor(lnum)
-      return self:_hints()
+      return self.h:sync_hints()
     end
   end
 end
@@ -154,7 +174,7 @@ function View:render()
   if found or lnum then
     h:set_cursor(found or lnum)
   end
-  self:_hints(true)
+  self.h:sync_hints(true)
 end
 
 -- what the row under the cursor is: "branch", "current" (the branch
@@ -172,60 +192,9 @@ end
 --- The key hints of the row under the cursor: only the keys that do
 --- something there.
 ---@param context? string default: the row under the cursor (see `_context`)
----@return { key: string|nil, desc: string }[]
+---@return gg.ui.Hint[]
 function View:hints(context)
-  local k = self.h.keys
-  context = context or self:_context()
-  local list = {}
-  local function add(key, desc)
-    table.insert(list, { key = fk(key), desc = desc })
-  end
-  local ref = context == "branch" or context == "current" or context == "remote" or context == "tag"
-  if context == "branch" or context == "remote" then
-    add(k.git_switch, "Switch")
-  elseif context == "tag" then
-    add(k.git_switch, "Check out")
-  end
-  add(k.git_new_branch, ref and "New from here" or "New branch")
-  if context == "branch" or context == "current" then
-    add(k.git_rename_branch, "Rename")
-  end
-  if context == "branch" or context == "remote" then
-    add(k.git_delete_branch, "Delete")
-  end
-  if context == "branch" or context == "current" then
-    add(k.git_upstream, "Upstream")
-  end
-  if context == "branch" or context == "remote" or context == "tag" then
-    add(k.git_rebase_onto, "Rebase onto")
-  end
-  if context == "branch" or context == "remote" or context == "tag" then
-    add(k.git_compare, "Compare")
-  end
-  if ref then
-    add(k.git_compare_with, "Compare with…")
-  end
-  if ref then
-    add(k.git_log, "Log")
-  elseif context == "section" then
-    add(k.toggle_fold, "Fold")
-  end
-  if #self:stale() > 0 then
-    add(k.git_cleanup, "Clean up")
-  end
-  add(k.git_fetch, "Fetch")
-  return list
-end
-
--- the footer's hints; on a cursor move only when the kind of row changed
----@private
-function View:_hints(force)
-  local context = self:_context()
-  if context == self.hint_context and not force then
-    return
-  end
-  self.hint_context = context
-  self.h:set_hints(M.TAB, self:hints(context))
+  return self.h:hints(M.TAB, context)
 end
 
 -- once per screen: the merged merge requests of the GitLab project, if
@@ -236,7 +205,7 @@ function View:_gitlab()
     return
   end
   self.gitlab_asked = true
-  self:_run(
+  self.h.scope:run(
     "gitlab",
     git.task.run(function()
       local target = gitlab.target(self.root):await()
@@ -545,74 +514,31 @@ function View:toggle_fold()
   self:render()
 end
 
----@private
-function View:_maps()
-  local h, k = self.h, self.h.keys
-  local function m(key, fn, desc)
-    h:map_all(key, fn, desc)
+--- `l`: the log of the ref under the cursor (or of HEAD).
+function View:log()
+  local info = self.h:current()
+  local rev = info and info.ref and info.ref.name or nil
+  require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { rev = rev })
+end
+
+--- `o`: rebase the current branch onto the ref under the cursor.
+function View:rebase_onto()
+  local r = self:ref({ branch = true, remote = true, tag = true }, "Put the cursor on a branch or a tag")
+  if not r then
+    return
   end
-  m(k.git_switch, function()
-    self:switch()
-  end, "Switch")
-  m(k.git_new_branch, function()
-    self:create()
-  end, "New branch")
-  m(k.git_rename_branch, function()
-    self:rename()
-  end, "Rename")
-  m(k.git_delete_branch, function()
-    self:delete()
-  end, "Delete")
-  m(k.git_upstream, function()
-    self:upstream()
-  end, "Set the upstream")
-  m(k.toggle_fold, function()
-    self:toggle_fold()
-  end, "Fold the section")
-  m(k.git_compare, function()
-    self:compare()
-  end, "Compare with the current branch")
-  m(k.git_compare_with, function()
-    self:compare_with()
-  end, "Compare with a branch or tag")
-  m(k.git_cleanup, function()
-    self:cleanup()
-  end, "Delete the merged and gone branches")
-  m(k.git_fetch, function()
-    self:fetch()
-  end, "Fetch and prune")
-  m(k.git_rebase_onto, function()
-    local r = self:ref({ branch = true, remote = true, tag = true }, "Put the cursor on a branch or a tag")
-    if not r then
-      return
-    end
-    if r.current then
-      return act.refuse("That is the current branch")
-    end
-    require("gg.ui.git.rebase").onto({
-      stack = self.ctx.stack,
-      cfg = self.ctx.cfg,
-      root = self.root,
-      now = self.ctx.now,
-      alive = function()
-        return not h.closed
-      end,
-    }, r.name)
-  end, "Rebase the current branch onto this one")
-  m(k.git_log, function()
-    local info = h:current()
-    local rev = info and info.ref and info.ref.name or nil
-    require("gg.ui.git").log({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }, { rev = rev })
-  end, "Log")
-  vim.api.nvim_create_autocmd("CursorMoved", {
-    group = h.augroup,
-    buffer = h:buf(M.TAB),
-    callback = function()
-      if not h.closed then
-        self:_hints()
-      end
+  if r.current then
+    return act.refuse("That is the current branch")
+  end
+  require("gg.ui.git.rebase").onto({
+    stack = self.ctx.stack,
+    cfg = self.ctx.cfg,
+    root = self.root,
+    now = self.ctx.now,
+    alive = function()
+      return not self.h.closed
     end,
-  })
+  }, r.name)
 end
 
 return M

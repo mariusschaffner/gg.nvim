@@ -222,14 +222,14 @@ T["push: the first push of a branch offers a merge request; the popup opens on y
   -- a second push (the branch has an upstream now) does not ask again
   s:pop()
   H.wait_for(function()
-    return #s.screens == 1 and not v.tasks.load
+    return #s.screens == 1 and not v.h.scope:busy("load")
   end, 4000)
   asked = nil
   H.write(root, "a.txt", { "two" })
   H.commit_all(root, "second")
   v:load()
   H.wait_for(function()
-    return not v.tasks.load and v.data.status.branch.upstream ~= nil
+    return not v.h.scope:busy("load") and v.data.status.branch.upstream ~= nil
   end, 4000)
   keys("P")
   H.wait_for(function()

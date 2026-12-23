@@ -835,11 +835,9 @@ function Review:_await_head(sha, tries)
     if mr and ((refs and refs.head_sha) or mr.sha) == sha then
       return self:_changed_head()
     end
-    vim.defer_fn(function()
-      if not dv.h.closed then
-        self:_await_head(sha, tries - 1)
-      end
-    end, M.HEAD_POLL_MS)
+    dv.h.scope:after("await_head", M.HEAD_POLL_MS, function()
+      self:_await_head(sha, tries - 1)
+    end)
   end)
 end
 

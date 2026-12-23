@@ -286,7 +286,7 @@ T["gs writes the file and marks it resolved, then the next file"] = function()
   end, 5000)
   eq(H.read(root .. "/a.txt"), "one\nTWO topic\nthree\nfour\nFIVE\n")
   H.wait_for(function()
-    return dv:file() and dv:file().path ~= "a.txt" and dv:file().status == "U" and not dv.tasks.conflicts
+    return dv:file() and dv:file().path ~= "a.txt" and dv:file().status == "U" and not dv.h.scope:busy("conflicts")
   end, 5000)
   eq(notice_with("Resolved a.txt") ~= nil, true)
   local side = table.concat(lines(dv.h.sidebar_float.buf), "\n")
@@ -335,7 +335,7 @@ T["gR writes the conflicts again; gb shows the base; gV puts the boxes in column
   keys("gR")
   H.wait_for(function()
     local e = dv.mg:entry()
-    return e and e.status == "ready" and #e.regions == 1 and not dv.tasks.conflicts
+    return e and e.status == "ready" and #e.regions == 1 and not dv.h.scope:busy("conflicts")
   end, 5000)
   eq(lines(buf)[2]:sub(1, 7), "<<<<<<<")
   -- the base

@@ -2,6 +2,8 @@
 --   :GG [subcommand]   the local repository: status (default), log, branches,
 --                      blame, diff, commit, fetch, pull, push, stash; and
 --                      `gitlab [project]` for the GitLab picker
+--                      (`:tab GG log`, `:vertical GG log`: in an ordinary
+--                      window)
 --   :Gitlab [project]  the GitLab picker: issues, <Tab> for merge requests,
 --                      pipelines and artifacts
 --   git signs          in the sign column of every file in a repository
@@ -14,7 +16,7 @@ end
 vim.g.loaded_gg_ui = true
 
 vim.api.nvim_create_user_command("GG", function(cmd)
-  require("gg.ui.git").command(cmd.fargs)
+  require("gg.ui.git").command(cmd.fargs, cmd.smods)
 end, {
   nargs = "*",
   complete = function(arglead, cmdline)

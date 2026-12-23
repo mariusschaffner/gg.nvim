@@ -13,6 +13,11 @@
 --- the view hands to `stack:push`. `host.scope` is the view's lifetime
 --- (`gg.ui.runtime.scope`): its requests, timers and redraws run through it.
 ---
+--- With `opts.window` the view is shown in an ordinary window instead of
+--- floats (`gg.ui.components.window_group`): one buffer, the header on top
+--- of the content, the border's title in the window's winbar and the hints
+--- in its statusline. The view does not notice.
+---
 --- `actions(list, view)` maps the view's keys and draws its hints from one
 --- list (`gg.ui.runtime.actions`).
 local actions = require("gg.ui.runtime.actions")
@@ -25,6 +30,7 @@ local layout = require("gg.ui.components.layout")
 local scope = require("gg.ui.runtime.scope")
 local store = require("gg.ui.runtime.store")
 local tabline = require("gg.ui.components.tabs")
+local window_group = require("gg.ui.components.window_group")
 
 local M = {}
 
@@ -64,6 +70,7 @@ local SIDE_WIN_OPTS = {
 ---@field on_sidebar? fun(float: gg.ui.Float) the sidebar was (re)created: map its keys
 ---@field gap? integer empty rows between the header and the boxes below it (default `layout.DETAIL_GAP`)
 ---@field rects? fun(rects: table<string, gg.ui.Rect>): table<string, gg.ui.Rect> adjust the layout (e.g. add a pane of the view's own)
+---@field window? { name: string, place: gg.ui.Place } show it in an ordinary window, in a buffer called `name` (one tab, no sidebar)
 ---@field area? fun(): gg.ui.Area the part of the editor the view takes (default: all of it)
 ---@field on_render? fun() redraw everything (resize, colourscheme, sidebar change, `scope:invalidate`)
 ---@field on_refresh? fun() `R`, and a change made in another screen
@@ -74,7 +81,7 @@ local SIDE_WIN_OPTS = {
 ---@field stack gg.ui.Stack
 ---@field cfg gg.ui.Config
 ---@field keys gg.ui.Keymaps
----@field group gg.ui.FloatGroup
+---@field group gg.ui.FloatGroup|gg.ui.WindowGroup
 ---@field tabs gg.ui.TabSpec[]
 ---@field active string active tab key
 ---@field bufs table<string, integer> tab key -> buffer
@@ -85,6 +92,13 @@ local SIDE_WIN_OPTS = {
 ---@field editing { kind: "text"|"field"|"composer", id?: string }|nil an edit in progress
 local Host = {}
 Host.__index = Host
+
+-- chunks as the text of a statusline or winbar
+local function status_text(chunks)
+  return table.concat(vim.tbl_map(function(c)
+    return ("%%#%s#%s"):format(c[2] or "StatusLine", (c[1]:gsub("%%", "%%%%")))
+  end, chunks))
+end
 
 local function map(buf, k, fn, desc)
   for _, lhs in ipairs(keymap.list(k)) do
@@ -124,36 +138,19 @@ function M.new(opts)
     _footers = {},
   }, Host)
   self.active = self.tabs[1].key
-  -- every border gray, focused or not
-  self.group = float_group.new({
-    layout = function()
-      return self:_rects()
-    end,
-    border_hl = "GitlabDetailBorder",
-    border_active_hl = "GitlabDetailBorder",
-  })
-  self.header_float = self.group:add({
-    name = "header",
-    focusable = false,
-    filetype = "gg_ui_detail_header",
-    win_opts = SIDE_WIN_OPTS,
-  })
-  self.content_float = self.group:add({
-    name = "content",
-    enter = true,
-    buf = self:buf(self.active),
-    title = " ",
-    win_opts = CONTENT_WIN_OPTS,
-    winhighlight = "CursorLine:GitlabCursorLine",
-  })
-  self:_sync_sidebar()
   self.scope = scope.new(function()
     if self._on_render then
       self._on_render()
     end
   end)
+  if opts.window then
+    self:_open_window(opts.window)
+  else
+    self:_open_floats()
+  end
+  self:_sync_sidebar()
   self:_shared_maps()
-  self.augroup = vim.api.nvim_create_augroup(("gg.ui.detail.%d"):format(self.content_float.win), { clear = true })
+  self.augroup = vim.api.nvim_create_augroup(("gg.ui.detail.%d"):format(self:buf(self.active)), { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = self.augroup,
     callback = function()
@@ -180,6 +177,54 @@ function M.new(opts)
   -- a change made in another screen: load again
   self.stack.store:subscribe(self.scope, { on_change = opts.on_change or reload })
   return self
+end
+
+-- the header, the content and (`_sync_sidebar`) the sidebar as floats
+---@private
+function Host:_open_floats()
+  -- every border gray, focused or not
+  self.group = float_group.new({
+    layout = function()
+      return self:_rects()
+    end,
+    border_hl = "GitlabDetailBorder",
+    border_active_hl = "GitlabDetailBorder",
+  })
+  self.header_float = self.group:add({
+    name = "header",
+    focusable = false,
+    filetype = "gg_ui_detail_header",
+    win_opts = SIDE_WIN_OPTS,
+  })
+  self.content_float = self.group:add({
+    name = "content",
+    enter = true,
+    buf = self:buf(self.active),
+    title = " ",
+    win_opts = CONTENT_WIN_OPTS,
+    winhighlight = "CursorLine:GitlabCursorLine",
+  })
+end
+
+-- one ordinary window; while no window shows the buffer the view rests
+---@private
+function Host:_open_window(o)
+  self.window = true
+  self.group = window_group.new({
+    name = o.name,
+    place = o.place,
+    filetype = ("gg_ui_detail_%s"):format(self.name),
+    win_opts = vim.tbl_extend("force", {}, CONTENT_WIN_OPTS),
+  })
+  self.content_float = self.group.members.content
+  self.bufs[self.active] = self.group.buf
+  self.group:on_hidden(function()
+    self.scope:suspend()
+  end)
+  self.group:on_shown(function()
+    self.scope:resume()
+    self.scope:invalidate()
+  end)
 end
 
 ---@private
@@ -605,6 +650,13 @@ function Host:_chrome()
   if not win or not vim.api.nvim_win_is_valid(win) then
     return
   end
+  if self.window then
+    -- the header's title above, the keys below
+    self.group:set_option("winbar", self._bar and status_text(self._bar) or "")
+    local keys = self._footers[self.active]
+    self.group:set_option("statusline", status_text(keys and #keys > 0 and hint.chunks(keys) or {}) .. "%#StatusLine#")
+    return
+  end
   local title = self.named_tabs and tabline.title(self.tabs, self.active) or (self._title or " ")
   local hints = self._footers[self.active]
   local footer = hints and #hints > 0 and hint.chunks(hints) or nil
@@ -680,6 +732,9 @@ end
 ---@param d gg.ui.Doc
 function Host:set_content(key, d)
   local padded = doc.new()
+  if self._head then
+    padded:append(self._head)
+  end
   padded:blank()
   padded:append(d)
   if self.docks[key] then
@@ -697,6 +752,11 @@ end
 function Host:set_header(d, title, footer)
   if self.closed then
     return
+  end
+  if self.window then
+    -- drawn above the content (`set_content` comes next)
+    self._head, self._bar = d, title
+    return self:_chrome()
   end
   self:write(self.header_float.buf, d)
   local h = math.max(1, #d.lines)
@@ -722,6 +782,9 @@ end
 --- Inner width of the header window.
 ---@return integer
 function Host:header_width()
+  if self.window then
+    return self:content_width()
+  end
   local win = self.header_float.win
   return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_width(win) or layout.editor().columns - 2
 end
@@ -730,7 +793,12 @@ end
 ---@return integer
 function Host:content_width()
   local win = self.content_float.win
-  return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_width(win) or 80
+  if not vim.api.nvim_win_is_valid(win) then
+    return 80
+  end
+  -- a user may give an ordinary window a number or sign column
+  local off = self.window and vim.fn.getwininfo(win)[1].textoff or 0
+  return vim.api.nvim_win_get_width(win) - off
 end
 
 --- Inner height of the content window.

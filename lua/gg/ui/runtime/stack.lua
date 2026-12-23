@@ -7,7 +7,9 @@
 --- (`gg.ui.runtime.scope`) is suspended, resumed and closed with it.
 ---
 --- Closing a screen any other way (`:close`, focus leaving it) closes the
---- whole stack and returns to the window where it started.
+--- whole stack and returns to the window where it started. A first screen
+--- in an ordinary window (`gg.ui.components.window_group`) is not part of
+--- that: only the screens over it close.
 ---
 --- The screens share what they know through the stack's `store`
 --- (`gg.ui.runtime.store`): a change made in one reaches the others.
@@ -109,8 +111,9 @@ function Stack:adopt(screen)
     if self._popping == screen then
       return
     end
-    -- closed from outside (`:close`, focus left): everything goes
-    self:close()
+    -- closed from outside (`:close`, focus left): everything goes; the
+    -- focus stays where the user went
+    self:close({ all = screen == self.screens[1], focus = false })
   end)
 end
 
@@ -145,19 +148,31 @@ function Stack:changed(kind, source)
 end
 
 --- Close every screen, top first; focus returns to the window that was
---- current before the first screen opened.
-function Stack:close()
+--- current before the first screen opened. A first screen in an ordinary
+--- window stays and gets the focus (`all`: it closes too; `focus = false`:
+--- the focus stays where it is).
+---@param opts? { all?: boolean, focus?: boolean }
+function Stack:close(opts)
   if self._closing then
     return
   end
+  opts = opts or {}
+  local keep = (not opts.all and #self.screens > 1 and self.screens[1].group.persistent) and 1 or 0
   self._closing = true
-  while #self.screens > 0 do
+  while #self.screens > keep do
     local s = table.remove(self.screens)
     self._popping = s
     s.group:close({ restore = #self.screens == 0 })
     call(s, "teardown")
   end
   self._popping = nil
+  if keep > 0 then
+    self._closing = false
+    if opts.focus ~= false then
+      self.screens[1].group:show()
+    end
+    return call(self.screens[1], "resume")
+  end
   for _, fn in ipairs(self._on_close) do
     pcall(fn)
   end

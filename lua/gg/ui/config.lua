@@ -182,6 +182,7 @@ local M = {}
 
 ---@class gg.ui.GitConfig
 ---@field offer_merge_request boolean after the first push of a branch without a merge request, offer to create one
+---@field log_window "float"|"current"|"split"|"vsplit"|"tab" where `:GG log` opens: over the editor, or in an ordinary window
 ---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
 ---@field fetch_prune boolean a fetch also removes the remote branches deleted on the remote (`--prune`; the branches view's `f` always does)
 
@@ -410,6 +411,7 @@ local function defaults()
     git = {
       offer_merge_request = true,
       log_pipelines = false,
+      log_window = "float",
       fetch_prune = false,
     },
     signs = {
@@ -529,6 +531,8 @@ local function check_artifacts(a)
   return check_int(a.confirm_size, "artifacts.confirm_size", 0)
 end
 
+local LOG_WINDOWS = { float = true, current = true, split = true, vsplit = true, tab = true }
+
 local function check_git(g)
   if g == nil then
     return nil
@@ -536,12 +540,16 @@ local function check_git(g)
   if type(g) ~= "table" then
     return fail("git", "must be a table")
   end
-  local known = { offer_merge_request = true, log_pipelines = true, fetch_prune = true }
+  local known = { offer_merge_request = true, log_pipelines = true, log_window = true, fetch_prune = true }
   for k, v in pairs(g) do
     if not known[k] then
       return fail("git." .. tostring(k), "unknown option")
     end
-    if type(v) ~= "boolean" then
+    if k == "log_window" then
+      if not LOG_WINDOWS[v] then
+        return fail("git.log_window", 'must be "float", "current", "split", "vsplit" or "tab"')
+      end
+    elseif type(v) ~= "boolean" then
       return fail("git." .. k, "must be true or false")
     end
   end

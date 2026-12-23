@@ -309,7 +309,7 @@ T["log: m marks a commit, m on another diffs the two"] = function()
   history()
   local v = open("gg.ui.git.log.view")
   H.wait_for(function()
-    return v.data.status == "ready"
+    return v.data.status == "ready" and v.placed
   end)
   -- mark the older one first: the order on screen decides the sides
   v.h:set_cursor(row_of(v, " c2"))

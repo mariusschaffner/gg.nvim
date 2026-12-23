@@ -296,9 +296,7 @@ end
 
 --- `l`: the file's history.
 function View:log()
-  self:_start(function(ctx)
-    return require("gg.ui.git.log.view").open(ctx, { paths = { self.path } })
-  end)
+  require("gg.ui.git").open_log(self.root, { paths = { self.path } })
 end
 
 --- `y`: copy the sha of the line's commit.

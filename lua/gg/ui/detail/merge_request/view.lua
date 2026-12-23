@@ -240,6 +240,7 @@ function M.open(ctx, item, opts)
   local known, full = ctx.stack.store:get("merge_request", ctx.host, self:_args())
   if full then
     self:_show(known)
+    self.issues = ctx.stack.store:recall("merge_request", ctx.host, self:_args(), "issues") or {}
   end
   self:load(full)
   return self
@@ -783,6 +784,7 @@ function View:_load_issues()
       for _, r in ipairs(refs) do
         self.issues[r.key] = found[r.iid] or false
       end
+      self.ctx.stack.store:remember("merge_request", self.ctx.host, self:_args(), "issues", self.issues)
     end)
   end
 end

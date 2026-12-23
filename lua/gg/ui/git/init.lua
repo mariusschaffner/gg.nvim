@@ -43,7 +43,8 @@ end
 ---@param path? string
 ---@param cb fun(root: string)
 function M.resolve(path, cb)
-  local from = path
+  -- a log in an ordinary window knows its repository
+  local from = path or vim.b.gg_root
   if not from then
     local file = M.buf_file(0)
     from = file and vim.fs.dirname(file) or vim.uv.cwd()
@@ -77,6 +78,28 @@ local function push(ctx, open)
   return ctx.stack:push(function(stack)
     local c = vim.tbl_extend("force", {}, ctx, { stack = stack })
     return open(c).screen
+  end)
+end
+
+--- Open the log of `root` as a screen of its own: over the editor, or in an
+--- ordinary window at `place` (default: the option `git.log_window`). A log
+--- that is in a window already is shown again.
+---@param root string
+---@param opts gg.ui.git.LogOpts
+---@param place? gg.ui.Place
+function M.open_log(root, opts, place)
+  local log = require("gg.ui.git.log.view")
+  if not place then
+    local option = (cfg().git or {}).log_window
+    place = option ~= "float" and option or nil
+  end
+  local open = place and log.find_window(root, opts)
+  if open then
+    open.h.group:open(place)
+    return open:load()
+  end
+  start(root, function(ctx)
+    return log.open(ctx, vim.tbl_extend("force", opts, { window = place }))
   end)
 end
 
@@ -201,9 +224,19 @@ local function diff_opts(root, args)
   return { root = root, kind = "revs", from = a }
 end
 
+--- Where the modifiers of a command put its window; nil without any.
+---@param mods table|nil `smods` of a user command
+---@return gg.ui.Place|nil
+function M.place_of(mods)
+  mods = mods or {}
+  local placed = mods.vertical or mods.horizontal or (mods.tab or -1) >= 0 or (mods.split or "") ~= ""
+  return placed and { vertical = mods.vertical, horizontal = mods.horizontal, tab = mods.tab, split = mods.split } or nil
+end
+
 --- Run `:GG <args>`.
 ---@param args string[] the words after `:GG`
-function M.command(args)
+---@param mods? table the command's modifiers (`:tab`, `:vertical`, …): the log opens in an ordinary window there
+function M.command(args, mods)
   local sub = args[1] or "status"
   local rest = { unpack(args, 2) }
   if sub == "gitlab" then
@@ -228,9 +261,7 @@ function M.command(args)
       if not opts then
         return act.refuse(why)
       end
-      start(root, function(ctx)
-        return require("gg.ui.git.log.view").open(ctx, opts)
-      end)
+      M.open_log(root, opts, M.place_of(mods))
     elseif sub == "branches" then
       start(root, function(ctx)
         return require("gg.ui.git.branches.view").open(ctx)

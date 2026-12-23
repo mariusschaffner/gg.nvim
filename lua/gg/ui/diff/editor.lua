@@ -76,7 +76,6 @@ function M.new(dv)
     attached = {}, -- buf -> { maps = { lhs = saved map|false } }
     ns = vim.api.nvim_create_namespace("gg.ui.diff.live"),
     augroup = vim.api.nvim_create_augroup("gg.ui.diff.live." .. id, { clear = true }),
-    gen = 0,
   }, Editor)
 end
 
@@ -406,19 +405,14 @@ end
 -- the decorations follow an edit (after a moment of quiet)
 ---@private
 function Editor:_changed(e)
-  self.gen = self.gen + 1
-  local gen = self.gen
-  vim.defer_fn(function()
-    local dv = self.dv
-    if gen ~= self.gen or dv.h.closed or self:showing() ~= e then
-      return
-    end
+  local dv = self.dv
+  dv.h.scope:after("edit:edited", M.DEBOUNCE_MS, function()
     local file = dv:file()
-    if file then
+    if file and self:showing() == e then
       self:decorate(e, file)
       self:chrome(file)
     end
-  end, M.DEBOUNCE_MS)
+  end)
 end
 
 -- ---------------------------------------------------------------- keys

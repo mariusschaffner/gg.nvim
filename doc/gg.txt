@@ -1398,6 +1398,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         offer_merge_request = true, -- after a branch's first push without
                                     -- a merge request: offer to create one
         log_pipelines = false,      -- the log shows each commit's pipeline
+        log_window = "float",       -- `:GG log`: over the editor, or in a
+                                    -- window: "current", "split",
+                                    -- "vsplit", "tab" (|gg-ui-git-log-window|)
         fetch_prune = false,        -- `f` and `:GG fetch` also prune the
                                     -- remote branches deleted on the
                                     -- remote (the branches view always)
@@ -2069,6 +2072,26 @@ Git screens                                                      *gg-ui-git*
     In visual mode, `<CR>` / `i` shows the diff of the selected commits;
     `m` marks a commit, `m` on another shows the diff of the two
     (|gg-ui-git-compare|).
+
+    The log in a window                              *gg-ui-git-log-window*
+    `:GG log` opens over the whole editor. It can open in an ordinary
+    window instead: with a modifier, once (`:tab GG log`,
+    `:vertical GG log --all`, `:botright GG log %`), or always with the
+    option `git.log_window` ("current", "split", "vsplit" or "tab"). `l`
+    in the blame column follows the option; `l` in the status always
+    opens the log over it.
+    The log is then a buffer like any other, named after what it shows
+    (`gg://<root>//log/HEAD`): split it, move it to a tab, leave it with
+    `:edit` and come back with `<C-o>`. What it opens (a diff, a merge
+    request) goes over the editor as usual and comes back to it, with
+    `Q` too. The keys are the same; they are shown in the window's
+    statusline and the title in its |winbar|. `q` gives the window back: one
+    opened for the log closes, another shows the buffer it had before;
+    `:bdelete` ends the log as well.
+    Entered again, or when Neovim gets the focus, it reads the branch and
+    the working tree again, and all of it when HEAD has moved; `R` reloads
+    at any time. `:GG` in its window is about the log's repository.
+    The same `:GG log` again shows the window that is there.
 
     File history                                          *gg-ui-git-history*
     `:GG log %` (or a path), `l` on a file in the status, or `l` in

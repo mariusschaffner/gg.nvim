@@ -164,7 +164,8 @@ T["pure UI modules do not touch vim.api"] = function()
   local pure = { "lua/gg/ui/lib", "lua/gg/ui/issues/filter.lua", "lua/gg/ui/issues/model.lua",
     "lua/gg/ui/issues/paginate.lua", "lua/gg/ui/issues/columns.lua", "lua/gg/ui/issues/render.lua",
     "lua/gg/ui/components/tabs.lua", "lua/gg/ui/components/columns.lua", "lua/gg/ui/components/grid.lua",
-    "lua/gg/ui/components/queue.lua", "lua/gg/ui/merge_requests/filter.lua", "lua/gg/ui/merge_requests/model.lua",
+    "lua/gg/ui/components/queue.lua", "lua/gg/ui/components/streams.lua", "lua/gg/ui/runtime/scope.lua",
+    "lua/gg/ui/runtime/actions.lua", "lua/gg/ui/runtime/store.lua", "lua/gg/ui/merge_requests/filter.lua", "lua/gg/ui/merge_requests/model.lua",
     "lua/gg/ui/merge_requests/columns.lua", "lua/gg/ui/merge_requests/cells.lua", "lua/gg/ui/merge_requests/render.lua",
     "lua/gg/ui/pipelines/filter.lua", "lua/gg/ui/pipelines/model.lua", "lua/gg/ui/pipelines/columns.lua",
     "lua/gg/ui/pipelines/render.lua", "lua/gg/ui/create/layout.lua", "lua/gg/ui/create/model.lua",
@@ -235,6 +236,22 @@ T["the shared UI parts do not require a screen"] = function()
     end
   end
   table.sort(bad)
+  eq(bad, {})
+end
+
+T["a view's timers run in its scope"] = function()
+  local allowed = {
+    ["lua/gg/ui/runtime/scope.lua"] = true,
+    ["lua/gg/ui/components/prompt.lua"] = true, -- the debounce of one input
+    ["lua/gg/ui/git/signs/init.lua"] = true, -- buffers, not a screen
+  }
+  local bad = {}
+  for _, file in ipairs(H.files("lua/gg/ui", "%.lua$")) do
+    local src = code_only(H.read(file))
+    if not allowed[file] and (src:find("new_timer", 1, true) or src:find("defer_fn", 1, true)) then
+      table.insert(bad, file)
+    end
+  end
   eq(bad, {})
 end
 

@@ -4,6 +4,17 @@
 
 ### Added
 
+- The log in an ordinary window (`:help gg-ui-git-log-window`): `:tab GG
+  log`, `:vertical GG log`, or always with the new option `git.log_window`
+  ("float", the default, "current", "split", "vsplit", "tab"). It is a
+  buffer that can be split, left with `:edit` and come back to with
+  `<C-o>`; its keys are in the statusline, its title in the winbar. What it
+  opens goes over the editor and comes back to it. It follows HEAD when it
+  is entered again.
+- A change made in a detail view shows in the tables below at once (they
+  still load again behind it), and an issue, merge request, milestone or
+  pipeline opened again from the same picker is there at once while it
+  loads.
 - Branches stand out in the log (`:help gg-ui-git-log`): each lane of the
   graph has one colour, commits and lines, with bigger dots (`●` / `○`),
   and the branches and tags are labels in a column of their own, tied to

@@ -67,7 +67,13 @@ lua/gg/
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,
-                      select (the filtered list every choice is made in)
+                      window_group (a screen in an ordinary window), select
+                      (the filtered list every choice is made in)
+    runtime/          what every screen is built on (see "UI runtime" below):
+                      scope, actions, store (pure); stack (the screens),
+                      host (a detail view's windows), picker (the shell of the
+                      tables), list_view (what every table does), edit
+                      (runner of a change), editing (its glue)
     issues/           issues picker: filter, model, paginate, columns, render (pure) + view
     merge_requests/   merge requests picker view (same split)
     pipelines/        pipelines picker view (same split; also mounted in the MR detail view)
@@ -86,16 +92,15 @@ lua/gg/
                       the file's own buffer in the diff box); viewed =
                       stored marks; view (the screen,
                       driven by a gg.ui.diff.Spec); knows nothing about GitLab/git
-    detail/           detail views: host (windows), header/sidebar (pure), activity/,
+    detail/           detail views: header/sidebar (pure), activity/,
                       issue/, milestone/, merge_request/, pipeline/ (pure parts + view),
                       split/ (an issue above its merge request on one screen:
                       resolve = which partner, pure; view = the screen),
                       review/ (the merge request diff on gg.ui.diff: source,
                       annotations, threads, position, thread_list, submit; view =
                       the GitLab adapter: comments, drafts, threads pane);
-                      editing: edit.lua (runner), editing.lua + fields.lua (glue),
-                      edits.lua (pure payloads); components text_edit, field_edit,
-                      composer, confirm
+                      editing: fields.lua (glue), edits.lua (pure payloads);
+                      components text_edit, field_edit, composer, confirm
     git/              the local repository screens (:GG): init (entry points,
                       :GG subcommands), act (run a change, notices), remote
                       (fetch/pull/push), source (git as a gg.ui.diff source),
@@ -193,12 +198,15 @@ nothing outside gg.ui requires gg.ui
   (`lua/gg/ui/project.lua` finds the GitLab project from the `origin`
   remote, reads the current branch and pushes a branch after the user
   confirms; `ui/git` is the local repository's screens).
-- `ui/lib`, the pure parts of the pickers (`filter`, `model`, `columns`,
+- Layering inside the UI: `ui/lib` <- `ui/components` <- `ui/runtime` <- the
+  screens; none requires what is after it (enforced by
+  `test_architecture.lua`).
+- `ui/lib`, `scope`, `actions` and `store` under `ui/runtime`, the pure parts of the pickers (`filter`, `model`, `columns`,
   `render`, and `paginate` / `cells`) under `ui/issues`,
-  `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid` and
-  `queue` under `ui/components`, `model`, `render`, `intraline`, `files`,
+  `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid`,
+  `queue` and `streams` under `ui/components`, `model`, `render`, `intraline`, `files`,
   `conflict`, `align`, `track` and `live` under `ui/diff`, everything under `ui/detail` except `view.lua`,
-  `host.lua`, `init.lua`, `edit.lua`, `editing.lua` and `fields.lua`,
+  `init.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
   filter, columns, render, paths), and `format`, `graph`, `hunks`, the
@@ -206,9 +214,10 @@ nothing outside gg.ui requires gg.ui
   `ui/git/operation/progress`
   do not touch `vim.api` (the list is enforced by
   `test_architecture.lua`); they are tested headless without windows.
-- Every change to GitLab from a detail view goes through `ui/detail/edit.lua`
-  (`edit.run`: notice, request, apply or roll back, redraw) and then
-  `stack:changed(kind)`, so the screens below refresh when shown again.
+- Every change to GitLab from a detail view goes through `ui/runtime/edit.lua`
+  (`edit.run`: notice, request, apply or roll back, redraw). The answer is
+  `put` into the stack's store, so every screen shows it at once, and then
+  `stack:changed(kind, scope)` makes the other screens load again.
 - Creation popups (`gg.ui.create.*`) are one generic popup
   (`ui/create/popup.lua`) driven by a definition per view (`ui/create/defs`).
   It has its own submit state in the body's border instead of `edit.run`,
@@ -220,7 +229,7 @@ nothing outside gg.ui requires gg.ui
   side by side, with a files tree. A source opens it with a spec (`load`,
   `content`, `sides`, `annotations`, `actions`, `pane`, ...; see
   `ui/diff/view.lua`); the viewer requires only `gg.diff`, `ui/lib`,
-  `ui/components`, `ui/highlights` and the detail host (enforced by
+  `ui/components`, `ui/runtime` and `ui/highlights` (enforced by
   `test_architecture.lua`). A conflicted file (status "U") of a source
   with `spec.merge` is shown in the merge layout instead
   (`ui/diff/merge.lua`): the sides on top, the file's own buffer below
@@ -247,12 +256,40 @@ nothing outside gg.ui requires gg.ui
 - Screens stack: the picker is the bottom of a `ui/runtime/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all). A covered screen is hidden and its
-  timers are suspended. An issue or merge request is pushed as a split
+  scope is suspended. An issue or merge request is pushed as a split
   screen (`ui/detail/split/view.lua`): one or two detail views, each in
   its own area (`host` `area`), their float groups linked
   (`float_group:link`) and held by one `ui/components/group_set`.
+- A host view can live in an ordinary window instead of floats
+  (`host.new({ window = { name, place } })`, `ui/components/window_group`):
+  the group belongs to the buffer, not to a window, so `:split`, `:edit` and
+  `<C-o>` work; it is the first screen of its stack and stays when the
+  screens over it close. Only the log does so far (`git.log_window`,
+  `:tab GG log`); it is a trial, the default is the float.
 - Colours come only from highlight groups defined with `default = true`.
 - Key hints are always written `[<key>] <description>`.
+
+### UI runtime
+
+- **Scope** (`ui/runtime/scope.lua`). Everything a view starts belongs to its
+  scope: `scope:run(name, task, done)` for reads (a newer one of the same
+  name replaces it; `done` never runs for a replaced or closed one, so no
+  "still open?" checks), `scope:every` / `scope:after` for timers (never
+  `vim.defer_fn` or a uv timer in a view, enforced), `scope:guard(fn)` for
+  other callbacks. Data that arrived is drawn with `scope:invalidate()` (once
+  per tick, later while covered); what the user just did is drawn now. Writes
+  do not run in the scope: they go on when the view closes.
+- **Actions** (`ui/runtime/actions.lua`). A view's keys are a list `ACTIONS`:
+  key option, description, hint, `when`, `run`. The keymaps and the footer's
+  hints both come from it (`host:actions`, `host:sync_hints`; the status
+  picks its hints per row with `actions.pick`).
+- **Store** (`ui/runtime/store.lua`). One per stack (`stack.store`), never
+  global: the newest version of every issue, merge request, milestone and
+  pipeline. A list's answer never erases what a detail query knows (`KEEP`).
+  Items are shared: copy one before changing it.
+- **List view** (`ui/runtime/list_view.lua`). A picker table is a definition
+  (`list_view.define`) with `load` and `output`; selection, tabs, filter,
+  pages, redraws and keys are the list view's.
 
 ## Conventions
 
@@ -276,7 +313,7 @@ nothing outside gg.ui requires gg.ui
   output. Redact them.
 - **State.** No global mutable state beyond configured defaults. (Runtime
   bookkeeping is allowed: the task owners table, the git write queue, the
-  git version last seen.)
+  git version last seen, the logs open in windows.)
 - **Models.** Consumers only ever see mapped models, never raw API JSON.
 
 ## Testing

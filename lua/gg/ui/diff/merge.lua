@@ -101,7 +101,6 @@ function M.new(dv)
     ns_picked = vim.api.nvim_create_namespace("gg.ui.diff.merge.picked"),
     augroup = vim.api.nvim_create_augroup(("gg.ui.diff.merge.%s"):format(tostring(dv):match("0x%x+") or vim.uv.hrtime()), { clear = true }),
     attached = {}, -- buf -> { maps = { lhs = saved map|false } }
-    gen = 0,
   }, State)
 end
 
@@ -290,13 +289,11 @@ function State:_attach(e)
     end
   end
   local function changed()
-    self.gen = self.gen + 1
-    local gen = self.gen
-    vim.defer_fn(function()
-      if gen == self.gen and not dv.h.closed and self.attached[buf] then
+    dv.h.scope:after("merge:edited", M.DEBOUNCE_MS, function()
+      if self.attached[buf] then
         self:refresh()
       end
-    end, M.DEBOUNCE_MS)
+    end)
   end
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, { group = self.augroup, buffer = buf, callback = changed })
   local function chrome()
@@ -839,7 +836,7 @@ function State:take(how)
     strict = false,
   })
   table.insert(e.picked, { id = id, region = region, how = how })
-  self.gen = self.gen + 1
+  self.dv.h.scope:stop("merge:edited")
   self:_parse(e)
   self:draw()
   self.dv:_side()

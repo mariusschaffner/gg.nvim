@@ -145,6 +145,9 @@ resolved, `cO` / `cT` take a whole side, `gR` writes the conflicts again. See `:
 
 The log draws the commit graph, each branch in its own colour with its label beside it (`a` or `:GG log --all` for every branch, `o` by date). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame` (a gitsigns-like blame column beside the file; again to close it), `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
 directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
+`:GG log` can also be an ordinary window: `:tab GG log`, `:vertical GG log`, or always with
+`require("gg.ui").setup({ git = { log_window = "split" } })`; split it, leave it with `:edit`, come back with `<C-o>`
+(`:help gg-ui-git-log-window`).
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
 When a remote of the repository is a project on a configured GitLab host, the screens use it

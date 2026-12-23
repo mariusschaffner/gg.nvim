@@ -23,6 +23,7 @@ local create_layout = require("gg.ui.create.layout")
 local model = require("gg.ui.create.model")
 local keymap = require("gg.ui.lib.keymap")
 local placeholders = require("gg.ui.create.placeholders")
+local scope = require("gg.ui.runtime.scope")
 
 local M = {}
 
@@ -148,6 +149,7 @@ function M.open(ctx, def, preset)
     fields = {}, -- id -> { value, note }
     field_floats = {},
     _listeners = {},
+    scope = scope.new(),
     _entity = def.entity,
     ns = vim.api.nvim_create_namespace("gg.ui.create"),
     diag_ns = vim.api.nvim_create_namespace("gg.ui.create.diagnostics"),
@@ -217,7 +219,7 @@ function M.open(ctx, def, preset)
     self:_teardown()
   end)
   ---@type gg.ui.Screen
-  self.screen = { group = self.group }
+  self.screen = { group = self.group, scope = self.scope }
 
   self:_decorate_title()
   self:_decorate_body()
@@ -977,6 +979,7 @@ function Popup:_teardown()
     return
   end
   self.closed = true
+  self.scope:close()
   vim.cmd("stopinsert")
   pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
   if self.request then

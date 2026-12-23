@@ -171,7 +171,7 @@ The overlays need to know where a field is drawn.
   - `timeline.strip` marks the date labels.
 - The host turns a region into screen coordinates with `screenpos()`, as atlas did, so scrolling is handled.
 
-### Mutation runner (`detail/edit.lua`)
+### Mutation runner (`runtime/edit.lua`)
 
 `edit.run{ what, task, apply, rollback?, refresh? }` does the following:
 
@@ -249,7 +249,7 @@ Each phase ends with `make test` green, its spec in `docs/*_detail_design_spec.m
    - Regions: `doc:region`, `sidebar` `id` / `ids` / `line_ids`, the
      header's `title`, the milestone strip's `start_date` / `due_date`.
      `host:region_pos(pane, id)` gives screen coordinates.
-   - `ui/detail/edit.lua` (`run`, `refuse`, `messages`) and
+   - `ui/runtime/edit.lua` (`run`, `refuse`, `messages`) and
      `ui/components/confirm.lua` (`ask`, `menu`).
    - `stack:changed(kind)`: the screens below refresh when shown again.
      The picker reloads only the views a kind affects
@@ -258,7 +258,7 @@ Each phase ends with `make test` green, its spec in `docs/*_detail_design_spec.m
    The original plan for this phase:
    - Keymaps and options in `ui/config.lua`; the `GitlabDetailBorderEditing` group.
    - Regions in `sidebar` / `header` / `timeline`, with pure tests.
-   - `detail/edit.lua`, `components/confirm.lua`, and `stack:changed` + picker reload on resume.
+   - `runtime/edit.lua`, `components/confirm.lua`, and `stack:changed` + picker reload on resume.
    - API gaps (§2) after your go-ahead.
 2. **Text in place.**
    - `components/inline_edit.lua`: description editing (issue, MR, milestone), with a refetch before the edit.
@@ -288,7 +288,7 @@ Each phase ends with `make test` green, its spec in `docs/*_detail_design_spec.m
      - description: `Closes #iid`;
      - assignee: you.
    - The form's fields are edited with the same overlays. `<C-s>` creates the merge request and replaces the form with the new MR's detail view.
-8. **Docs.** `doc/gg.txt` (keys, options, behaviour), the five detail specs, README, and CLAUDE.md (the new components and the "edits go through `detail/edit.lua`" rule).
+8. **Docs.** `doc/gg.txt` (keys, options, behaviour), the five detail specs, README, and CLAUDE.md (the new components and the "edits go through `runtime/edit.lua`" rule).
 
 ## 5. Tests
 

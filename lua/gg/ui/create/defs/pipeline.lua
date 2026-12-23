@@ -49,10 +49,9 @@ function load_config(p, ref, attempt)
       return
     end
     if res and not res.ready and attempt < TUNING.tries then
-      vim.defer_fn(function()
+      return p.scope:after("config", TUNING.retry_ms, function()
         load_config(p, ref, attempt + 1)
-      end, TUNING.retry_ms)
-      return
+      end)
     end
     p.data.loading = false
     local pending = p.data.fill_pending

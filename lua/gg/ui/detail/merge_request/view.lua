@@ -24,18 +24,12 @@ local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.runtime.host")
 local list_buffer = require("gg.ui.components.list_buffer")
+local loadable = require("gg.ui.lib.loadable")
 local keymap = require("gg.ui.lib.keymap")
 local pipelines = require("gg.ui.pipelines.view")
 local render = require("gg.ui.detail.merge_request.render")
 
 local M = {}
-
-local function loadable(v, err, map)
-  if err then
-    return { status = "error", error = err.message or tostring(err) }
-  end
-  return { status = "ready", value = map and map(v) or v }
-end
 
 M.TABS = {
   { key = "description", label = "Description" },
@@ -43,6 +37,110 @@ M.TABS = {
   { key = "changes", label = "Changes" },
   { key = "commits", label = "Commits" },
   { key = "pipelines", label = "Pipelines" },
+}
+
+local function editor(key, field)
+  return {
+    key = key,
+    desc = "Edit " .. field,
+    run = function(v)
+      v:edit_field(field)
+    end,
+  }
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  -- in the description `<CR>` opens a card; `i` (mapped after it) edits
+  {
+    key = "open_item",
+    tab = "description",
+    desc = "Open issue",
+    run = function(v)
+      v:open_card()
+    end,
+  },
+  {
+    key = "edit",
+    tab = "description",
+    desc = "Edit the description",
+    hint = function(v)
+      return v:_open() and "Edit" or nil
+    end,
+    run = function(v)
+      v:edit_description()
+    end,
+  },
+  {
+    key = "toggle_task",
+    tab = "description",
+    desc = "Toggle the task",
+    run = function(v)
+      v:toggle_task()
+    end,
+  },
+  editor("edit_title", "title"),
+  editor("edit_assignees", "assignees"),
+  editor("edit_reviewers", "reviewers"),
+  editor("edit_labels", "labels"),
+  editor("edit_milestone", "milestone"),
+  editor("edit_target_branch", "target_branch"),
+  {
+    key = "toggle_delete_branch",
+    desc = "Toggle deleting the source branch",
+    run = function(v)
+      v:toggle_delete_branch()
+    end,
+  },
+  {
+    key = "actions",
+    desc = "Actions",
+    run = function(v)
+      v:actions()
+    end,
+  },
+  {
+    key = "goto_pipeline",
+    desc = "Pipeline",
+    run = function(v)
+      v:goto_pipeline()
+    end,
+  },
+  {
+    key = "open_item",
+    tab = "changes",
+    desc = "Open the file",
+    hint = "File",
+    run = function(v)
+      local info = v.h:current()
+      v:review(info and info.kind == "file" and info.path or nil)
+    end,
+  },
+  {
+    key = "review",
+    desc = "Review",
+    run = function(v)
+      v:review()
+    end,
+  },
+  { key = "review", tab = "changes", desc = "Review", hint = "Review" },
+  {
+    key = "open_item",
+    tab = "pipelines",
+    desc = "Open pipeline",
+    hint = "Pipeline",
+    run = function(v)
+      v.pipelines:inspect()
+    end,
+  },
+  {
+    key = "next_page",
+    tab = "pipelines",
+    desc = "Load more",
+    run = function(v)
+      v.pipelines:next_page()
+    end,
+  },
 }
 
 ---@class gg.ui.MrDetail
@@ -78,7 +176,6 @@ function M.open(ctx, item, opts)
     iid = item.iid,
     mr = vim.deepcopy(item),
     full = false,
-    tasks = {},
     refs = {},
     issues = {},
     on_data = opts.on_data,
@@ -99,24 +196,14 @@ function M.open(ctx, item, opts)
     on_refresh = function()
       self:load()
     end,
+    on_change = function()
+      self:load(true)
+    end,
     on_tab = function(key)
       self:_on_tab(key)
     end,
   })
   self.screen = self.h.screen
-  self.screen.suspend = function()
-    self.pipelines:suspend()
-  end
-  self.screen.resume = function()
-    if self.h.active == "pipelines" then
-      self.pipelines:resume()
-    end
-  end
-  self.screen.teardown = function()
-    self:_cancel()
-    self.activity:cancel()
-    self.pipelines:teardown()
-  end
   self.activity = activity.new(self.h, {
     tab = "activity",
     noteable = "merge_request",
@@ -131,66 +218,31 @@ function M.open(ctx, item, opts)
       return self.mr
     end,
     changed = function()
-      self.ctx.stack:changed("merge_request")
+      self.ctx.stack:changed("merge_request", self.h.scope)
     end,
   })
   self:_mount_pipelines()
-  local k = self.h.keys
-  self.h:map_all(k.goto_pipeline, function()
-    self:goto_pipeline()
-  end, "Pipeline")
-  self.h:map("description", k.open_item, function()
-    self:open_card()
-  end, "Open issue")
   self.sources = fields.sources(ctx.host, self.project)
-  -- after open_item: in the description `i` edits, `<CR>` opens a card
-  self:_edit_keys()
-  -- the review: `gd` anywhere, `<CR>` on a file of the Changes tab
-  self.h:map_all(k.review, function()
-    self:review()
-  end, "Review")
-  self.h:map("changes", k.open_item, function()
-    local info = self.h:current()
-    self:review(info and info.kind == "file" and info.path or nil)
-  end, "Open the file")
-  self.file_hint = { key = keymap.first(k.open_item), desc = "File" }
-  self:load()
-  return self
-end
-
--- the keys that change the merge request
----@private
-function View:_edit_keys()
-  local h, k = self.h, self.h.keys
-  h:map("description", k.edit, function()
-    self:edit_description()
-  end, "Edit the description")
-  h:map("description", k.toggle_task, function()
-    self:toggle_task()
-  end, "Toggle the task")
-  editing.cursor_hint(h, "description", function(info)
-    if info.kind == "task" and self:_open() and keymap.first(k.toggle_task) then
-      return { { "[" .. keymap.first(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
+  self.h:actions(M.ACTIONS, self)
+  editing.cursor_hint(self.h, "description", function(info)
+    local key = keymap.first(self.h.keys.toggle_task)
+    if key and info.kind == "task" and self:_open() then
+      return { { "[" .. key .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
     end
   end)
-  for _, m in ipairs({
-    { k.edit_title, "title" },
-    { k.edit_assignees, "assignees" },
-    { k.edit_reviewers, "reviewers" },
-    { k.edit_labels, "labels" },
-    { k.edit_milestone, "milestone" },
-    { k.edit_target_branch, "target_branch" },
-  }) do
-    h:map_all(m[1], function()
-      self:edit_field(m[2])
-    end, "Edit " .. m[2])
+  -- another screen (or the list below) got a newer version
+  self.h:follow("merge_request", self:_args(), function(mr)
+    if self:_show(mr) then
+      self:_load_issues()
+    end
+  end)
+  -- opened before: shown at once, and loaded again behind it
+  local known, full = ctx.stack.store:get("merge_request", ctx.host, self:_args())
+  if full then
+    self:_show(known)
   end
-  h:map_all(k.toggle_delete_branch, function()
-    self:toggle_delete_branch()
-  end, "Toggle deleting the source branch")
-  h:map_all(k.actions, function()
-    self:actions()
-  end, "Actions")
+  self:load(full)
+  return self
 end
 
 ---@private
@@ -205,7 +257,7 @@ end
 
 ---@private
 function View:_changed()
-  self.ctx.stack:changed("merge_request")
+  self.ctx.stack:changed("merge_request", self.h.scope)
   -- the change shows up as an event in the activity
   if self.activity.status ~= "idle" then
     self.activity:load()
@@ -217,15 +269,30 @@ function View:_update(fields_)
   return gg.merge_requests.update(vim.tbl_extend("force", self:_args(), fields_))
 end
 
--- take an updated merge request into the view
+-- show this version of the merge request; true when it closes other issues
+-- than before (or for the first time)
 ---@private
-function View:_take(mr)
-  mr.project = mr.project or self.mr.project or self.project
-  local old_desc = self.mr.description
-  self.mr = mr
-  self.full = true
-  if mr.description ~= old_desc then
+function View:_show(mr)
+  local same = self.full and mr.description == self.mr.description
+  self.mr, self.full, self.err = mr, true, nil
+  if not same then
     self.refs = closing_refs.parse(mr.description)
+  end
+  return not same
+end
+
+-- GitLab answered with the merge request: show it, and tell the screens
+-- below
+---@private
+function View:_take(mr, from)
+  mr.project = mr.project or self.mr.project or self.project
+  return self:_show(self.ctx.stack.store:put("merge_request", self.ctx.host, mr, from, self.h.scope))
+end
+
+-- take an update's answer
+---@private
+function View:_updated(mr)
+  if self:_take(mr, "write") then
     self:_load_issues()
   end
 end
@@ -241,7 +308,7 @@ function View:_base()
       self:render()
     end,
     apply = function(mr)
-      self:_take(mr)
+      self:_updated(mr)
     end,
   }
 end
@@ -280,7 +347,8 @@ function View:toggle_task()
   if not new then
     return
   end
-  self.mr.description = new
+  -- a copy: the other screens share this one
+  self.mr = vim.tbl_extend("force", self.mr, { description = new })
   self:render()
   edit.run(vim.tbl_extend("force", self:_base(), {
     what = "task",
@@ -288,7 +356,7 @@ function View:toggle_task()
       return self:_update({ description = new })
     end,
     rollback = function()
-      self.mr.description = old
+      self.mr = vim.tbl_extend("force", self.mr, { description = old })
     end,
     alive = function()
       return not self.h.closed
@@ -341,7 +409,7 @@ function View:edit_field(name)
         return self:_update(name == "assignees" and { assignee_ids = ids } or { reviewer_ids = ids })
       end,
       apply = function(mr)
-        self:_take(mr)
+        self:_updated(mr)
         if name == "reviewers" then
           self:_reload_reviews()
         end
@@ -372,7 +440,7 @@ function View:edit_field(name)
         return self:_update({ target_branch = b })
       end,
       apply = function(mr)
-        self:_take(mr)
+        self:_updated(mr)
         self:_reload_reviews()
       end,
     }))
@@ -382,13 +450,9 @@ end
 -- reviewers and merge checks again (after reviewers, approvals, merges)
 ---@private
 function View:_reload_reviews()
-  self:_run("checks", gg.mr_checks.get(self:_args()), function(v, err)
-    self.checks = loadable(v, err)
-  end)
-  self:_run("reviewers", gg.reviews.reviewers(self:_args()), function(v, err)
-    self.reviewers = loadable(v, err, function(res)
-      return res.reviewers or {}
-    end)
+  self:_part("checks", gg.mr_checks.get(self:_args()))
+  self:_part("reviewers", gg.reviews.reviewers(self:_args()), function(res)
+    return res.reviewers or {}
   end)
 end
 
@@ -467,7 +531,7 @@ function View:actions()
   local avail = edits.actions("merge_request", vim.tbl_extend("force", {}, mr, { approved_by_me = self:_approved_by_me() }))
   local ref = "!" .. tostring(mr.iid)
   local function take(m)
-    self:_take(m)
+    self:_updated(m)
     self:_reload_reviews()
   end
   local items = {}
@@ -594,12 +658,15 @@ function View:_mount_pipelines()
       width = function()
         return h:content_width()
       end,
+      scope = h.scope,
+      store = h.stack.store,
       chrome = function()
         self:_tabs()
       end,
       overlay = function() end,
-      open = function(p)
-        require("gg.ui.detail").pipeline(self:_ctx(), p)
+      counter = function() end,
+      ctx = function()
+        return self:_ctx()
       end,
       close = function()
         h:close()
@@ -607,14 +674,6 @@ function View:_mount_pipelines()
     },
   })
   self.pipelines = ctrl
-  local k = h.keys
-  h:map(tab, k.open_item, function()
-    ctrl:inspect()
-  end, "Open pipeline")
-  h:map(tab, k.next_page, function()
-    ctrl:next_page()
-  end, "Load more")
-  h:set_hints(tab, { { key = keymap.first(k.open_item), desc = "Pipeline" } })
 end
 
 ---@private
@@ -631,30 +690,29 @@ function View:_ctx()
   return vim.tbl_extend("force", {}, self.ctx, { project = self.mr.project or self.project })
 end
 
----@private
-function View:_cancel()
-  for _, t in pairs(self.tasks) do
-    t:cancel()
-  end
-  self.tasks = {}
-end
-
+-- a request of this view; `done` takes its answer in, then all is redrawn
 ---@private
 function View:_run(name, t, done)
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
+  self.h.scope:run(name, t, function(v, err)
     done(v, err)
-    self:render()
+    self.h.scope:invalidate()
     if self.on_data then
       self.on_data()
     end
   end)
 end
 
+-- load the part `name` ("checks", …) of the view, kept for the next time
+-- the merge request is opened
+---@private
+function View:_part(name, t, map)
+  self:_run(name, t, function(v, err)
+    self[name] = loadable.of(v, err, map)
+    if not err then
+      self.ctx.stack.store:remember("merge_request", self.ctx.host, self:_args(), name, self[name])
+    end
+  end)
+end
 
 ---@private
 function View:_args()
@@ -662,19 +720,20 @@ function View:_args()
 end
 
 --- (Re)load everything; loaded Activity and Pipelines tabs reload too.
-function View:load()
-  self:_cancel()
-  self.checks = { status = "loading" }
-  self.reviewers = { status = "loading" }
-  self.stats = { status = "loading" }
-  self.commits = { status = "loading" }
+---@param keep? boolean show what is known of the parts until they arrive
+function View:load(keep)
+  local scope, store = self.h.scope, self.ctx.stack.store
+  scope:cancel()
+  for _, name in ipairs({ "checks", "reviewers", "stats", "commits" }) do
+    self[name] = keep and store:recall("merge_request", self.ctx.host, self:_args(), name) or loadable.loading()
+  end
   self:_run("mr", gg.merge_requests.get(self:_args()), function(mr, err)
     if err then
       self.err = err.message or tostring(err)
       return
     end
-    self.mr, self.full, self.err = mr, true, nil
-    self.refs = closing_refs.parse(mr.description)
+    self:_take(mr, "full")
+    -- they may have changed, whether or not the description did
     self:_load_issues()
   end)
   if not self.me then
@@ -682,23 +741,12 @@ function View:load()
       self.me = u and u.username or nil
     end)
   end
-  self:_run("checks", gg.mr_checks.get(self:_args()), function(v, err)
-    self.checks = loadable(v, err)
+  self:_reload_reviews()
+  self:_part("stats", gg.mr_changes.stats(self:_args()), function(res)
+    return res.files or {}
   end)
-  self:_run("reviewers", gg.reviews.reviewers(self:_args()), function(v, err)
-    self.reviewers = loadable(v, err, function(res)
-      return res.reviewers or {}
-    end)
-  end)
-  self:_run("stats", gg.mr_changes.stats(self:_args()), function(v, err)
-    self.stats = loadable(v, err, function(res)
-      return res.files or {}
-    end)
-  end)
-  self:_run("commits", gg.mr_changes.commits_all(self:_args(), { limit = self.ctx.cfg.limit }), function(v, err)
-    self.commits = loadable(v, err, function(res)
-      return res.items or {}
-    end)
+  self:_part("commits", gg.mr_changes.commits_all(self:_args(), { limit = self.ctx.cfg.limit }), function(res)
+    return res.items or {}
   end)
   if self.activity.status ~= "idle" then
     self.activity:load()
@@ -712,7 +760,11 @@ end
 -- the issues the description closes, per project
 ---@private
 function View:_load_issues()
+  local known = self.issues
   self.issues = {}
+  for _, r in ipairs(self.refs) do
+    self.issues[r.key] = known[r.key] or nil
+  end
   local by_project = {}
   for _, r in ipairs(self.refs) do
     local p = r.project or self.mr.project or self.project
@@ -768,7 +820,7 @@ end
 function View:_tabs()
   local tabs = vim.deepcopy(M.TABS)
   if self.pipelines.status == "ready" then
-    tabs[5].count = #self.pipelines.pipelines .. (self.pipelines.next_cursor and "+" or "")
+    tabs[5].count = #self.pipelines.items .. (self.pipelines.next_cursor and "+" or "")
   end
   self.h:set_tabs(tabs)
 end
@@ -808,11 +860,7 @@ function View:render()
     utc_offset = date.utc_offset(),
     user_colors = self.ctx.cfg.user_colors,
   }))
-  local k = h.keys
-  local ek = keymap.first(h.keys.edit)
-  h:set_hints("description", self:_open() and ek and { { key = ek, desc = "Edit" } } or {})
-  h:set_hints("changes", { self.file_hint, { key = keymap.first(k.review), desc = "Review" } })
-  h:set_hints("commits", {})
+  h:sync_hints(true)
   self:_tabs()
   if self.activity.status ~= "idle" then
     self.activity:render()
@@ -840,18 +888,16 @@ end
 
 --- `gp`: open the newest pipeline of this merge request.
 function View:goto_pipeline()
-  local loaded = self.pipelines.pipelines
+  local loaded = self.pipelines.items
   if loaded and loaded[1] then
     return require("gg.ui.detail").pipeline(self:_ctx(), loaded[1])
   end
-  local t = gg.pipelines.list({ host = self.ctx.host, project = self.project, mr_iid = self.iid }, { per_page = 1 })
-  self.tasks.latest = t
-  t:on_done(function(page, err)
-    if self.h.closed or self.tasks.latest ~= t or not self.h:visible() then
+  local latest = gg.pipelines.list({ host = self.ctx.host, project = self.project, mr_iid = self.iid }, { per_page = 1 })
+  self.h.scope:run("latest", latest, function(page, err)
+    if not self.h:visible() then
       return
     end
-    self.tasks.latest = nil
-    local p = not err and page and page.items[1]
+    local p = page and page.items[1]
     if not p then
       vim.notify(err and ("gg.ui: " .. (err.message or tostring(err))) or "No pipelines", vim.log.levels.INFO)
       return

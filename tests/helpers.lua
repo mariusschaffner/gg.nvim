@@ -79,7 +79,25 @@ function H.flush(ms)
   end, 2)
 end
 
---- Wait (tests only) until `cond()` is true; raises after `ms`.
+--- The kinds of change (`Stack:changed`) screens other than the one that
+--- made them hear of from now on: { issue = true, … }.
+---@param stack gg.ui.Stack
+---@return table<string, true>
+function H.changes(stack)
+  local heard = {}
+  stack.store:subscribe(require("gg.ui.runtime.scope").new(), {
+    on_change = function(kinds)
+      for k in pairs(kinds) do
+        heard[k] = true
+      end
+    end,
+  })
+  return heard
+end
+
+--- Wait (tests only) until `cond()` is true; raises after `ms`. What was
+--- scheduled by then has run too: a view changes its state first and draws
+--- in the next tick (`gg.ui.runtime.scope`).
 ---@param cond fun(): boolean
 ---@param ms? integer default 2000
 function H.wait_for(cond, ms)
@@ -87,6 +105,13 @@ function H.wait_for(cond, ms)
   if not vim.wait(ms, cond, 2) then
     error(("condition not met within %d ms"):format(ms), 2)
   end
+  local ran = false
+  vim.schedule(function()
+    ran = true
+  end)
+  vim.wait(ms, function()
+    return ran
+  end, 1)
 end
 
 H.TEST_HOST = "gitlab.example.com"

@@ -1,16 +1,18 @@
 --- A stack of screens: the picker at the bottom, detail views pushed on top.
 ---
 --- Only the top screen is visible. `push` hides the current top (its
---- windows stay, with their buffers and state) and calls its `suspend`;
---- `pop` closes the top and brings the one below back with `resume`, so the
---- picker comes back with its selection, filter and tab untouched.
+--- windows stay, with their buffers and state) and suspends it; `pop`
+--- closes the top and resumes the one below, so the picker comes back with
+--- its selection, filter and tab untouched. A screen's scope
+--- (`gg.ui.runtime.scope`) is suspended, resumed and closed with it.
 ---
 --- Closing a screen any other way (`:close`, focus leaving it) closes the
 --- whole stack and returns to the window where it started.
 ---
---- A screen that changes something on GitLab calls `changed(kind)`; every
---- screen below it remembers the kind and gets `refresh(kinds)` when it is
---- on top again, so the tables show the new data after `q`.
+--- The screens share what they know through the stack's `store`
+--- (`gg.ui.runtime.store`): a change made in one reaches the others.
+local store = require("gg.ui.runtime.store")
+
 local M = {}
 
 ---@class gg.ui.Screen
@@ -18,12 +20,12 @@ local M = {}
 ---@field suspend? fun(self: gg.ui.Screen) covered by another screen: pause timers
 ---@field resume? fun(self: gg.ui.Screen) on top again
 ---@field teardown? fun(self: gg.ui.Screen) closed: cancel requests, stop timers
----@field refresh? fun(self: gg.ui.Screen, kinds: table<string, true>) on top again after a change above it
----@field dirty? table<string, true> kinds changed above this screen (set by the stack)
----@field on_change? fun(self: gg.ui.Screen, kind: string) something of `kind` changed while this screen is on top (from it, or a popup over it)
+---@field reload? fun(self: gg.ui.Screen) load again what it shows
+---@field scope? gg.ui.Scope its requests, timers and redraws
 
 ---@class gg.ui.Stack
 ---@field screens gg.ui.Screen[] bottom first
+---@field store gg.ui.Store what the screens know, shared
 ---@field private _popping gg.ui.Screen|nil
 ---@field private _closing boolean
 ---@field private _on_close fun()[]
@@ -33,15 +35,26 @@ Stack.__index = Stack
 --- An empty stack.
 ---@return gg.ui.Stack
 function M.new()
-  return setmetatable({ screens = {}, _closing = false, _on_close = {} }, Stack)
+  return setmetatable({ screens = {}, store = store.new(), _closing = false, _on_close = {} }, Stack)
 end
 
+-- a hook of the screen, then the same of its scope
 local function call(screen, method, ...)
   local fn = screen[method]
   if fn then
     local ok, err = pcall(fn, screen, ...)
     if not ok then
       vim.notify(("gg.ui: %s: %s"):format(method, tostring(err)), vim.log.levels.ERROR)
+    end
+  end
+  local scope = screen.scope
+  if scope then
+    if method == "suspend" then
+      scope:suspend()
+    elseif method == "resume" then
+      scope:resume()
+    elseif method == "teardown" then
+      scope:close()
     end
   end
 end
@@ -118,30 +131,17 @@ function Stack:pop()
   local below = self:top()
   below.group:show()
   call(below, "resume")
-  if below.dirty and next(below.dirty) and below.refresh then
-    local kinds = below.dirty
-    below.dirty = nil
-    local ok, err = pcall(below.refresh, below, kinds)
-    if not ok then
-      vim.notify("gg.ui: refresh: " .. tostring(err), vim.log.levels.ERROR)
-    end
-  end
 end
 
---- Something of `kind` ("issue", "milestone", "merge_request",
---- "pipeline") changed on GitLab: every screen below the top refreshes when
---- it is shown again, and the top one hears of it (`on_change`).
+--- Something of `kind` ("issue", "milestone", "merge_request", "pipeline",
+--- "git") changed beyond what an item itself shows: the other screens load
+--- again (`Store:changed`). `source` made the change and is not told
+--- (default: the screen on top).
 ---@param kind string
-function Stack:changed(kind)
-  for i = 1, #self.screens - 1 do
-    local s = self.screens[i]
-    s.dirty = s.dirty or {}
-    s.dirty[kind] = true
-  end
+---@param source? gg.ui.Scope
+function Stack:changed(kind, source)
   local top = self:top()
-  if top then
-    call(top, "on_change", kind)
-  end
+  self.store:changed(kind, source or (top and top.scope))
 end
 
 --- Close every screen, top first; focus returns to the window that was

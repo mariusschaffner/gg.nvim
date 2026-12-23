@@ -9,6 +9,7 @@ local detail = require("gg.ui.detail")
 local layout = require("gg.ui.components.layout")
 local resolve = require("gg.ui.detail.split.resolve")
 local sel = require("tests.support.select")
+local scope = require("gg.ui.runtime.scope")
 local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
@@ -132,7 +133,7 @@ T["layout: two halves of the editor, or none when it is too low"] = function()
   eq(layout.offset({ a = { row = 1, col = 2, width = 3, height = 4 } }, 10, 0), { a = { row = 11, col = 2, width = 3, height = 4 } })
 end
 
-T["stack: the top screen hears of a change"] = function()
+T["stack: every screen but the one that made the change hears of it"] = function()
   local st = stack.new()
   local heard = {}
   local fake_group = {
@@ -141,16 +142,28 @@ T["stack: the top screen hears of a change"] = function()
     close = function() end,
     on_close = function() end,
   }
-  st:adopt({ group = fake_group })
-  st:adopt({
-    group = fake_group,
-    on_change = function(_, kind)
-      table.insert(heard, kind)
-    end,
-  })
-  st:changed("issue")
-  eq(heard, { "issue" })
-  eq(st.screens[1].dirty, { issue = true })
+  local function screen(name)
+    local sc = scope.new()
+    st.store:subscribe(sc, {
+      on_change = function(kinds)
+        table.insert(heard, { name, kinds })
+      end,
+    })
+    st:adopt({ group = fake_group, scope = sc })
+    return sc
+  end
+  local below, half, top = screen("below"), scope.new(), screen("top")
+  below:suspend()
+  -- one half of the top screen made the change: the other half hears it now,
+  -- the covered screen when it is shown again
+  st:changed("issue", half)
+  eq(heard, { { "top", { issue = true } } })
+  -- the top screen itself did
+  st:changed("milestone")
+  eq(#heard, 1)
+  below:resume()
+  eq(heard[2], { "below", { issue = true, milestone = true } })
+  eq(top.closed, false)
 end
 
 -- the screen ----------------------------------------------------------------

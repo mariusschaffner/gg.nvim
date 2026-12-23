@@ -11,6 +11,7 @@
 --- of a running job is tailed (`job_log_poll_ms`) with byte ranges, so
 --- only new output is fetched; the buffer is rewritten from the first
 --- changed line on.
+local actions = require("gg.ui.runtime.actions")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local doc = require("gg.ui.lib.doc")
@@ -23,7 +24,6 @@ local hint = require("gg.ui.lib.hint")
 local host = require("gg.ui.runtime.host")
 local layout = require("gg.ui.components.layout")
 local log_model = require("gg.ui.detail.pipeline.log_model")
-local keymap = require("gg.ui.lib.keymap")
 local status = require("gg.ui.detail.pipeline.status")
 
 local M = {}
@@ -61,12 +61,100 @@ local CLOCK_HL = {
 local View = {}
 View.__index = View
 
-local function stop_timer(t)
-  if t and not t:is_closing() then
-    t:stop()
-    t:close()
-  end
+-- in the graph: act on the selected job
+local function job(key, desc, action, hint, can)
+  return {
+    key = key,
+    desc = desc,
+    mode = "graph",
+    hint = function(v)
+      if v.status ~= "ready" or not v:_can()[can] or (action == "play" and v:_job().playable == false) then
+        return nil
+      end
+      return hint
+    end,
+    run = function(v)
+      v:job_action(action)
+    end,
+  }
 end
+
+local function pipeline(key, desc, action, hint, can)
+  return {
+    key = key,
+    desc = desc,
+    hint = function(v)
+      return v.status == "ready" and v:_can()[can] and hint or nil
+    end,
+    run = function(v)
+      v:pipeline_action(action)
+    end,
+  }
+end
+
+-- The keys of the header. An action with a `mode` is on only while the
+-- keyboard is in the graph, or in the log.
+---@class gg.ui.PipelineAction : gg.ui.Action
+---@field mode? "graph"|"log"
+
+---@type gg.ui.PipelineAction[]
+M.ACTIONS = {
+  {
+    key = { "graph_left", "graph_right" },
+    desc = "Previous / next stage",
+    mode = "graph",
+    hint = "Stage",
+    run = function(v, i)
+      v:move_stage(i == 1 and -1 or 1)
+    end,
+  },
+  {
+    key = { "graph_down", "graph_up" },
+    desc = "Next / previous job",
+    mode = "graph",
+    hint = "Job",
+    run = function(v, i)
+      v:move_job(i == 1 and 1 or -1)
+    end,
+  },
+  {
+    key = "log_focus",
+    desc = "Into the log",
+    mode = "graph",
+    hint = "Log",
+    run = function(v)
+      v:_set_mode("log")
+    end,
+  },
+  job("retry_job", "Retry the job", "retry", "Retry", "retry_job"),
+  job("play_job", "Play the job", "play", "Play", "play_job"),
+  job("cancel_job", "Cancel the job", "cancel", "Cancel", "cancel_job"),
+  {
+    key = "graph_back",
+    desc = "Back to the graph",
+    mode = "log",
+    hint = "Graph",
+    run = function(v)
+      v:_set_mode("graph")
+    end,
+  },
+  pipeline("retry_pipeline", "Retry the failed jobs", "retry", "Retry failed", "retry_pipeline"),
+  pipeline("cancel_pipeline", "Cancel the pipeline", "cancel", "Cancel pipeline", "cancel_pipeline"),
+}
+
+--- The keys of the log, in both modes.
+---@type gg.ui.Action[]
+M.LOG_ACTIONS = {
+  {
+    key = "log_follow",
+    desc = "Follow the log",
+    hint = "Follow",
+    run = function(v)
+      v:follow()
+    end,
+  },
+  { lhs = "/", desc = "Search", hint = "Search" },
+}
 
 --- Open the pipeline detail view (called through `gg.ui.detail.pipeline`).
 ---@param ctx gg.ui.DetailCtx
@@ -82,7 +170,6 @@ function M.open(ctx, item)
     status = "loading",
     mode = "graph",
     following = true,
-    timers = {},
   }, View)
   self.h = host.new({
     stack = ctx.stack,
@@ -94,26 +181,21 @@ function M.open(ctx, item)
     on_refresh = function()
       self:load()
     end,
+    -- a change made in a screen above: resuming loads anyway
+    on_change = function() end,
   })
   self.screen = self.h.screen
-  self.screen.suspend = function()
-    self.suspended = true
-    self:_stop_timers()
-  end
-  self.screen.resume = function()
-    self.suspended = false
+  -- visible again: it may have moved on
+  self.h.scope:on_resume(function()
     self:load()
-  end
-  self.screen.teardown = function()
-    self:_stop_timers()
-    self:_cancel()
-  end
+  end)
   self.buf = self.h:buf("main")
   local win = self.h.content_float.win
   for o, v in pairs({ number = true, foldmethod = "manual", foldenable = true, foldtext = "", fillchars = "fold: ,eob: " }) do
     vim.api.nvim_set_option_value(o, v, { win = win })
   end
-  self:_keymaps()
+  self.h:actions(M.LOG_ACTIONS, self)
+  self:_set_mode("graph")
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = self.h.augroup,
     buffer = self.buf,
@@ -121,27 +203,23 @@ function M.open(ctx, item)
       self:_on_cursor()
     end,
   })
+  -- opened before: shown at once, and loaded again behind it
+  local known = ctx.stack.store:recall("pipeline", ctx.host, self, "graph")
+  if known then
+    self:_update(known)
+  end
   self:load()
   return self
 end
 
 -- Keys -------------------------------------------------------------------------
 
-local GRAPH_KEYS = { "graph_left", "graph_right", "graph_down", "graph_up", "log_focus", "retry_job", "play_job", "cancel_job" }
-
+-- the actions of the mode the keyboard is in, and those of both
 ---@private
-function View:_keymaps()
-  local h, k = self.h, self.h.keys
-  h:map_all(k.log_follow, function()
-    self:follow()
-  end, "Follow the log")
-  h:map_all(k.retry_pipeline, function()
-    self:pipeline_action("retry")
-  end, "Retry the failed jobs")
-  h:map_all(k.cancel_pipeline, function()
-    self:pipeline_action("cancel")
-  end, "Cancel the pipeline")
-  self:_set_mode("graph")
+function View:_mode_actions()
+  return vim.tbl_filter(function(a)
+    return a.mode == nil or a.mode == self.mode
+  end, M.ACTIONS)
 end
 
 -- Actions ------------------------------------------------------------------------
@@ -173,7 +251,7 @@ function View:_act(what, busy, success, task)
       return not self.h.closed
     end,
     changed = function()
-      self.ctx.stack:changed("pipeline")
+      self.ctx.stack:changed("pipeline", self.h.scope)
     end,
     apply = function()
       self.grace_until = os.time() + M.GRACE_S
@@ -245,56 +323,16 @@ function View:pipeline_action(action)
   end
 end
 
----@private
-function View:_map(name, fn, desc)
-  for _, lhs in ipairs(keymap.list(self.h.keys[name])) do
-    vim.keymap.set("n", lhs, fn, { buffer = self.buf, nowait = true, silent = true, desc = desc })
-  end
-end
-
----@private
-function View:_unmap(name)
-  for _, lhs in ipairs(keymap.list(self.h.keys[name])) do
-    pcall(vim.keymap.del, "n", lhs, { buffer = self.buf })
-  end
-end
-
+-- the keyboard goes to the graph or the log: the keys of the other are off
 ---@private
 function View:_set_mode(mode)
-  self.mode = mode
-  if mode == "graph" then
-    self:_unmap("graph_back")
-    self:_map("graph_left", function()
-      self:move_stage(-1)
-    end, "Previous stage")
-    self:_map("graph_right", function()
-      self:move_stage(1)
-    end, "Next stage")
-    self:_map("graph_down", function()
-      self:move_job(1)
-    end, "Next job")
-    self:_map("graph_up", function()
-      self:move_job(-1)
-    end, "Previous job")
-    self:_map("log_focus", function()
-      self:_set_mode("log")
-    end, "Into the log")
-    self:_map("retry_job", function()
-      self:job_action("retry")
-    end, "Retry the job")
-    self:_map("play_job", function()
-      self:job_action("play")
-    end, "Play the job")
-    self:_map("cancel_job", function()
-      self:job_action("cancel")
-    end, "Cancel the job")
-  else
-    for _, name in ipairs(GRAPH_KEYS) do
-      self:_unmap(name)
-    end
-    self:_map("graph_back", function()
-      self:_set_mode("graph")
-    end, "Back to the graph")
+  for _, lhs in ipairs(self._mapped or {}) do
+    pcall(vim.keymap.del, "n", lhs, { buffer = self.buf })
+  end
+  self.mode, self._mapped = mode, {}
+  for _, m in ipairs(actions.maps(self:_mode_actions(), self, self.h.keys)) do
+    vim.keymap.set("n", m.lhs, m.fn, { buffer = self.buf, nowait = true, silent = true, desc = m.desc })
+    table.insert(self._mapped, m.lhs)
   end
   self:render_header()
   self:_log_chrome()
@@ -303,42 +341,26 @@ end
 -- Loading ----------------------------------------------------------------------
 
 ---@private
-function View:_cancel()
-  for _, name in ipairs({ "graph", "trace" }) do
-    if self[name .. "_task"] then
-      self[name .. "_task"]:cancel()
-      self[name .. "_task"] = nil
-    end
-  end
-end
-
----@private
 function View:_args(extra)
   return vim.tbl_extend("force", { host = self.ctx.host, project = self.project }, extra or {})
 end
 
 --- (Re)load the pipeline graph; the selection stays on the same job.
 function View:load()
-  if self.h.closed then
+  if self.h.scope:busy("graph") then
     return
   end
-  if self.graph_task then
-    return
-  end
-  local t = gg.pipelines.graph(self:_args({ id = self.id }))
-  self.graph_task = t
-  t:on_done(function(p, err)
-    if self.h.closed or self.graph_task ~= t then
-      return
-    end
-    self.graph_task = nil
+  self.h.scope:run("graph", gg.pipelines.graph(self:_args({ id = self.id })), function(p, err)
     if err then
       if self.status ~= "ready" then
         self.status, self.err = "error", err.message or tostring(err)
       end
-      self:render()
-      return
+      return self:render()
     end
+    -- the tables below show this version
+    local store = self.ctx.stack.store
+    store:remember("pipeline", self.ctx.host, p, "graph", p)
+    store:put("pipeline", self.ctx.host, p, "full", self.h.scope)
     self:_update(p)
   end)
   self:render()
@@ -394,10 +416,7 @@ end
 -- start over with the log of `job`
 ---@private
 function View:_select_log(job)
-  if self.trace_task then
-    self.trace_task:cancel()
-    self.trace_task = nil
-  end
+  self.h.scope:cancel("trace")
   self.log = { job = job, model = log_model.new(), offset = 0, done = false, loading = false }
   self.shown = nil
   self.positioned = false
@@ -424,14 +443,14 @@ function View:fetch_trace(final)
     self:render_log()
     return
   end
-  if self.trace_task then
+  if self.h.scope:busy("trace") then
     self.pending_final = self.pending_final or final
     return
   end
   local offset = log.offset
   local chunks = {}
   log.loading = offset == 0
-  local t = gg.jobs.trace(self:_args({
+  local trace = gg.jobs.trace(self:_args({
     id = log.job.id,
     offset = offset > 0 and offset or nil,
     on_chunk = function(data)
@@ -442,12 +461,7 @@ function View:fetch_trace(final)
       end
     end,
   }))
-  self.trace_task = t
-  t:on_done(function(res, err)
-    if self.h.closed or self.trace_task ~= t or self.log ~= log then
-      return
-    end
-    self.trace_task = nil
+  self.h.scope:run("trace", trace, function(res, err)
     log.loading = false
     if err then
       log.error = err.message or tostring(err)
@@ -482,56 +496,27 @@ end
 -- Timers -----------------------------------------------------------------------
 
 ---@private
-function View:_stop_timers()
-  for k, t in pairs(self.timers) do
-    stop_timer(t)
-    self.timers[k] = nil
-  end
-end
-
----@private
-function View:_timer(name, ms, fn)
-  if self.timers[name] or ms <= 0 then
-    return
-  end
-  local t = vim.uv.new_timer()
-  self.timers[name] = t
-  t:start(ms, ms, vim.schedule_wrap(function()
-    if self.h.closed or self.suspended then
-      return self:_stop_timers()
-    end
-    fn()
-  end))
-end
-
----@private
 function View:_sync_timers()
-  if self.h.closed or self.suspended then
-    return
-  end
-  local cfg = self.ctx.cfg
-  local active = status.is_active(self.pipeline.status)
+  local cfg, scope = self.ctx.cfg, self.h.scope
   local grace = self.grace_until and os.time() < self.grace_until
-  if active or grace then
-    self:_timer("poll", cfg.pipeline_detail_poll_ms or 0, function()
+  if status.is_active(self.pipeline.status) or grace then
+    scope:every("poll", cfg.pipeline_detail_poll_ms or 0, function()
       self:load()
     end)
-    self:_timer("tick", M.TICK_MS, function()
+    scope:every("tick", M.TICK_MS, function()
       self:render_header()
     end)
   else
-    stop_timer(self.timers.poll)
-    stop_timer(self.timers.tick)
-    self.timers.poll, self.timers.tick = nil, nil
+    scope:stop("poll")
+    scope:stop("tick")
   end
-  local job = self:_job()
-  if job and status.is_active(job.status) and started(job) then
-    self:_timer("trace", cfg.job_log_poll_ms or 0, function()
+  local selected = self:_job()
+  if selected and status.is_active(selected.status) and started(selected) then
+    scope:every("trace", cfg.job_log_poll_ms or 0, function()
       self:fetch_trace()
     end)
   else
-    stop_timer(self.timers.trace)
-    self.timers.trace = nil
+    scope:stop("trace")
   end
 end
 
@@ -699,43 +684,7 @@ function View:render_header()
     local age = date.age(at, now)
     table.insert(meta, { " · started " .. (age == "now" and "just now" or (age .. " ago")), "GitlabDetailMeta" })
   end
-  local k = h.keys
-  local hints = {}
-  if self.mode == "graph" then
-    local function pair(a, b)
-      local ka, kb = keymap.first(k[a]), keymap.first(k[b])
-      return ka and kb and (ka .. "/" .. kb) or ka or kb
-    end
-    hints = {
-      { key = pair("graph_left", "graph_right"), desc = "Stage" },
-      { key = pair("graph_down", "graph_up"), desc = "Job" },
-      { key = keymap.first(k.log_focus), desc = "Log" },
-    }
-    -- the job actions that apply to the selected job
-    local can = self.status == "ready" and self:_can() or {}
-    if can.retry_job then
-      table.insert(hints, { key = keymap.first(k.retry_job), desc = "Retry" })
-    end
-    if can.play_job and (self:_job() or {}).playable ~= false then
-      table.insert(hints, { key = keymap.first(k.play_job), desc = "Play" })
-    end
-    if can.cancel_job then
-      table.insert(hints, { key = keymap.first(k.cancel_job), desc = "Cancel" })
-    end
-  else
-    hints = { { key = keymap.first(k.graph_back), desc = "Graph" } }
-  end
-  -- the pipeline actions that apply
-  local pcan = self.status == "ready" and self:_can() or {}
-  if pcan.retry_pipeline then
-    table.insert(hints, { key = keymap.first(k.retry_pipeline), desc = "Retry failed" })
-  end
-  if pcan.cancel_pipeline then
-    table.insert(hints, { key = keymap.first(k.cancel_pipeline), desc = "Cancel pipeline" })
-  end
-  hints = vim.tbl_filter(function(x)
-    return x.key ~= nil
-  end, hints)
+  local hints = actions.hints(self:_mode_actions(), self, h.keys)
   h:set_header(body, header.border_title(width, header.crumb("pipelines"), "#" .. tostring(p.id), meta), hint.chunks(hints))
 end
 
@@ -759,12 +708,7 @@ function View:_log_chrome()
     title = " Log "
   end
   h:set_title(title)
-  local k = h.keys
-  local hints = {
-    { key = keymap.first(k.log_follow), desc = "Follow" },
-    { key = "/", desc = "Search" },
-  }
-  h:set_hints("main", hints)
+  h:sync_hints(true)
 end
 
 local function message(s, hl)

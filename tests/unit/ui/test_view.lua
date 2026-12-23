@@ -79,7 +79,7 @@ T["opens two floats, loads every state once, renders the table"] = function()
   eq(vim.startswith(lines(v)[8], "▎ %2026.11 Patch cycle"), true)
   -- the cursor starts on the first issue, not on the header
   eq(cursor(v), 6)
-  eq(v.selected_iid, 220)
+  eq(v.selected_id, 220)
   -- the cursor rests on the cursor-mark column, not on the milestone edge
   eq(vim.api.nvim_win_get_cursor(v.table_float.win)[2], v.rendered.rows[6].mark_col)
   eq(vim.api.nvim_get_current_win(), v.table_float.win)
@@ -103,7 +103,7 @@ T["overlay: cursor mark, row highlight, active milestone edge"] = function()
   end
   eq(#overlay(), 2) -- top-level row: row highlight + mark, no edge
   keys("jj") -- onto #211, the first issue of %2026.11
-  eq(v.selected_iid, 211)
+  eq(v.selected_id, 211)
   local marks = overlay()
   local edges, mark = 0, nil
   for _, m in ipairs(marks) do
@@ -126,7 +126,7 @@ T["the cursor is hidden in the table only and restored on close"] = function()
   keys("/")
   eq(vim.o.guicursor, before)
   vim.cmd("stopinsert")
-  v:focus_table()
+  v.shell:focus_table()
   eq(vim.endswith(vim.o.guicursor, "n-v-ve:GitlabHiddenCursor"), true)
   -- moving sideways snaps back onto the mark column
   keys("jjl")
@@ -169,17 +169,17 @@ end
 T["the selection survives filtering and re-renders"] = function()
   local v = ready(open())
   keys("jjjj") -- #209
-  eq(v.selected_iid, 209)
+  eq(v.selected_id, 209)
   v.prompt:set_text("monitor")
   eq(v.model.matching, 1)
-  eq(v.selected_iid, 209)
+  eq(v.selected_id, 209)
   v.prompt:set_text("")
-  eq(v.selected_iid, 209)
+  eq(v.selected_id, 209)
   eq(lines(v)[cursor(v)]:find("#209", 1, true) ~= nil, true)
   -- gone from the result: the nearest remaining line (#209 was on line 9;
   -- %2026.12 now spans lines 5-8, so its last issue, #216 on line 7, is nearest)
   v.prompt:set_text("%cloud")
-  eq(v.selected_iid, 216)
+  eq(v.selected_id, 216)
 end
 
 T["filter: live through the prompt buffer, counter, Esc Esc clears"] = function()
@@ -216,13 +216,13 @@ T["paging: P cycles and wraps, footer shows the page"] = function()
   eq(footer_text(v), " [I] Milestone • [i] Issue • [P] Page 1/4 • [c] Create Issue • [C] Create Milestone ")
   keys("P")
   eq(v.page, 2)
-  eq(v.selected_iid, 211)
+  eq(v.selected_id, 211)
   keys("PPP")
   eq(v.page, 1)
   eq(footer_text(v):find("Page 1/4", 1, true) ~= nil, true)
   -- a filter that matches an issue on another page follows the selection
   keys("PP") -- page 3: #205
-  eq(v.selected_iid, 205)
+  eq(v.selected_id, 205)
   v.prompt:set_text("~")
   eq(v.page, 3)
 end
@@ -230,13 +230,13 @@ end
 T["]m / [m jump between milestone blocks"] = function()
   local v = ready(open())
   keys("]m")
-  eq(v.selected_iid, 211)
+  eq(v.selected_id, 211)
   keys("]m")
-  eq(v.selected_iid, 219)
+  eq(v.selected_id, 219)
   keys("]m")
-  eq(v.selected_iid, 219)
+  eq(v.selected_id, 219)
   keys("[m")
-  eq(v.selected_iid, 211)
+  eq(v.selected_id, 211)
 end
 
 T["i / I open the detail views; no milestone notifies"] = function()
@@ -312,7 +312,7 @@ T["refresh keeps the rows until each stream is done; close cancels the requests"
   end)
   eq(v.model.counts, { opened = 1, closed = 3, all = 4 })
   eq(v.refreshing, true)
-  local task = v.tasks.closed
+  local task = v.scope._tasks["stream:closed"]
   v:close()
   current = nil
   eq(task:is_cancelled(), true)
@@ -342,7 +342,7 @@ T["the first page draws at once; later pages and the other state follow"] = func
   eq(v.pending, { opened = true, closed = true })
   eq(lines(v)[2], "    Open 2…     Closed 0…     All 2…  ")
   eq(vim.api.nvim_win_get_config(v.table_float.win).title[1][1], " Table · loading… 2 ")
-  eq(v.selected_iid, 220)
+  eq(v.selected_id, 220)
   -- the Closed tab says it is still loading instead of "No issues match"
   keys("L")
   eq(lines(v)[6], "  Loading issues…")
@@ -380,10 +380,10 @@ T["a moved selection follows its issue while pages arrive"] = function()
     return v.status == "ready"
   end)
   keys("j") -- #214 (second issue of %2026.11)
-  eq(v.selected_iid, 214)
+  eq(v.selected_id, 214)
   ready(v)
   -- two top-level issues arrived above it; the cursor followed #214
-  eq(v.selected_iid, 214)
+  eq(v.selected_id, 214)
   eq(lines(v)[cursor(v)]:find("#214", 1, true) ~= nil, true)
 end
 

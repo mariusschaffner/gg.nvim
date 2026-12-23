@@ -17,12 +17,87 @@ local gg = require("gg.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.runtime.host")
 local doc = require("gg.ui.lib.doc")
+local loadable = require("gg.ui.lib.loadable")
 local markdown = require("gg.ui.lib.markdown")
 local render = require("gg.ui.detail.issue.render")
 
 local M = {}
 
 M.TABS = { { key = "description", label = "Description" }, { key = "activity", label = "Activity" } }
+
+local function editor(key, field)
+  return {
+    key = key,
+    desc = "Edit " .. field,
+    run = function(v)
+      v:edit_field(field)
+    end,
+  }
+end
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  {
+    key = "edit",
+    tab = "description",
+    desc = "Edit the description",
+    hint = function(v)
+      return v:_open() and "Edit" or nil
+    end,
+    run = function(v)
+      v:edit_description()
+    end,
+  },
+  {
+    key = "toggle_task",
+    tab = "description",
+    desc = "Toggle the task",
+    run = function(v)
+      v:toggle_task()
+    end,
+  },
+  {
+    key = "goto_milestone",
+    desc = "Milestone",
+    run = function(v)
+      v:goto_milestone()
+    end,
+  },
+  {
+    key = "goto_mr",
+    desc = "Merge request",
+    run = function(v)
+      v:goto_mr()
+    end,
+  },
+  editor("edit_title", "title"),
+  editor("edit_assignees", "assignees"),
+  editor("edit_labels", "labels"),
+  editor("edit_milestone", "milestone"),
+  editor("edit_start_date", "start_date"),
+  editor("edit_due_date", "due_date"),
+  {
+    key = "actions",
+    desc = "Actions",
+    run = function(v)
+      v:actions()
+    end,
+  },
+  {
+    key = "create_branch",
+    desc = "Create a branch",
+    run = function(v)
+      v:create_branch()
+    end,
+  },
+  {
+    key = "create_mr",
+    desc = "Create a merge request",
+    run = function(v)
+      v:create_mr()
+    end,
+  },
+}
 
 ---@class gg.ui.IssueDetail
 ---@field ctx gg.ui.DetailCtx
@@ -54,7 +129,6 @@ function M.open(ctx, item, opts)
     issue = vim.deepcopy(item),
     full = false,
     status = "loading",
-    tasks = {},
     on_data = opts.on_data,
   }, View)
   self.issue.labels = self.issue.labels or {}
@@ -72,6 +146,9 @@ function M.open(ctx, item, opts)
     on_refresh = function()
       self:load()
     end,
+    on_change = function()
+      self:load(true)
+    end,
     on_tab = function(key)
       if key == "activity" and self.activity.status == "idle" then
         self.activity:load()
@@ -79,10 +156,6 @@ function M.open(ctx, item, opts)
     end,
   })
   self.screen = self.h.screen
-  self.screen.teardown = function()
-    self:_cancel()
-    self.activity:cancel()
-  end
   self.activity = activity.new(self.h, {
     tab = "activity",
     noteable = "issue",
@@ -97,59 +170,28 @@ function M.open(ctx, item, opts)
       return self.issue
     end,
     changed = function()
-      self.ctx.stack:changed("issue")
+      self.ctx.stack:changed("issue", self.h.scope)
     end,
   })
-  local k = self.h.keys
-  self.h:map_all(k.goto_milestone, function()
-    self:goto_milestone()
-  end, "Milestone")
-  self.h:map_all(k.goto_mr, function()
-    self:goto_mr()
-  end, "Merge request")
   self.sources = fields.sources(ctx.host, self.project)
-  self:_edit_keys()
-  self:load()
-  return self
-end
-
--- the keys that change the issue
----@private
-function View:_edit_keys()
-  local h, k = self.h, self.h.keys
-  h:map("description", k.edit, function()
-    self:edit_description()
-  end, "Edit the description")
-  h:map("description", k.toggle_task, function()
-    self:toggle_task()
-  end, "Toggle the task")
-  self.task_hint = editing.cursor_hint(h, "description", function(info)
-    if info.kind == "task" and self:_open() and keymap.first(k.toggle_task) then
-      return { { "[" .. keymap.first(k.toggle_task) .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
+  self.h:actions(M.ACTIONS, self)
+  self.task_hint = editing.cursor_hint(self.h, "description", function(info)
+    local key = keymap.first(self.h.keys.toggle_task)
+    if key and info.kind == "task" and self:_open() then
+      return { { "[" .. key .. "]", "GitlabHintKey" }, { " toggle", "GitlabHintText" } }
     end
   end)
-  local all = {
-    { k.edit_title, "title" },
-    { k.edit_assignees, "assignees" },
-    { k.edit_labels, "labels" },
-    { k.edit_milestone, "milestone" },
-    { k.edit_start_date, "start_date" },
-    { k.edit_due_date, "due_date" },
-  }
-  for _, m in ipairs(all) do
-    h:map_all(m[1], function()
-      self:edit_field(m[2])
-    end, "Edit " .. m[2])
+  -- another screen (or the list below) got a newer version
+  self.h:follow("issue", self:_args(), function(issue)
+    self:_show(issue)
+  end)
+  -- opened before: shown at once, and loaded again behind it
+  local known, full = ctx.stack.store:get("issue", ctx.host, self:_args())
+  if full then
+    self:_show(known)
   end
-  h:map_all(k.actions, function()
-    self:actions()
-  end, "Actions")
-  h:map_all(k.create_branch, function()
-    self:create_branch()
-  end, "Create a branch")
-  h:map_all(k.create_mr, function()
-    self:create_mr()
-  end, "Create a merge request")
+  self:load(full)
+  return self
 end
 
 -- the project's branches, the default one first
@@ -305,7 +347,7 @@ end
 
 ---@private
 function View:_changed()
-  self.ctx.stack:changed("issue")
+  self.ctx.stack:changed("issue", self.h.scope)
   -- the change shows up as an event in the activity
   if self.activity.status ~= "idle" then
     self.activity:load()
@@ -319,11 +361,15 @@ function View:_update(fields_)
 end
 
 ---@private
-function View:_take(issue)
-  -- the update answer (REST) lacks nothing the views use, but keep the
-  -- project path the view was opened with
+function View:_show(issue)
+  self.issue, self.full, self.status = issue, true, "ready"
+end
+
+-- GitLab answered with the issue: show it, and tell the screens below
+---@private
+function View:_take(issue, from)
   issue.project = issue.project or self.issue.project or self.project
-  self.issue = issue
+  self:_show(self.ctx.stack.store:put("issue", self.ctx.host, issue, from or "write", self.h.scope))
 end
 
 --- `i`: edit the description in place (fetched again first).
@@ -369,7 +415,8 @@ function View:toggle_task()
   if not new then
     return
   end
-  self.issue.description = new
+  -- a copy: the other screens share this one
+  self.issue = vim.tbl_extend("force", self.issue, { description = new })
   self:render()
   edit.run({
     what = "task",
@@ -380,7 +427,7 @@ function View:toggle_task()
       self:_take(issue)
     end,
     rollback = function()
-      self.issue.description = old
+      self.issue = vim.tbl_extend("force", self.issue, { description = old })
     end,
     alive = function()
       return not self.h.closed
@@ -476,70 +523,56 @@ function View:edit_field(name)
 end
 
 ---@private
-function View:_cancel()
-  for _, t in pairs(self.tasks) do
-    t:cancel()
-  end
-  self.tasks = {}
-end
-
----@private
 function View:_args()
   return { host = self.ctx.host, project = self.project, iid = self.iid }
 end
 
--- start `t`; `done(value, err)` runs only while this load is current
+-- a request of this view; `done` takes its answer in, then all is redrawn
 ---@private
 function View:_run(name, t, done)
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
+  self.h.scope:run(name, t, function(v, err)
     done(v, err)
-    self:render()
+    self.h.scope:invalidate()
     if self.on_data then
       self.on_data()
     end
   end)
 end
 
-local function loadable(v, err, map)
-  if err then
-    return { status = "error", error = err.message or tostring(err) }
-  end
-  return { status = "ready", value = map and map(v) or v }
+-- load the part `name` ("dates", …) of the view, kept for the next time the
+-- issue is opened
+---@private
+function View:_part(name, t, map)
+  self:_run(name, t, function(v, err)
+    self[name] = loadable.of(v, err, map)
+    if not err then
+      self.ctx.stack.store:remember("issue", self.ctx.host, self:_args(), name, self[name])
+    end
+  end)
 end
 
 --- (Re)load everything; a loaded Activity tab reloads too.
-function View:load()
-  self:_cancel()
-  local limit = self.ctx.cfg.limit
+---@param keep? boolean show what is known of the parts until they arrive
+function View:load(keep)
+  local scope, store = self.h.scope, self.ctx.stack.store
+  scope:cancel()
   self.status = self.full and "ready" or "loading"
-  self.dates = { status = "loading" }
-  self.branches = { status = "loading" }
-  self.mrs = { status = "loading" }
+  for _, name in ipairs({ "dates", "branches", "mrs" }) do
+    self[name] = keep and store:recall("issue", self.ctx.host, self:_args(), name) or loadable.loading()
+  end
   self:_run("issue", gg.issues.get(self:_args()), function(issue, err)
     if err then
       self.status, self.err = "error", err.message or tostring(err)
       return
     end
-    self.issue, self.full, self.status = issue, true, "ready"
+    self:_take(issue, "full")
   end)
-  self:_run("dates", gg.work_items.dates(self:_args()), function(v, err)
-    self.dates = loadable(v, err)
-  end)
-  self:_run("branches", gg.branches.related_to_issue_all(self:_args(), { limit = 20 }), function(v, err)
-    self.branches = loadable(v, err, function(res)
-      return res.items
-    end)
-  end)
-  self:_run("mrs", gg.merge_requests.related_to_issue_all(self:_args(), { limit = math.min(limit, 100) }), function(v, err)
-    self.mrs = loadable(v, err, function(res)
-      return res.items
-    end)
-  end)
+  local function items(res)
+    return res.items
+  end
+  self:_part("dates", gg.work_items.dates(self:_args()))
+  self:_part("branches", gg.branches.related_to_issue_all(self:_args(), { limit = 20 }), items)
+  self:_part("mrs", gg.merge_requests.related_to_issue_all(self:_args(), { limit = math.min(self.ctx.cfg.limit, 100) }), items)
   if self.activity.status ~= "idle" then
     self.activity:load()
   end
@@ -585,8 +618,7 @@ function View:render()
   if h:has_sidebar() then
     h:set_sidebar(render.sidebar(data, h:sidebar_width()))
   end
-  local ek = keymap.first(h.keys.edit)
-  h:set_hints("description", self:_open() and ek and { { key = ek, desc = "Edit" } } or {})
+  h:sync_hints(true)
   local d
   if self.status == "error" then
     d = doc.new()

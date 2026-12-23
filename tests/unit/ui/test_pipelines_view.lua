@@ -130,7 +130,7 @@ T["P appends the next page and keeps the selection"] = function()
   eq(v.selected_id, 4815)
   keys("P")
   H.wait_for(function()
-    return #v.pipelines == 10
+    return #v.items == 10
   end)
   H.flush(20)
   eq(cursor(v), at)
@@ -155,7 +155,7 @@ T["active pipelines refresh live, update their line in place, then the timer sto
   table.insert(responses, D.refresh_response({ 4821 }, { done }, { now = now }))
   local v, fake = open({ pipeline_refresh_ms = 40 }, responses)
   filled(ready(v))
-  eq(v.refresh_timer ~= nil, true)
+  eq(v.scope:ticking("refresh"), true)
   keys("jj")
   local at = cursor(v)
   H.wait_for(function()
@@ -169,7 +169,7 @@ T["active pipelines refresh live, update their line in place, then the timer sto
   eq(lines(v)[2], "    All 8     Running 0     Failed 2     Passed 4  ")
   -- nothing shown is active any more
   H.wait_for(function()
-    return v.refresh_timer == nil
+    return not v.scope:ticking("refresh")
   end)
   local refreshes = vim.tbl_filter(function(r)
     return r.variables and r.variables.ids ~= nil
@@ -207,18 +207,18 @@ T["the timers stop when the picker closes or the view is switched away"] = funct
   local v = pl_view.open({ host = D.HOST, project = D.PROJECT, config = vim.tbl_deep_extend("force", config.get(), { pipeline_refresh_ms = 5000 }) })
   current = v
   ready(v)
-  eq({ v.refresh_timer ~= nil, v.started_timer ~= nil }, { true, true })
+  eq({ v.scope:ticking("refresh"), v.scope:ticking("started") }, { true, true })
   keys("<S-Tab>") -- pipelines -> merge requests
   eq(v.shell.active.name, "merge_requests")
   H.wait_for(function()
-    return v.started_timer == nil and v.refresh_timer == nil
+    return not v.scope:ticking("started") and not v.scope:ticking("refresh")
   end)
   keys("<Tab>") -- back: the timers resume
   eq(v.shell.active, v)
-  eq({ v.refresh_timer ~= nil, v.started_timer ~= nil }, { true, true })
+  eq({ v.scope:ticking("refresh"), v.scope:ticking("started") }, { true, true })
   v:close()
   current = nil
-  eq({ v.closed, v.refresh_timer, v.started_timer }, { true, nil, nil })
+  eq({ v.closed, v.scope:ticking("refresh"), v.scope:ticking("started") }, { true, false, false })
 end
 
 T["the Started column is redrawn by its own clock"] = function()

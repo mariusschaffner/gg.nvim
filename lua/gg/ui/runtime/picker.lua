@@ -4,18 +4,8 @@
 ---
 --- The shell owns the windows, the prompt, the list buffer (cursor rules),
 --- the hidden cursor, the cursor-mark / row-highlight overlay, the shared
---- keymaps and re-rendering on resize or a colourscheme change. A view
---- implements:
----   name, filetype, query, placeholder, rendered (rows[l].mark_col)
----   activate()          made active (first time: start loading)
----   render()            draw into the table (only while active)
----   load()              reload from the API (`R`)
----   set_query(s)        the filter text changed
----   switch_tab(dir)     next / previous state tab
----   on_select(lnum)     the cursor moved to `lnum` (or nil)
----   keymaps()           { { lhs, fn, desc } } for the table, while active
----   teardown()          the picker closed
----   suspend(), resume() optional: a detail view covers the picker / is gone
+--- keymaps and re-rendering on resize or a colourscheme change. The views
+--- are `gg.ui.runtime.list_view`s; they draw through `surface`.
 ---
 --- The picker is the bottom screen of a `gg.ui.runtime.stack`; detail
 --- views are pushed on top of it with `push` and `q` comes back to it.
@@ -25,7 +15,9 @@ local hint = require("gg.ui.lib.hint")
 local keymap = require("gg.ui.lib.keymap")
 local layout = require("gg.ui.components.layout")
 local list_buffer = require("gg.ui.components.list_buffer")
+local project = require("gg.ui.project")
 local prompt = require("gg.ui.components.prompt")
+local scope = require("gg.ui.runtime.scope")
 local screens = require("gg.ui.runtime.stack")
 
 local M = {}
@@ -46,14 +38,6 @@ M.MODULES = {
 }
 
 M.CURSOR_MARK = "▌"
-
---- Which views a change of a kind affects (see `Stack:changed`).
-M.AFFECTS = {
-  issues = { issue = true, milestone = true },
-  merge_requests = { merge_request = true },
-  pipelines = { pipeline = true, merge_request = true },
-  artifacts = { pipeline = true },
-}
 
 local TABLE_WIN_OPTS = {
   cursorline = false, -- the row highlight is an overlay
@@ -81,6 +65,7 @@ local TABLE_WIN_OPTS = {
 ---@field views table<string, table>
 ---@field active table|nil
 ---@field closed boolean
+---@field scope gg.ui.Scope
 ---@field stack gg.ui.Stack the picker at the bottom, detail views above it
 local Picker = {}
 Picker.__index = Picker
@@ -114,6 +99,7 @@ function M.new(opts)
     ns = vim.api.nvim_create_namespace("gg.ui.picker.overlay"),
   }, Picker)
 
+  self.scope = scope.new()
   self.group = float_group.new({ layout = stack })
   self.filter_float = self.group:add({ name = "filter", title = filter_title(self.keys, "Filter"), filetype = "gg_ui_filter", win_opts = { wrap = false } })
   self.table_float = self.group:add({
@@ -184,28 +170,13 @@ function M.new(opts)
   self.stack = screens.new()
   self.stack:adopt({
     group = self.group,
+    scope = self.scope,
     -- covered by a detail view: the cursor shows again there
     suspend = function()
       self:_hide_cursor(false)
-      self:_each_view("suspend")
     end,
     resume = function()
       self:_hide_cursor(vim.api.nvim_get_current_win() == self.table_float.win)
-      self:_each_view("resume")
-      self:render()
-    end,
-    -- a detail view changed something: reload the loaded views it affects
-    refresh = function(_, kinds)
-      for _, view in pairs(self.views) do
-        local affected = M.AFFECTS[view.name] or {}
-        local hit = false
-        for kind in pairs(kinds) do
-          hit = hit or affected[kind] == true
-        end
-        if hit and view.status ~= "idle" and view.load then
-          view:load()
-        end
-      end
     end,
   })
   self.group:focus("table")
@@ -213,13 +184,43 @@ function M.new(opts)
   return self
 end
 
----@private
-function Picker:_each_view(method)
-  for _, view in pairs(self.views) do
-    if view[method] then
-      pcall(view[method], view)
-    end
-  end
+--- The table as the surface of a view (`view()` is that view).
+---@param view fun(): gg.ui.ListView
+---@return gg.ui.Surface
+function Picker:surface(view)
+  return {
+    list = self.list,
+    scope = self.scope,
+    store = self.stack.store,
+    active = function()
+      return self:is_active(view()) and self:valid()
+    end,
+    width = function()
+      return self:width()
+    end,
+    chrome = function(title, footer)
+      self:chrome(title, footer)
+    end,
+    overlay = function(lnum, extra)
+      self:overlay(lnum, extra)
+    end,
+    counter = function(c)
+      self.prompt:set_counter(c)
+    end,
+    ctx = function()
+      return self:detail_ctx(view())
+    end,
+    close = function()
+      self:close()
+    end,
+  }
+end
+
+--- Find the project the picker is for: the argument it was opened with,
+--- else the git remote.
+---@return gg.Task resolves with { host, project }
+function Picker:resolve_target()
+  return project.resolve(self.target_opts or {})
 end
 
 --- Push a screen (a detail view) over the picker; see `gg.ui.runtime.stack`.
@@ -436,6 +437,7 @@ function Picker:_teardown()
   for _, view in pairs(self.views) do
     pcall(view.teardown, view)
   end
+  self.scope:close()
   pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
   if self.prompt then
     self.prompt:destroy()

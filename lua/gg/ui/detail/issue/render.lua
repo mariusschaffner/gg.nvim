@@ -19,8 +19,6 @@ local M = {}
 M.MILESTONE = "◆"
 M.BRANCH = "⎇"
 
----@class gg.ui.Loadable<T> { status: "loading"|"ready"|"error", value?: T, error?: string }
-
 --- The state pill of an issue.
 ---@param state string|nil
 ---@return { [1]: string, [2]: string }

@@ -221,7 +221,7 @@ T["the shared UI parts do not require a screen"] = function()
   local below = {
     lib = { "lib" },
     components = { "components", "lib", "highlights", "config" },
-    runtime = { "runtime", "components", "lib", "highlights", "config" },
+    runtime = { "runtime", "components", "lib", "highlights", "config", "project" },
   }
   local bad = {}
   for part, allowed in pairs(below) do

@@ -10,13 +10,20 @@
 --- reload (`R`) and the tab keys.
 ---
 --- A detail view is a screen of the picker's stack: `host.screen` is what
---- the view hands to `stack:push`.
+--- the view hands to `stack:push`. `host.scope` is the view's lifetime
+--- (`gg.ui.runtime.scope`): its requests, timers and redraws run through it.
+---
+--- `actions(list, view)` maps the view's keys and draws its hints from one
+--- list (`gg.ui.runtime.actions`).
+local actions = require("gg.ui.runtime.actions")
 local keymap = require("gg.ui.lib.keymap")
 local float = require("gg.ui.components.float")
 local doc = require("gg.ui.lib.doc")
 local float_group = require("gg.ui.components.float_group")
 local hint = require("gg.ui.lib.hint")
 local layout = require("gg.ui.components.layout")
+local scope = require("gg.ui.runtime.scope")
+local store = require("gg.ui.runtime.store")
 local tabline = require("gg.ui.components.tabs")
 
 local M = {}
@@ -58,8 +65,9 @@ local SIDE_WIN_OPTS = {
 ---@field gap? integer empty rows between the header and the boxes below it (default `layout.DETAIL_GAP`)
 ---@field rects? fun(rects: table<string, gg.ui.Rect>): table<string, gg.ui.Rect> adjust the layout (e.g. add a pane of the view's own)
 ---@field area? fun(): gg.ui.Area the part of the editor the view takes (default: all of it)
----@field on_render? fun() redraw everything (resize, colourscheme, sidebar change)
----@field on_refresh? fun() `R`
+---@field on_render? fun() redraw everything (resize, colourscheme, sidebar change, `scope:invalidate`)
+---@field on_refresh? fun() `R`, and a change made in another screen
+---@field on_change? fun(kinds: table<string, true>) a change made in another screen (default: `on_refresh`)
 ---@field on_tab? fun(key: string) a tab became active
 
 ---@class gg.ui.DetailHost
@@ -72,6 +80,7 @@ local SIDE_WIN_OPTS = {
 ---@field bufs table<string, integer> tab key -> buffer
 ---@field docs table<integer, gg.ui.Doc> buffer -> its last document
 ---@field ns integer
+---@field scope gg.ui.Scope
 ---@field closed boolean
 ---@field editing { kind: "text"|"field"|"composer", id?: string }|nil an edit in progress
 local Host = {}
@@ -138,6 +147,11 @@ function M.new(opts)
     winhighlight = "CursorLine:GitlabCursorLine",
   })
   self:_sync_sidebar()
+  self.scope = scope.new(function()
+    if self._on_render then
+      self._on_render()
+    end
+  end)
   self:_shared_maps()
   self.augroup = vim.api.nvim_create_augroup(("gg.ui.detail.%d"):format(self.content_float.win), { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
@@ -156,16 +170,15 @@ function M.new(opts)
     self:_teardown()
   end)
   self:_chrome()
+  local function reload()
+    if self._on_refresh then
+      self._on_refresh()
+    end
+  end
   ---@type gg.ui.Screen
-  self.screen = {
-    group = self.group,
-    -- something changed in a view above this one: reload
-    refresh = function()
-      if self._on_refresh then
-        self._on_refresh()
-      end
-    end,
-  }
+  self.screen = { group = self.group, scope = self.scope, reload = reload }
+  -- a change made in another screen: load again
+  self.stack.store:subscribe(self.scope, { on_change = opts.on_change or reload })
   return self
 end
 
@@ -311,6 +324,111 @@ function Host:_shared_maps()
       self:cycle_tab(-1)
     end, "Previous tab")
   end
+end
+
+--- The view's actions: map their keys (an action with a `tab` in that tab
+--- only) and take the footer's hints from them. `where` tells `when` and
+--- `hint` what the cursor is on; the hints follow the cursor when it is
+--- given. A part of a view (the Activity tab) adds its own list;
+--- `footer = false` leaves its hints out of the footer.
+---@param list gg.ui.Action[]
+---@param view any passed to the actions
+---@param opts? { where?: fun(): any, footer?: boolean }
+function Host:actions(list, view, opts)
+  opts = opts or {}
+  for _, m in ipairs(actions.maps(list, view, self.keys)) do
+    if m.visual then
+      self:_map_visual(m)
+    elseif m.tab then
+      self:map(m.tab, m.lhs, m.fn, m.desc)
+    else
+      self:map_all(m.lhs, m.fn, m.desc)
+    end
+  end
+  if opts.footer == false then
+    return
+  end
+  self._action_sets = self._action_sets or {}
+  table.insert(self._action_sets, { list = list, view = view, where = opts.where })
+  if opts.where then
+    vim.api.nvim_create_autocmd("CursorMoved", {
+      group = self.augroup,
+      buffer = self:buf(self.active),
+      callback = function()
+        self:sync_hints()
+      end,
+    })
+  end
+end
+
+--- Call `fn(item)` when another screen gets a newer version of an item this
+--- one shows (see `gg.ui.runtime.store`), then redraw.
+---@param kind gg.ui.StoreKind
+---@param item table its identity: { host, project, iid } or { host, id }
+---@param fn fun(item: table)
+function Host:follow(kind, item, fn)
+  local want = store.key(kind, item.host, item)
+  self.stack.store:subscribe(self.scope, {
+    kinds = { kind },
+    on_put = function(_, new, key)
+      if key == want then
+        fn(new)
+        self.scope:invalidate()
+      end
+    end,
+  })
+end
+
+-- a visual mode key: back to Normal mode, then run on the selected lines
+---@private
+function Host:_map_visual(m)
+  vim.keymap.set("x", m.lhs, function()
+    local first, last = vim.fn.line("v"), vim.fn.line(".")
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
+    m.fn(math.min(first, last), math.max(first, last))
+  end, { buffer = self:buf(m.tab or self.active), nowait = true, silent = true, desc = m.desc })
+end
+
+-- what the cursor is on, for each action set
+---@private
+function Host:_wheres()
+  return vim.tbl_map(function(set)
+    return set.where and set.where() or false
+  end, self._action_sets or {})
+end
+
+--- Draw the hints of the actions that apply now. Without `force` only when
+--- the cursor is on another kind of row than before.
+---@param force? boolean
+function Host:sync_hints(force)
+  if self.closed or not self._action_sets then
+    return
+  end
+  local wheres = self:_wheres()
+  if not force and self._hinted and vim.deep_equal(wheres, self._hinted) then
+    return
+  end
+  self._hinted = wheres
+  for _, t in ipairs(self.tabs) do
+    self:set_hints(t.key, self:hints(t.key), self._tails and self._tails[t.key])
+  end
+end
+
+--- The hints of the actions that apply now in tab `tab` (default: the
+--- active one). `where` replaces what the cursor is on.
+---@param tab? string
+---@param where? any
+---@return gg.ui.Hint[]
+function Host:hints(tab, where)
+  local out = {}
+  for _, set in ipairs(self._action_sets or {}) do
+    local at = where
+    if at == nil and set.where then
+      at = set.where()
+    end
+    vim.list_extend(out, actions.hints(set.list, set.view, self.keys, at, tab or self.active))
+  end
+  return out
 end
 
 --- Map keymap `name` in tab `key` to a feature that comes later (the key
@@ -719,6 +837,7 @@ function Host:_teardown()
     return
   end
   self.closed = true
+  self.scope:close()
   pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
   for _, buf in pairs(self.bufs) do
     if vim.api.nvim_buf_is_valid(buf) then

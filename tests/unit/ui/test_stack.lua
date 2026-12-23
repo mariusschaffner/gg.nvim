@@ -73,16 +73,12 @@ end
 
 T["push hides the picker, q comes back with the selection intact"] = function()
   local v = open_picker()
-  local suspended = 0
-  v.suspend = function()
-    suspended = suspended + 1
-  end
   keys("jj")
-  local sel = v.selected_iid
+  local sel = v.selected_id
   local log = {}
   local h = push(v, log)
   eq(v.shell.stack:depth(), 2)
-  eq(suspended, 1)
+  eq(v.scope.suspended, true)
   eq(hidden(v.table_float.win), true)
   eq(hidden(v.filter_float.win), true)
   eq(vim.api.nvim_get_current_win(), h.content_float.win)
@@ -91,11 +87,12 @@ T["push hides the picker, q comes back with the selection intact"] = function()
   eq(v.closed, false)
   keys("q")
   eq(v.shell.stack:depth(), 1)
+  eq(v.scope.suspended, false)
   eq(log, { "teardown" })
   eq(vim.api.nvim_win_is_valid(h.content_float.win), false)
   eq(hidden(v.table_float.win), false)
   eq(vim.api.nvim_get_current_win(), v.table_float.win)
-  eq(v.selected_iid, sel)
+  eq(v.selected_id, sel)
 end
 
 T["Q closes everything and returns to the start window"] = function()

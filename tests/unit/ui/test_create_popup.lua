@@ -123,7 +123,7 @@ T["<C-s> creates the issue (with the hidden milestone) and opens it"] = function
   vim.cmd("stopinsert")
   vim.api.nvim_buf_set_lines(m.title.buf, 0, -1, false, { "  Rotate keys " })
   vim.api.nvim_buf_set_lines(m.body.buf, 0, -1, false, { "Because.", "", "Now.", "", "" })
-  local below = s.screens[1]
+  local heard = H.changes(s)
   P.keys("<C-s>")
   -- while it runs: the label says so and nothing can be edited
   eq(P.footer(m.body.win):find(" creating… ─", 1, true) ~= nil, true)
@@ -136,7 +136,7 @@ T["<C-s> creates the issue (with the hidden milestone) and opens it"] = function
   H.wait_for(function()
     return s:top().group.members.header ~= nil
   end)
-  eq(below.dirty, { issue = true, milestone = true })
+  eq(heard, { issue = true, milestone = true })
   local posts = vim.tbl_filter(function(r)
     return r.method == "POST" and r.path == ISSUES
   end, fake:requests())

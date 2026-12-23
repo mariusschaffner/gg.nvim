@@ -3,6 +3,7 @@
 --- folded thread, fold threads, expand a long comment) and the comment
 --- keys: `i` comment (the box at the end), `gc` reply, `gE` edit and `gD`
 --- delete your own comment, `gX` resolve / unresolve the thread.
+local actions = require("gg.ui.runtime.actions")
 local avatar = require("gg.ui.lib.avatar")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
@@ -37,6 +38,47 @@ local M = {}
 local Tab = {}
 Tab.__index = Tab
 
+-- the signed-in user wrote the comment `info` is on
+local function mine(v, info)
+  local note = v:_find(info)
+  return note and v.me and note.author and note.author.username == v.me
+end
+
+--- The tab's actions; the hints are those of the comment under the cursor.
+---@param tab string
+---@return gg.ui.Action[]
+function M.actions(tab)
+  local function act(key, desc, method, hint)
+    return {
+      key = key,
+      tab = tab,
+      desc = desc,
+      hint = hint,
+      run = function(v)
+        v[method](v)
+      end,
+    }
+  end
+  return {
+    act("open_item", "Expand", "expand"),
+    act("toggle_fold", "Fold", "toggle_fold"),
+    act("toggle_all_folds", "Fold all", "toggle_all"),
+    -- after open_item: `i` comments here, `<CR>` expands
+    act("comment", "Comment", "comment"),
+    act("reply", "Reply", "reply", "reply"),
+    act("edit_comment", "Edit the comment", "edit_comment", function(v, info)
+      return mine(v, info) and "edit" or nil
+    end),
+    act("delete_comment", "Delete the comment", "delete_comment", function(v, info)
+      return mine(v, info) and "delete" or nil
+    end),
+    act("toggle_resolved", "Resolve / unresolve", "toggle_resolved", function(v, info)
+      local _, d = v:_find(info)
+      return d and d.resolvable and (d.resolved and "unresolve" or "resolve") or nil
+    end),
+  }
+end
+
 --- Attach the Activity tab to `host` (nothing loads until `load`).
 ---@param host gg.ui.DetailHost
 ---@param opts gg.ui.ActivityTabOpts
@@ -48,32 +90,8 @@ function M.new(host, opts)
     status = "idle",
     state = { expanded_runs = {}, expanded_notes = {}, folded = {} },
   }, Tab)
-  local k = host.keys
-  host:map(opts.tab, k.open_item, function()
-    self:expand()
-  end, "Expand")
-  host:map(opts.tab, k.toggle_fold, function()
-    self:toggle_fold()
-  end, "Fold")
-  host:map(opts.tab, k.toggle_all_folds, function()
-    self:toggle_all()
-  end, "Fold all")
-  -- after open_item: `i` comments here, `<CR>` expands
-  host:map(opts.tab, k.comment, function()
-    self:comment()
-  end, "Comment")
-  host:map(opts.tab, k.reply, function()
-    self:reply()
-  end, "Reply")
-  host:map(opts.tab, k.edit_comment, function()
-    self:edit_comment()
-  end, "Edit the comment")
-  host:map(opts.tab, k.delete_comment, function()
-    self:delete_comment()
-  end, "Delete the comment")
-  host:map(opts.tab, k.toggle_resolved, function()
-    self:toggle_resolved()
-  end, "Resolve / unresolve")
+  self._actions = M.actions(opts.tab)
+  host:actions(self._actions, self, { footer = false })
   host:set_hints(opts.tab, {}) -- the timeline shows its own key hints
   editing.cursor_hint(host, opts.tab, function(info, lnum, rows)
     return self:_hint(info, lnum, rows)
@@ -111,24 +129,17 @@ function Tab:_hint(info, lnum, rows)
   if info.kind ~= "comment" then
     return nil
   end
-  local note, d = self:_find(info)
+  local _, d = self:_find(info)
   if not d then
     return nil
   end
-  local k = self.host.keys
-  local fk = keymap.first
   local parts = {}
   if self:_open() then
-    table.insert(parts, { fk(k.reply), "reply" })
-    if note and self.me and note.author and note.author.username == self.me then
-      table.insert(parts, { fk(k.edit_comment), "edit" })
-      table.insert(parts, { fk(k.delete_comment), "delete" })
-    end
-    if d.resolvable then
-      table.insert(parts, { fk(k.toggle_resolved), d.resolved and "unresolve" or "resolve" })
+    for _, h in ipairs(actions.hints(self._actions, self, self.host.keys, info)) do
+      table.insert(parts, { h.key, h.desc })
     end
   end
-  return render.comment_hint(info, lnum, rows, parts, fk(k.toggle_fold))
+  return render.comment_hint(info, lnum, rows, parts, keymap.first(self.host.keys.toggle_fold))
 end
 
 ---@private
@@ -375,24 +386,14 @@ end
 
 --- Load the discussions (and the signed-in user, once).
 function Tab:load()
-  self:cancel()
   self.status = "loading"
   self:render()
   local o = self.opts
-  local tasks = {
-    gg.notes.discussions_all(
-      { host = o.host, project = o.project, iid = o.iid, noteable = o.noteable },
-      { limit = self.host.cfg.limit }
-    ),
-  }
-  if not self.me then
-    table.insert(tasks, gg.users.current({ host = o.host }))
-  end
-  self.tasks = tasks
-  tasks[1]:on_done(function(res, err)
-    if self.tasks ~= tasks or self.host.closed then
-      return
-    end
+  local list = gg.notes.discussions_all(
+    { host = o.host, project = o.project, iid = o.iid, noteable = o.noteable },
+    { limit = self.host.cfg.limit }
+  )
+  self.host.scope:run("activity", list, function(res, err)
     if err then
       self.status, self.err = "error", err.message or tostring(err)
     else
@@ -408,23 +409,15 @@ function Tab:load()
       end)
     end
   end)
-  if tasks[2] then
-    tasks[2]:on_done(function(user)
-      if self.tasks == tasks and user and user.username then
+  if not self.me then
+    self.host.scope:run("activity:me", gg.users.current({ host = o.host }), function(user)
+      if user and user.username then
         self.me = user.username
         self.me_name = user.name
         self:render()
       end
     end)
   end
-end
-
---- Cancel requests in flight.
-function Tab:cancel()
-  for _, t in ipairs(self.tasks or {}) do
-    t:cancel()
-  end
-  self.tasks = nil
 end
 
 --- Redraw the tab.

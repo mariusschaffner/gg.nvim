@@ -324,15 +324,12 @@ T["issue: A closes and the picker below refreshes"] = function()
   fake:add(X.issue_responses())
   fake:add({ X.issue_put({ state_event = "close" }, { state = "closed" }) })
   s = stack.new()
-  -- a screen below that records refreshes
-  local refreshed = {}
+  local heard = H.changes(s)
   local below_group = require("gg.ui.components.float_group").new({ layout = function()
     return { x = { row = 0, col = 0, width = 10, height = 1 } }
   end })
   below_group:add({ name = "x", enter = true })
-  s:adopt({ group = below_group, refresh = function(_, kinds)
-    table.insert(refreshed, kinds)
-  end })
+  s:adopt({ group = below_group })
   detail.issue(ctx(), { iid = 214 })
   local g = s:top().group
   H.wait_for(function()
@@ -344,7 +341,7 @@ T["issue: A closes and the picker below refreshes"] = function()
   end)
   eq(fake:last().json, { state_event = "close" })
   keys("q")
-  eq(refreshed, { { issue = true } })
+  eq(heard, { issue = true })
 end
 
 return T

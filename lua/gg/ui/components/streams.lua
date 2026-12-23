@@ -7,8 +7,9 @@
 --- error instead of looping.
 ---
 --- The functions work on the view itself, which keeps the stream state in
---- its own fields: `states`, `pending`, `tasks`, `by_state`, `refreshing`,
---- `loaded`, `truncated_by`, `truncated`, `gen`, `status`, `err_msg`.
+--- its own fields: `states`, `pending`, `by_state`, `refreshing`, `loaded`,
+--- `truncated_by`, `truncated`, `err_msg`. The requests run in the view's
+--- `scope`, so a reload replaces them and closing the view ends them.
 local M = {}
 
 M.FIRST_PAGE = 20
@@ -20,6 +21,7 @@ M.PAGE = 100
 ---@field has_items boolean the view shows loaded items now (a reload is a refresh)
 ---@field on_update fun(items: table[]) every loaded item (all states, in `states` order)
 ---@field on_error fun(err: gg.Error)
+---@field take? fun(items: table[]): table[] a page's items on their way in (e.g. into the store)
 ---@field on_start? fun() after the state is reset, before the first request
 
 --- Set up the stream fields on `view`.
@@ -31,20 +33,17 @@ function M.init(view, states)
   for _, s in ipairs(states) do
     view.pending[s] = false
   end
-  view.tasks = {}
   view.truncated = false
   view.truncated_by = {}
   view.refreshing = false
   view.loaded = 0
-  view.gen = 0
 end
 
 --- Cancel every request in flight.
 ---@param view table
 function M.cancel(view)
-  for state, t in pairs(view.tasks) do
-    t:cancel()
-    view.tasks[state] = nil
+  for _, s in ipairs(view.states) do
+    view.scope:cancel("stream:" .. s)
   end
 end
 
@@ -84,20 +83,18 @@ local function failed(view, o, err)
   o.on_error(err)
 end
 
-local function stream(view, o, state, gen, into)
+local function stream(view, o, state, into)
   local seen = {}
   local function step(cursor)
     local per_page = math.min(cursor and M.PAGE or M.FIRST_PAGE, o.limit - #into)
-    local t = o.fetch(state, cursor, per_page)
-    view.tasks[state] = t
-    t:on_done(function(page, err)
-      if view.closed or gen ~= view.gen then
-        return
-      end
+    view.scope:run("stream:" .. state, o.fetch(state, cursor, per_page), function(page, err)
       if err then
         return failed(view, o, err)
       end
       local items = page.items or {}
+      if o.take then
+        items = o.take(items)
+      end
       local take = math.min(#items, o.limit - #into)
       for i = 1, take do
         into[#into + 1] = items[i]
@@ -111,7 +108,6 @@ local function stream(view, o, state, gen, into)
         seen[next_cursor] = true
         step(next_cursor)
       else
-        view.tasks[state] = nil
         view.pending[state] = false
         view.truncated_by[state] = take < #items or next_cursor ~= nil
         if view.refreshing then
@@ -131,8 +127,6 @@ end
 ---@param o gg.ui.StreamOpts
 function M.start(view, o)
   M.cancel(view)
-  view.gen = view.gen + 1
-  local gen = view.gen
   view.err_msg, view.loaded, view.truncated_by = nil, 0, {}
   view.refreshing = o.has_items
   if not view.refreshing then
@@ -150,7 +144,7 @@ function M.start(view, o)
     o.on_start()
   end
   for _, s in ipairs(view.states) do
-    stream(view, o, s, gen, into[s])
+    stream(view, o, s, into[s])
   end
 end
 

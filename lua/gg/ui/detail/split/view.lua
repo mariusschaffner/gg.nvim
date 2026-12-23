@@ -18,13 +18,14 @@
 --- Both halves are full detail views: their own keys, tabs and edits; the
 --- merge request's header is its title alone (no readiness strip). `q`
 --- in either goes back to the screen below, and what either opens is
---- stacked over both. A change made in one half (the one with the focus)
---- reloads the other.
+--- stacked over both. A change made in one half reaches the other through
+--- the stack's store, like any other screen.
 local confirm = require("gg.ui.components.confirm")
 local keymap = require("gg.ui.lib.keymap")
 local group_set = require("gg.ui.components.group_set")
 local layout = require("gg.ui.components.layout")
 local resolve = require("gg.ui.detail.split.resolve")
+local scope = require("gg.ui.runtime.scope")
 
 local M = {}
 
@@ -53,6 +54,7 @@ local NAMES = { issue = "issue", merge_request = "merge request" }
 ---@field asked boolean the pick was offered
 ---@field want boolean the split is wanted (option, then `gS`)
 ---@field group gg.ui.GroupSet
+---@field scope gg.ui.Scope the halves' scopes are inside it
 ---@field screen gg.ui.Screen
 local View = {}
 View.__index = View
@@ -85,44 +87,23 @@ function M.open(ctx, kind, item)
   })
   self.group = group_set.new(self.primary.h.group)
   self:_map(self.primary)
-  local p = self.primary.screen
+  self.scope = scope.new()
+  self.scope:adopt(self.primary.h.scope)
   self.screen = {
     group = self.group,
-    suspend = function()
-      self:_each("suspend")
+    scope = self.scope,
+    reload = function()
+      self.primary:load()
+      if self.partner then
+        self.partner:load()
+      end
     end,
     resume = function()
-      self:_each("resume")
       self:_resolve()
     end,
-    teardown = function()
-      self:_each("teardown")
-    end,
-    refresh = function(_, kinds)
-      self:_each("refresh", kinds)
-    end,
-    on_change = function()
-      self:_changed()
-    end,
   }
-  -- the views' own screens are not on the stack: their hooks run from here
-  self._screens = { primary = p }
   self:_resolve()
   return self
-end
-
--- call `method` of both halves' own screens
----@private
-function View:_each(method, arg)
-  for _, which in ipairs({ "primary", "partner" }) do
-    local s = self._screens[which]
-    if s and s[method] then
-      local ok, err = pcall(s[method], s, arg)
-      if not ok then
-        vim.notify(("gg.ui: %s: %s"):format(method, tostring(err)), vim.log.levels.ERROR)
-      end
-    end
-  end
 end
 
 -- the area of the half showing `kind`: the issue above, the merge request
@@ -169,21 +150,6 @@ function View:focus_other()
   local to = in_partner and self.primary or partner
   to.h.group:focus("content")
   return true
-end
-
--- something changed on GitLab while the split is on top: the half with the
--- focus made the change (and shows it), the other one reloads
----@private
-function View:_changed()
-  local view = self.partner
-  if not view then
-    return
-  end
-  local cur = vim.api.nvim_get_current_win()
-  local other = view.h.group:name_of(cur) and self.primary or view
-  if not other.h.closed then
-    other:load()
-  end
 end
 
 -- may a pick be offered now? (on top, the focus in this screen, no edit)
@@ -300,7 +266,7 @@ function View:_open_partner(explicit)
     return
   end
   self.partner = view
-  self._screens.partner = view.screen
+  self.scope:adopt(view.h.scope)
   self.group:add(view.h.group)
   self:_map(view)
   if vim.api.nvim_win_is_valid(cur) then
@@ -316,12 +282,8 @@ function View:_close_partner()
     return
   end
   local in_partner = view.h.group:name_of(vim.api.nvim_get_current_win()) ~= nil
-  local s = self._screens.partner
-  self.partner, self._screens.partner, self.split = nil, nil, false
+  self.partner, self.split = nil, false
   self.group:remove(view.h.group)
-  if s and s.teardown then
-    pcall(s.teardown, s)
-  end
   self.primary.h:relayout()
   if in_partner then
     self.primary.h.group:focus("content")

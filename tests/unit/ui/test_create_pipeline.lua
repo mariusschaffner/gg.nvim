@@ -251,6 +251,7 @@ T["<C-s> runs the pipeline with its variables and opens it"] = function()
     },
     X.pipeline_graph({}, { ["repeat"] = true }),
   })
+  local heard = H.changes(s)
   local buf, win = p.body_float.buf, p.body_float.win
   fill(p, 2)
   vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "DRY_RUN = false", "", "KUBECONFIG = apiVersion: v1" })
@@ -278,7 +279,7 @@ T["<C-s> runs the pipeline with its variables and opens it"] = function()
       { key = "KUBECONFIG", value = "apiVersion: v1", variable_type = "file" },
     },
   })
-  eq(s.screens[1].dirty, { pipeline = true })
+  eq(heard, { pipeline = true })
 end
 
 T["gB lists branches and tags; a tag becomes the ref"] = function()

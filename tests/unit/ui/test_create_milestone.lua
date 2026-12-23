@@ -104,6 +104,7 @@ T["<C-s> creates the milestone with its dates and opens it"] = function()
     response = { status = 201, body = rest_milestone() },
   })
   local p, s, fake = P.open("milestone", { start_date = "2026-11-16", due_date = "2026-11-27" }, responses)
+  local heard = H.changes(s)
   local m = p.group.members
   vim.cmd("stopinsert")
   vim.api.nvim_buf_set_lines(m.title.buf, 0, -1, false, { "Sprint 3" })
@@ -119,7 +120,7 @@ T["<C-s> creates the milestone with its dates and opens it"] = function()
     end
   end
   eq(post, { title = "Sprint 3", description = "Plan.", start_date = "2026-11-16", due_date = "2026-11-27" })
-  eq(s.screens[1].dirty, { milestone = true, issue = true })
+  eq(heard, { milestone = true, issue = true })
 end
 
 T["an API error on a date goes to the date float"] = function()

@@ -19,18 +19,18 @@
 ---     apart, so clearing the filter restores the folds from before.
 ---   * The selection follows its node id, so lines inserted above or below
 ---     never move the cursor to another node.
+---
+--- What every picker view does (selection, redraws, keys) is
+--- `gg.ui.runtime.list_view`; here is what only the artifacts have.
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local filter = require("gg.ui.artifacts.filter")
 local fs = require("gg.ui.artifacts.fs")
 local gg = require("gg.gitlab")
-local highlights = require("gg.ui.highlights")
-local hint = require("gg.ui.lib.hint")
 local model = require("gg.ui.artifacts.model")
 local paths = require("gg.ui.artifacts.paths")
 local keymap = require("gg.ui.lib.keymap")
-local picker = require("gg.ui.runtime.picker")
-local project = require("gg.ui.project")
+local list_view = require("gg.ui.runtime.list_view")
 local queue = require("gg.ui.components.queue")
 local render = require("gg.ui.artifacts.render")
 local size = require("gg.ui.lib.size")
@@ -47,13 +47,19 @@ M.FOLDER_CONFIRM = 20 -- `d` on a folder asks above this many files
 M.DOWNLOADS = 2 -- downloads at a time
 M.CACHE_ROOT = nil -- where archives are cached; nil = stdpath("cache")
 
----@class gg.ui.ArtifactsView
----@field name "artifacts"
----@field shell gg.ui.Picker
----@field host string|nil
----@field project string|nil
----@field status "idle"|"loading"|"ready"|"error"
----@field query string
+-- the action that calls method `name` of the view
+local function act(key, desc, name, hinted)
+  return {
+    key = key,
+    desc = desc,
+    hint = hinted,
+    run = function(v)
+      v[name](v)
+    end,
+  }
+end
+
+---@class gg.ui.ArtifactsView : gg.ui.ListView
 ---@field jobs gg.Job[] every loaded job, newest first
 ---@field job_ids table<integer, boolean>
 ---@field next_cursor string|nil
@@ -63,18 +69,30 @@ M.CACHE_ROOT = nil -- where archives are cached; nil = stdpath("cache")
 ---@field entries table<integer, table[]> archive entries by job id
 ---@field listing table<integer, gg.ui.ArchiveListing>
 ---@field tree gg.ui.ArtifactTree|nil
----@field rendered gg.ui.Rendered|nil
----@field selected_id string|nil
-local View = {}
-View.__index = View
+local View = list_view.define({
+  name = "artifacts",
+  noun = "Artifacts",
+  reload_on = { "pipeline" },
+  row = "node",
+  id = "id",
+  actions = {
+    act("download", "Download", "download", "Download"),
+    act("open_file", "Open in a buffer", "open_file", "Open in buffer"),
+    act("yank_path", "Copy the path", "yank_path", "Copy path"),
+    act("yank_url", "Copy the web URL", "yank_url"),
+    act("toggle_node", "Open/close; open a file", "toggle"),
+    act("close_parent", "Close the parent", "close_parent"),
+    act("toggle_fold", "Toggle the node", "fold_toggle"),
+    act("fold_open", "Open the node", "fold_open"),
+    act("fold_close", "Close the node", "fold_close"),
+    act("fold_close_all", "Close every node", "close_all"),
+    act("fold_open_all", "Open every listed node", "open_all"),
+    act("next_page", "Load more pipelines", "next_page"),
+  },
+})
 
-local function new(fields)
-  return setmetatable(vim.tbl_extend("force", {
-    name = "artifacts",
-    filetype = "gg_ui_artifacts",
-    placeholder = "Filter Artifacts",
-    status = "idle",
-    query = "",
+local function fields()
+  return {
     jobs = {},
     job_ids = {},
     limit = M.PIPELINES,
@@ -83,82 +101,39 @@ local function new(fields)
     entries = {},
     listing = {},
     ctx = {},
-    gen = 0,
-    tasks = {},
-    touched = false,
-    closed = false,
-    refreshing = false,
     loading_more = false,
     utc_offset = date.utc_offset(),
     downloads = queue.new({ concurrency = M.DOWNLOADS }),
     listings = queue.new({ concurrency = 2 }),
-  }, fields), View)
+  }
+end
+
+-- Loading and listing end with the view. Downloads the user started run on
+-- and still report when done.
+local function owned(self)
+  self.scope:defer(function()
+    self.listings:cancel_all()
+  end)
+  return self
 end
 
 --- Create the artifacts view inside an open picker (not activated).
 ---@param shell gg.ui.Picker
 ---@return gg.ui.ArtifactsView
 function M.attach(shell)
-  local self = new({ shell = shell, cfg = shell.cfg, keys = shell.keys, list = shell.list })
-  shell:add(self)
-  return self
+  return owned(list_view.attach(View, shell, fields()))
 end
 
----@private
-function View:_active()
-  return self.shell:is_active(self) and self.shell:valid()
+--- Open a picker on the artifacts view.
+---@param opts? gg.ui.OpenOpts
+---@return gg.ui.ArtifactsView
+function M.open(opts)
+  return owned(list_view.open(View, opts, fields()))
 end
 
 ---@private
 function View:_acfg()
   return self.cfg.artifacts or {}
-end
-
---- Called by the picker when this view becomes active: the first time it
---- starts loading, later it redraws.
-function View:activate()
-  highlights.setup()
-  if self.status == "idle" then
-    if self.shell.host then
-      self.host, self.project = self.shell.host, self.shell.project
-      self:load()
-    else
-      self:_resolve()
-    end
-    return
-  end
-  self:render()
-end
-
----@private
-function View:_resolve()
-  self.status = "loading"
-  self:render()
-  local t = project.resolve(self.shell.target_opts or {})
-  self.tasks.resolve = t
-  t:on_done(function(target, err)
-    if self.closed or self.tasks.resolve ~= t then
-      return
-    end
-    self.tasks.resolve = nil
-    if err then
-      self.status, self.err_msg = "error", err.message or tostring(err)
-      self:render()
-      return
-    end
-    self.shell.host, self.shell.project = target.host, target.project
-    self.host, self.project = target.host, target.project
-    self:load()
-  end)
-end
-
----@private
-function View:_cancel_tasks()
-  for k, t in pairs(self.tasks) do
-    t:cancel()
-    self.tasks[k] = nil
-  end
-  self.loading_more = false
 end
 
 ---@private
@@ -201,15 +176,8 @@ end
 --- (Re)load the jobs. On a reload the rows stay until the new ones arrived;
 --- folds, listings and the limit are kept, failed listings are retried.
 function View:load()
-  if self.closed then
-    return
-  end
-  if not self.host then
-    return self:_resolve()
-  end
-  self:_cancel_tasks()
-  self.gen = self.gen + 1
-  local gen = self.gen
+  self.scope:cancel()
+  self.loading_more = false
   self.refreshing = self.status == "ready"
   if not self.refreshing then
     self.status, self.err_msg = "loading", nil
@@ -220,22 +188,14 @@ function View:load()
     end
   end
   self:render()
-  local t = self:_fetch({}, {}, nil, self.limit)
-  self.tasks.page = t
-  t:on_done(function(res, err)
-    if self.closed or gen ~= self.gen then
-      return
-    end
-    self.tasks.page = nil
+  self.scope:run("page", self:_fetch({}, {}, nil, self.limit), function(res, err)
     self.refreshing = false
     if err then
-      if self.status == "ready" then
-        vim.notify("gg.ui: refreshing artifacts failed: " .. (err.message or tostring(err)), vim.log.levels.WARN)
-      else
-        self.status, self.err_msg = "error", err.message or tostring(err)
+      if self.status ~= "ready" then
+        return self:fail(err)
       end
-      self:render()
-      return
+      vim.notify("gg.ui: refreshing artifacts failed: " .. (err.message or tostring(err)), vim.log.levels.WARN)
+      return self.scope:invalidate()
     end
     local first = self.status ~= "ready"
     self.jobs, self.next_cursor = res.jobs, res.next_cursor
@@ -251,23 +211,17 @@ function View:load()
     self:render()
     self:_relist_open()
   end)
-  self:_load_project(gen)
+  self:_load_project()
 end
 
 -- the default branch and the project's web URL
 ---@private
-function View:_load_project(gen)
+function View:_load_project()
   if self.ctx.default_branch then
     return
   end
-  local t = gg.projects.get({ host = self.host, project = self.project })
-  self.tasks.project = t
-  t:on_done(function(p, err)
-    if self.closed or gen ~= self.gen then
-      return
-    end
-    self.tasks.project = nil
-    if err or not p then
+  self.scope:run("project", gg.projects.get({ host = self.host, project = self.project }), function(p)
+    if not p then
       return
     end
     self.ctx.default_branch = p.default_branch
@@ -279,13 +233,13 @@ function View:_load_project(gen)
         self.open[id] = true
       end
     end
-    self:render()
+    self.scope:invalidate()
   end)
 end
 
 --- Show PIPELINES more pipelines, reading more jobs when needed.
 function View:next_page()
-  if self.closed or self.status ~= "ready" or self.loading_more then
+  if self.status ~= "ready" or self.loading_more then
     return
   end
   local total = self:_build().total
@@ -297,23 +251,15 @@ function View:next_page()
     return self:render()
   end
   self.loading_more = true
-  self:_chrome()
-  local gen = self.gen
-  local t = self:_fetch(self.jobs, self.job_ids, self.next_cursor, self.limit)
-  self.tasks.more = t
-  t:on_done(function(res, err)
-    if self.closed or gen ~= self.gen then
-      return
-    end
-    self.tasks.more = nil
+  self:chrome()
+  self.scope:run("more", self:_fetch(self.jobs, self.job_ids, self.next_cursor, self.limit), function(res, err)
     self.loading_more = false
     if err then
       vim.notify("gg.ui: loading more artifacts failed: " .. (err.message or tostring(err)), vim.log.levels.WARN)
-      self:_chrome()
-      return
+      return self:chrome()
     end
     self.jobs, self.next_cursor = res.jobs, res.next_cursor
-    self:render()
+    self.scope:invalidate()
   end)
 end
 
@@ -364,8 +310,9 @@ function View:_icon_of()
   return self._icons or nil
 end
 
----@private
-function View:_output()
+--- The table for the current state.
+---@return gg.ui.Rendered
+function View:output()
   local tree, fres
   if self.status == "ready" then
     tree = self:_build(nil, self.limit)
@@ -374,7 +321,7 @@ function View:_output()
   self.tree, self.fres = tree, fres
   self.eff_open = self:_effective_open(fres)
   return render.render({
-    width = self.shell:width(),
+    width = self.surface.width(),
     status = self.status == "idle" and "loading" or self.status,
     tree = tree,
     open = self.eff_open,
@@ -388,36 +335,16 @@ function View:_output()
   })
 end
 
---- Redraw the table from the current state; the selection follows its node.
-function View:render()
-  if self.closed or not self:_active() then
-    return
-  end
-  if not self.touched then
-    self.selected_id, self.sel_row = nil, nil
-  end
-  local r = self:_output()
-  self.rendered = r
-  self.list:set(r)
-  local target
-  if self.selected_id then
-    for _, lnum in ipairs(r.selectable) do
-      local node = r.rows[lnum].node
-      if node and node.id == self.selected_id then
-        target = lnum
-        break
-      end
-    end
-  end
-  self._rendering = true
-  self.list:select(target or self.sel_row)
-  self._rendering = false
-  self.shell.prompt:set_counter(nil) -- no match counter
-  self:_chrome()
+--- The node of a row; a message in the table is not one.
+---@param row table|nil
+---@return table|nil
+function View:item_of(row)
+  return row and row.kind ~= "status" and row.node or nil
 end
 
----@private
-function View:_title()
+--- The table's title.
+---@return string
+function View:title()
   if self.refreshing then
     return " Table · refreshing… "
   end
@@ -434,63 +361,16 @@ function View:_title()
   return " Table "
 end
 
----@private
-function View:_footer()
-  local k = keymap.first
-  local hints = {}
-  for _, h in ipairs({ { self.keys.download, "Download" }, { self.keys.open_file, "Open in buffer" }, { self.keys.yank_path, "Copy path" } }) do
-    if k(h[1]) then
-      table.insert(hints, { key = k(h[1]), desc = h[2] })
-    end
-  end
-  return #hints > 0 and hint.chunks(hints) or " "
-end
-
----@private
-function View:_chrome()
-  if self.closed or not self:_active() then
-    return
-  end
-  self.shell:chrome(self:_title(), self:_footer())
-end
-
 -- Interaction -----------------------------------------------------------------
-
---- The cursor moved to `lnum` (called by the picker).
----@param lnum integer|nil
-function View:on_select(lnum)
-  local r = self.rendered
-  local row = r and lnum and r.rows[lnum]
-  if row and row.node and row.kind ~= "status" then
-    self.selected_id = row.node.id
-    self.sel_row = lnum
-    if not self._rendering then
-      self.touched = true
-    end
-  end
-  self.shell:overlay(row and row.node and row.kind ~= "status" and lnum or nil)
-end
 
 --- Set the filter query and redraw. Folds changed while filtering are
 --- dropped when the query changes.
 ---@param s string
 function View:set_query(s)
-  if self.closed or s == self.query then
-    return
+  if s ~= self.query then
+    self.filter_folds = {}
   end
-  self.query = s
-  self.filter_folds = {}
-  self:render()
-end
-
---- This view has no state tabs.
-function View:switch_tab(_) end
-
----@private
-function View:_current()
-  local lnum = self.list:current()
-  local row = lnum and self.rendered and self.rendered.rows[lnum]
-  return row and row.kind ~= "status" and row.node or nil
+  getmetatable(View).set_query(self, s)
 end
 
 ---@private
@@ -512,7 +392,7 @@ end
 
 --- Open or close the node under the cursor; on a file, open it.
 function View:toggle()
-  local node = self:_current()
+  local node = self:selected()
   if not node then
     return
   end
@@ -525,7 +405,7 @@ end
 
 --- `zo`: open the node under the cursor.
 function View:fold_open()
-  local node = self:_current()
+  local node = self:selected()
   if node and model.expandable(node) and not self:_is_open(node) then
     self:_set_open(node, true)
     self:render()
@@ -534,7 +414,7 @@ end
 
 --- `zc` / `za` on a leaf: close the node, or the one containing it.
 function View:fold_close()
-  local node = self:_current()
+  local node = self:selected()
   if not node then
     return
   end
@@ -547,7 +427,7 @@ end
 
 --- `za`: toggle the node; on a leaf, close the one containing it.
 function View:fold_toggle()
-  local node = self:_current()
+  local node = self:selected()
   if node and model.expandable(node) then
     self:_set_open(node, not self:_is_open(node))
     return self:render()
@@ -557,7 +437,7 @@ end
 
 --- `h`: close the parent and move to it (an open pipeline closes itself).
 function View:close_parent()
-  local node = self:_current()
+  local node = self:selected()
   if not node then
     return
   end
@@ -610,16 +490,13 @@ end
 
 ---@private
 function View:_listed(job_id, entries, err)
-  if self.closed then
-    return
-  end
   if err then
     self.listing[job_id] = { status = "error", error = err }
   else
     self.entries[job_id] = entries
     self.listing[job_id] = { status = "listed" }
   end
-  self:render()
+  self.scope:invalidate()
 end
 
 -- archives that are open but not listed (after a refresh dropped an error)
@@ -646,9 +523,6 @@ function View:_list_archive(node)
   self.listings:push("tree:" .. job_id, function()
     return gg.artifacts.tree_all(args, { limit = M.TREE_LIMIT, per_page = 100 })
   end, function(res, err)
-    if self.closed then
-      return
-    end
     if not err then
       if res.truncated then
         vim.notify(("gg.ui: %s lists more than %d files; showing the first %d"):format(node.name, M.TREE_LIMIT, M.TREE_LIMIT), vim.log.levels.WARN)
@@ -674,16 +548,13 @@ end
 function View:_list_from_zip(node)
   local job_id = node.job.id
   local out = self:_cache_path(job_id)
-  fs.size(out, function(have)
-    if self.closed then
-      return
-    end
+  fs.size(out, self.scope:guard(function(have)
     if have then
       return self:_read_zip(job_id, out, have)
     end
     local limit = self:_acfg().confirm_size or 0
     local function fetch()
-      fs.mkdir_p(vim.fs.dirname(out), function(_, merr)
+      fs.mkdir_p(vim.fs.dirname(out), self.scope:guard(function(_, merr)
         if merr then
           return self:_listed(job_id, nil, merr)
         end
@@ -695,7 +566,7 @@ function View:_list_from_zip(node)
           end
           self:_read_zip(job_id, out, d.bytes)
         end)
-      end)
+      end))
     end
     if node.size and limit > 0 and node.size > limit then
       confirm.ask(("Download %s to browse?"):format(size.human(node.size)), fetch, function()
@@ -707,15 +578,18 @@ function View:_list_from_zip(node)
     else
       fetch()
     end
-  end)
+  end))
 end
 
 ---@private
 function View:_read_zip(job_id, path, file_size)
   local tail_len = math.min(file_size, zip.TAIL)
   local tail_at = file_size - tail_len
+  local function read(offset, length, cb)
+    fs.read(path, offset, length, self.scope:guard(cb))
+  end
   local function read_cd(dir)
-    fs.read(path, dir.cd_offset, dir.cd_size, function(cd, rerr)
+    read(dir.cd_offset, dir.cd_size, function(cd, rerr)
       if not cd then
         return self:_listed(job_id, nil, rerr)
       end
@@ -723,7 +597,7 @@ function View:_read_zip(job_id, path, file_size)
       self:_listed(job_id, entries, perr)
     end)
   end
-  fs.read(path, tail_at, tail_len, function(tail, err)
+  read(tail_at, tail_len, function(tail, err)
     if not tail then
       return self:_listed(job_id, nil, err)
     end
@@ -732,7 +606,7 @@ function View:_read_zip(job_id, path, file_size)
       return self:_listed(job_id, nil, derr)
     end
     if dir.need then
-      return fs.read(path, dir.need.offset, dir.need.length, function(rec, rerr)
+      return read(dir.need.offset, dir.need.length, function(rec, rerr)
         local d64, e64 = rec and zip.eocd64(rec) or nil, rerr
         if not d64 then
           return self:_listed(job_id, nil, e64 or "bad Zip64 record")
@@ -809,7 +683,7 @@ end
 
 --- `d`: download the file, artifact, folder or pipeline under the cursor.
 function View:download()
-  local node = self:_current()
+  local node = self:selected()
   if not node then
     return
   end
@@ -868,20 +742,15 @@ end
 ---@private
 function View:_fetch_and_show(node)
   local tmp = vim.fn.tempname()
-  local t = self:_download_task(node, tmp)
-  self.tasks["open:" .. node.id] = t
-  t:on_done(function(d, err)
-    if self.tasks["open:" .. node.id] == t then
-      self.tasks["open:" .. node.id] = nil
-    end
-    if self.closed then
-      return os.remove(tmp)
-    end
+  self.scope:defer(function()
+    os.remove(tmp)
+  end)
+  self.scope:run("open:" .. node.id, self:_download_task(node, tmp), function(d, err)
     if err then
       vim.notify(("gg.ui: opening %s failed: %s"):format(node.name, err.message or tostring(err)), vim.log.levels.ERROR)
       return
     end
-    fs.read(tmp, 0, d.bytes, function(data, rerr)
+    fs.read(tmp, 0, d.bytes, self.scope:guard(function(data, rerr)
       os.remove(tmp)
       if not data then
         vim.notify(("gg.ui: opening %s failed: %s"):format(node.name, rerr or "?"), vim.log.levels.ERROR)
@@ -896,13 +765,13 @@ function View:_fetch_and_show(node)
         table.remove(lines)
       end
       self:_show(node, lines)
-    end)
+    end))
   end)
 end
 
 --- `o`: open the file under the cursor in a read-only buffer.
 function View:open_file()
-  local node = self:_current()
+  local node = self:selected()
   if not node or not (node.kind == "file" or (node.kind == "artifact" and not node.archive)) then
     return
   end
@@ -924,7 +793,7 @@ end
 
 --- `y`: copy the path inside the artifact.
 function View:yank_path()
-  local node = self:_current()
+  local node = self:selected()
   local s = node and paths.inner_path(node)
   if s then
     yank(s)
@@ -933,68 +802,11 @@ end
 
 --- `Y`: copy the GitLab web URL.
 function View:yank_url()
-  local node = self:_current()
+  local node = self:selected()
   local s = node and paths.web_url(node)
   if s then
     yank(s)
   end
 end
-
---- The view's own table keymaps (the shell maps the shared ones).
----@return { [1]: gg.ui.Keymap, [2]: fun(), [3]: string }[]
-function View:keymaps()
-  local k = self.keys
-  local function call(method)
-    return function()
-      self[method](self)
-    end
-  end
-  return {
-    { k.toggle_node, call("toggle"), "Open/close; open a file" },
-    { k.close_parent, call("close_parent"), "Close the parent" },
-    { k.toggle_fold, call("fold_toggle"), "Toggle the node" },
-    { k.fold_open, call("fold_open"), "Open the node" },
-    { k.fold_close, call("fold_close"), "Close the node" },
-    { k.fold_close_all, call("close_all"), "Close every node" },
-    { k.fold_open_all, call("open_all"), "Open every listed node" },
-    { k.download, call("download"), "Download" },
-    { k.open_file, call("open_file"), "Open in a buffer" },
-    { k.yank_path, call("yank_path"), "Copy the path" },
-    { k.yank_url, call("yank_url"), "Copy the web URL" },
-    { k.next_page, call("next_page"), "Load more pipelines" },
-  }
-end
-
---- The picker closed: cancel loading and listing (called by the picker).
---- Downloads the user started run on and still report when done.
-function View:teardown()
-  if self.closed then
-    return
-  end
-  self.closed = true
-  self:_cancel_tasks()
-  self.listings:cancel_all()
-end
-
---- Open a picker on the artifacts view (same options as the other views).
----@param opts? { arg?: string, host?: string, project?: string, cwd?: string, config?: gg.ui.Config }
----@return gg.ui.ArtifactsView
-function M.open(opts)
-  opts = opts or {}
-  local cfg = opts.config or require("gg.ui.config").get()
-  highlights.setup()
-  local direct = opts.host and opts.project
-  local shell = picker.new({
-    cfg = cfg,
-    filetype = "gg_ui_artifacts",
-    host = direct and opts.host or nil,
-    project = direct and opts.project or nil,
-    target_opts = not direct and { arg = opts.arg or opts.project, cwd = opts.cwd } or nil,
-  })
-  local self = M.attach(shell)
-  shell:activate(self)
-  return self
-end
-
 
 return M

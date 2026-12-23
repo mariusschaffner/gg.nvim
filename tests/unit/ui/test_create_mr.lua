@@ -189,6 +189,7 @@ T["<C-s> checks the branch and existing merge requests, creates, and opens it"] 
   -- the list of open merge requests for the branch comes first: none
   table.insert(responses, 1, no_open_mr())
   local p, s, fake = P.open("merge_request", { source_branch = "test" }, responses)
+  local heard = H.changes(s)
   settled(p)
   vim.api.nvim_buf_set_lines(p.body_float.buf, 0, -1, false, { "## What changed", "- things" })
   P.keys("<C-s>")
@@ -213,7 +214,7 @@ T["<C-s> checks the branch and existing merge requests, creates, and opens it"] 
     end
   end
   eq(asked, { { "test" }, "opened" })
-  eq(s.screens[1].dirty, { merge_request = true, issue = true })
+  eq(heard, { merge_request = true, issue = true })
 end
 
 T["a branch that is not on GitLab: offer to push; no keeps the popup"] = function()
@@ -261,6 +262,7 @@ T["an open merge request for the branch is offered instead"] = function()
   table.insert(responses, 2, list())
   vim.list_extend(responses, X.open_mr_responses())
   local p, s, fake = P.open("merge_request", { source_branch = "test" }, responses)
+  local heard = H.changes(s)
   settled(p)
   local asked
   vim.ui.input = function(opts, cb)

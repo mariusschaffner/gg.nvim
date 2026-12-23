@@ -18,6 +18,7 @@ local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.runtime.host")
 local issues_model = require("gg.ui.issues.model")
 local issues_render = require("gg.ui.issues.render")
+local loadable = require("gg.ui.lib.loadable")
 local markdown = require("gg.ui.lib.markdown")
 local mr_model = require("gg.ui.merge_requests.model")
 local mr_render = require("gg.ui.merge_requests.render")
@@ -30,6 +31,52 @@ M.TABS = {
   { key = "description", label = "Description" },
   { key = "work_items", label = "Work items" },
   { key = "merge_requests", label = "Merge requests" },
+}
+
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  {
+    key = "edit",
+    tab = "description",
+    desc = "Edit the description",
+    hint = function(v)
+      return v:_editable() and "Edit" or nil
+    end,
+    run = function(v)
+      v:edit_description()
+    end,
+  },
+  {
+    key = "edit_title",
+    desc = "Edit the title",
+    run = function(v)
+      v:edit_field("title")
+    end,
+  },
+  {
+    key = "edit_start_date",
+    desc = "Edit the start date",
+    run = function(v)
+      v:edit_field("start_date")
+    end,
+  },
+  {
+    key = "edit_due_date",
+    desc = "Edit the due date",
+    run = function(v)
+      v:edit_field("due_date")
+    end,
+  },
+  {
+    key = "actions",
+    desc = "Actions",
+    run = function(v)
+      v:actions()
+    end,
+  },
+  -- the tables of these tabs open their rows (`gg.ui.components.detail_table`)
+  { key = "open_item", tab = "work_items", desc = "Open issue", hint = "Issue" },
+  { key = "open_item", tab = "merge_requests", desc = "Open merge request", hint = "Merge request" },
 }
 
 ---@class gg.ui.MilestoneDetail
@@ -55,7 +102,6 @@ function M.open(ctx, item)
     project = item.project or ctx.project,
     milestone = vim.deepcopy(item),
     full = false,
-    tasks = {},
     summaries = {},
   }, View)
   self.h = host.new({
@@ -70,6 +116,9 @@ function M.open(ctx, item)
     on_refresh = function()
       self:load()
     end,
+    on_change = function()
+      self:load(true)
+    end,
     on_tab = function(key)
       if self.tables[key] then
         self.tables[key]:restore()
@@ -77,9 +126,6 @@ function M.open(ctx, item)
     end,
   })
   self.screen = self.h.screen
-  self.screen.teardown = function()
-    self:_cancel()
-  end
   self.tables = {
     work_items = detail_table.new(self.h, "work_items", {
       key_of = function(row)
@@ -104,29 +150,18 @@ function M.open(ctx, item)
       open_desc = "Open merge request",
     }),
   }
-  self:_edit_keys()
-  self:load()
+  self.h:actions(M.ACTIONS, self)
+  local id = { host = ctx.host, id = item.id }
+  self.h:follow("milestone", id, function(m)
+    self.milestone = m
+  end)
+  -- opened before: shown at once, and loaded again behind it
+  local known, full = ctx.stack.store:get("milestone", ctx.host, id)
+  if full then
+    self.milestone, self.full = known, true
+  end
+  self:load(full)
   return self
-end
-
----@private
-function View:_edit_keys()
-  local h, k = self.h, self.h.keys
-  h:map("description", k.edit, function()
-    self:edit_description()
-  end, "Edit the description")
-  h:map_all(k.edit_title, function()
-    self:edit_field("title")
-  end, "Edit the title")
-  h:map_all(k.edit_start_date, function()
-    self:edit_field("start_date")
-  end, "Edit the start date")
-  h:map_all(k.edit_due_date, function()
-    self:edit_field("due_date")
-  end, "Edit the due date")
-  h:map_all(k.actions, function()
-    self:actions()
-  end, "Actions")
 end
 
 -- the project a milestone can be changed in (group milestones cannot)
@@ -149,21 +184,24 @@ end
 -- take an update's answer (REST: fewer fields) into the milestone
 ---@private
 function View:_take(result, sent)
+  -- a copy: the other screens share this one
+  local m = vim.tbl_extend("force", {}, self.milestone)
   for k, v in pairs(result or {}) do
     if k ~= "project" and k ~= "group" then
-      self.milestone[k] = v
+      m[k] = v
     end
   end
   for k, v in pairs(sent or {}) do
     if k ~= "state_event" then
-      self.milestone[k] = v ~= false and v or nil
+      m[k] = v ~= false and v or nil
     end
   end
+  self.milestone = self.ctx.stack.store:put("milestone", self.ctx.host, m, "write", self.h.scope)
 end
 
 ---@private
 function View:_changed()
-  self.ctx.stack:changed("milestone")
+  self.ctx.stack:changed("milestone", self.h.scope)
 end
 
 --- `i`: edit the description in place (fetched again first).
@@ -282,50 +320,51 @@ function View:_ctx(project)
   return vim.tbl_extend("force", {}, self.ctx, { project = project or self.project })
 end
 
----@private
-function View:_cancel()
-  for _, t in pairs(self.tasks) do
-    t:cancel()
-  end
-  self.tasks = {}
-end
-
+-- a request of this view; `done` takes its answer in, then all is redrawn
 ---@private
 function View:_run(name, t, done)
-  self.tasks[name] = t
-  t:on_done(function(v, err)
-    if self.h.closed or self.tasks[name] ~= t then
-      return
-    end
-    self.tasks[name] = nil
+  self.h.scope:run(name, t, function(v, err)
     done(v, err)
-    self:render()
+    self.h.scope:invalidate()
+  end)
+end
+
+-- load the part `name` ("issues", "mrs") of the view, kept for the next time
+-- the milestone is opened
+---@private
+function View:_part(name, t, after)
+  self:_run(name, t, function(res, err)
+    self[name] = loadable.of(res, err, function(r)
+      return r.items
+    end)
+    if not err then
+      self.ctx.stack.store:remember("milestone", self.ctx.host, self.milestone, name, self[name])
+      if after then
+        after(res.items)
+      end
+    end
   end)
 end
 
 --- (Re)load the milestone, its issues and merge requests.
-function View:load()
-  self:_cancel()
-  local limit = self.ctx.cfg.limit
-  self.issues = { status = "loading" }
-  self.mrs = { status = "loading" }
-  local host_name = self.ctx.host
-  self:_run("milestone", gg.milestones.get({ host = host_name, id = self.milestone.id }), function(m, err)
+---@param keep? boolean show what is known of the parts until they arrive
+function View:load(keep)
+  local store, limit = self.ctx.stack.store, self.ctx.cfg.limit
+  self.h.scope:cancel()
+  for _, name in ipairs({ "issues", "mrs" }) do
+    self[name] = keep and store:recall("milestone", self.ctx.host, self.milestone, name) or loadable.loading()
+  end
+  self:_run("milestone", gg.milestones.get({ host = self.ctx.host, id = self.milestone.id }), function(m, err)
     if err then
       self.err = err.message or tostring(err)
       return
     end
-    self.milestone, self.full, self.err = m, true, nil
+    self.milestone, self.full, self.err = store:put("milestone", self.ctx.host, m, "full", self.h.scope), true, nil
   end)
-  local items = { host = host_name, project = self.project, title = self.milestone.title }
-  self:_run("issues", gg.milestones.issues_all(items, { limit = limit }), function(res, err)
-    self.issues = err and { status = "error", error = err.message or tostring(err) } or { status = "ready", value = res.items }
-  end)
-  self:_run("mrs", gg.milestones.merge_requests_all(items, { limit = limit }), function(res, err)
-    self.mrs = err and { status = "error", error = err.message or tostring(err) } or { status = "ready", value = res.items }
-    if not err then
-      self:_load_summaries(res.items)
-    end
+  local items = { host = self.ctx.host, project = self.project, title = self.milestone.title }
+  self:_part("issues", gg.milestones.issues_all(items, { limit = limit }))
+  self:_part("mrs", gg.milestones.merge_requests_all(items, { limit = limit }), function(mrs)
+    self:_load_summaries(mrs)
   end)
   self:render()
 end
@@ -333,7 +372,6 @@ end
 -- head pipelines and diff stats for the merge requests table
 ---@private
 function View:_load_summaries(mrs)
-  self.summaries = {}
   local max = gg.merge_requests.SUMMARIES_MAX or 20
   for i = 1, #mrs, max do
     local iids = {}
@@ -442,11 +480,7 @@ function View:render()
     retry_key = keymap.first(h.keys.refresh) or false,
   }))
 
-  local open = keymap.first(k.open_item)
-  local ek = keymap.first(k.edit)
-  h:set_hints("description", editable and ek and { { key = ek, desc = "Edit" } } or {})
-  h:set_hints("work_items", { { key = open, desc = "Issue" } })
-  h:set_hints("merge_requests", { { key = open, desc = "Merge request" } })
+  h:sync_hints(true)
 end
 
 return M

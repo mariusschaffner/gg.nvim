@@ -1748,7 +1748,7 @@ Detail views                                                    *gg-ui-detail*
     branches, assignee, reviewers with their review state, labels,
     milestone, and what happens on merge. `gp` opens the newest pipeline.
     `gd` opens the review (|gg-ui-review|); `<CR>` on a file of the Changes
-    tab opens it on that file.
+    tab opens it with that file alone.
 
                                                   *gg-ui-detail-mr-conflicts*
     When GitLab says that the merge request has conflicts, the files they
@@ -1796,7 +1796,10 @@ Detail views                                                    *gg-ui-detail*
     `<Tab>` from the diff to the files, to the threads and back (`<CR>` on
     a file opens it).
     When the diff has one file, the files and threads panes are hidden and
-    the diff has the whole width; `<Tab>` opens them.
+    the diff has the whole width; `<Tab>` opens them. So it is for a file
+    opened from the Changes tab: only its diff and threads are shown. `gs`
+    still submits the whole pending review; choosing a pending comment on
+    another file in its list shows every file again.
     `gx` marks a file viewed and goes to the next one that is not; the marks
     are kept per merge request and head commit under `stdpath("state")`.
     `gV` shows the diff side by side: the old file in the left box, the new

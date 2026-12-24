@@ -1053,6 +1053,58 @@ T["view: gs refuses when the merge request has new commits"] = function()
   keys("<Esc>")
 end
 
+T["view: one file alone, without the panes; a pending comment elsewhere shows every file"] = function()
+  local fake = H.fake()
+  local r = responses()
+  fake:add(r)
+  local draft = { id = 31, author_id = 1, note = "On w", position = rest_pos({ new_path = "src/b.lua", old_path = "src/b.lua", new_line = 1 }) }
+  fake:add({ ["repeat"] = true, request = { method = "GET", path = BASE .. "/draft_notes" }, response = { body = { draft } } })
+  local function review(path)
+    s = stack.new()
+    detail.review({ stack = s, cfg = config.get(), host = X.HOST, project = X.PROJECT, today = X.TODAY }, { iid = X.MR_IID }, { path = path, only = true })
+    return s:top().group
+  end
+  local g = review("src/b.lua")
+  H.wait_for(function()
+    return table.concat(lines(g.members.content.buf), "\n"):find("On w", 1, true) ~= nil
+  end)
+  eq({ g.members.sidebar, g.members.threads }, { nil, nil })
+  eq(lines(g.members.content.buf)[2], "       1 + w")
+  -- there is no other file to go to, also after a reload
+  keys("gf")
+  eq(lines(g.members.content.buf)[2], "       1 + w")
+  keys("R")
+  H.wait_for(function()
+    return lines(g.members.content.buf)[2] == "       1 + w"
+  end)
+  eq(g.members.sidebar, nil)
+  s:close()
+
+  g = review("src/a.lua")
+  H.wait_for(function()
+    return (chunks_text(vim.api.nvim_win_get_config(g.members.content.win).footer) or ""):find("1 pending", 1, true) ~= nil
+      and lines(g.members.content.buf)[3] == "   3   3   a"
+  end)
+  eq(g.members.sidebar, nil)
+  local select = confirm.select
+  confirm.select = function(items, _, cb)
+    cb(items[1]) -- "Show", then the comment
+  end
+  local ok, err = pcall(keys, "gs")
+  confirm.select = select
+  assert(ok, err)
+  eq(lines(g.members.content.buf)[2], "       1 + w")
+  eq({ g.members.sidebar ~= nil, g.members.threads ~= nil }, { true, true })
+  eq(vim.api.nvim_get_current_win(), g.members.content.win)
+  s:close()
+
+  -- a file that is not there is not replaced by another one
+  g = review("gone.lua")
+  H.wait_for(function()
+    return table.concat(lines(g.members.content.buf), "\n"):find("gone.lua is not in the diff that was loaded.", 1, true) ~= nil
+  end)
+end
+
 T["merge request detail: gd opens the review, <CR> on a changed file opens it there"] = function()
   local fake = H.fake()
   fake:add(X.open_mr_responses())

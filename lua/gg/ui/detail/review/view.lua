@@ -38,6 +38,7 @@ local M = {}
 ---@class gg.ui.ReviewItem
 ---@field mr gg.MergeRequest|{ iid: integer, project?: string }
 ---@field path? string the file to open on
+---@field only? boolean show the file at `path` alone
 
 ---@class gg.ui.Review
 ---@field ctx gg.ui.DetailCtx
@@ -45,6 +46,9 @@ local M = {}
 ---@field h gg.ui.DetailHost
 ---@field screen gg.ui.Screen
 ---@field mr gg.MergeRequest
+---@field only string|nil the path of the one file shown (nil: every file)
+---@field specs gg.ui.diff.FileSpec[] every file of the merge request
+---@field truncated boolean|nil the merge request has more files than `specs`
 local Review = {}
 Review.__index = Review
 
@@ -64,6 +68,8 @@ function M.open(ctx, item)
     iid = mr.iid,
     mr = vim.deepcopy(mr),
     full = false,
+    only = item.only and item.path or nil,
+    specs = {},
     tstate = { folded = {}, expanded_notes = {} },
     counts = threads.counts({}, nil, nil),
   }, Review)
@@ -79,6 +85,7 @@ function Review:_spec(path)
   return {
     name = "review",
     path = path,
+    empty = self.only and (self.only .. " is not in the diff that was loaded.") or nil,
     -- the viewer calls these while it is being built: `self.dv` is set
     -- from their argument
     load = function(dv)
@@ -210,6 +217,15 @@ function Review:load()
   self.dv:load()
 end
 
+-- the files shown: the one the review was opened for, or every one
+---@private
+function Review:_set_files(dv)
+  if self.only then
+    return dv:set_files(source.only(self.specs, self.only))
+  end
+  dv:set_files(self.specs, { truncated = self.truncated })
+end
+
 ---@private
 function Review:_load_into(dv)
   dv:run("mr", gg.merge_requests.get(self:_args()), function(mr, err)
@@ -225,7 +241,8 @@ function Review:_load_into(dv)
     if err then
       return dv:fail(err.message or tostring(err))
     end
-    dv:set_files(source.specs(res.items or {}), { truncated = res.truncated == true })
+    self.specs, self.truncated = source.specs(res.items or {}), res.truncated == true
+    self:_set_files(dv)
   end)
   if not self.me then
     dv:run("me", gg.users.current({ host = self.ctx.host }), function(u)
@@ -901,7 +918,14 @@ function Review:_show_pending()
     if not e.path then
       return edit.refuse("This pending comment is not on a file")
     end
-    if self.dv:show_path(e.path) then
+    local shown = self.dv:show_path(e.path)
+    if not shown and self.only then
+      -- on another file than the one shown: every file from here on
+      self.only = nil
+      self:_set_files(self.dv)
+      shown = self.dv:show_path(e.path)
+    end
+    if shown then
       self.dv.h.group:focus("content")
       self.dv:go(function(i)
         return i.note == e.note

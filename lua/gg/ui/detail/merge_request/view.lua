@@ -948,10 +948,11 @@ function View:resolve(path)
   })
 end
 
---- `gd`: open the review (the diff with its threads), on file `path`.
----@param path? string
+--- `gd`: open the review (the diff with its threads); `<CR>` on a file of
+--- the Changes tab: of that file alone.
+---@param path? string the one file to show (nil: every file)
 function View:review(path)
-  require("gg.ui.detail").review(self:_ctx(), self.mr, { path = path })
+  require("gg.ui.detail").review(self:_ctx(), self.mr, { path = path, only = path ~= nil })
 end
 
 --- `gp`: open the newest pipeline of this merge request.

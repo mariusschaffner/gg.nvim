@@ -43,6 +43,22 @@ function M.specs(diffs)
   return vim.tbl_map(M.spec, diffs or {})
 end
 
+--- The specs of the one file at `path` (its new path, else its old one);
+--- none when it is not there.
+---@param specs gg.ui.diff.FileSpec[]
+---@param path string
+---@return gg.ui.diff.FileSpec[]
+function M.only(specs, path)
+  for _, side in ipairs({ "new_path", "old_path" }) do
+    for _, s in ipairs(specs) do
+      if s[side] == path then
+        return { s }
+      end
+    end
+  end
+  return {}
+end
+
 --- The key the viewed marks of one state of a merge request are kept under.
 ---@param host string
 ---@param project string|integer

@@ -65,13 +65,14 @@ function M.pipeline(ctx, pipeline)
 end
 
 --- Open the review of merge request `mr`: its diff, threads and pending
---- comments (`iid` is required). `opts.path` is the file to start on.
+--- comments (`iid` is required). `opts.path` is the file to start on; with
+--- `opts.only` it is the only one shown.
 ---@param ctx gg.ui.DetailCtx
 ---@param mr gg.MergeRequest|{ iid: integer, project?: string }
----@param opts? { path?: string }
+---@param opts? { path?: string, only?: boolean }
 ---@return gg.ui.Screen|nil
 function M.review(ctx, mr, opts)
-  return push(ctx, "gg.ui.detail.review.view", { mr = mr, path = opts and opts.path or nil })
+  return push(ctx, "gg.ui.detail.review.view", { mr = mr, path = opts and opts.path or nil, only = opts and opts.only or nil })
 end
 
 return M

@@ -287,11 +287,11 @@ T["view: Changes, Commits, Activity tabs"] = function()
     return ch[1]
   end, vim.api.nvim_win_get_config(win).footer))
   eq(cfoot, " [i] File • [gd] Review • [e] Edit… • [a] Actions… • [?] Help ")
-  -- a file opens the review on it; gd opens it from anywhere
+  -- a file opens the review with it alone; gd opens it with every file
   local opened = {}
   local real = detail.review
   detail.review = function(_, mr_, opts)
-    table.insert(opened, { mr_.iid, opts.path or false })
+    table.insert(opened, { mr_.iid, opts.path or false, opts.only == true })
   end
   vim.api.nvim_win_set_cursor(win, { 3, 0 })
   local ok, err = pcall(function()
@@ -300,7 +300,7 @@ T["view: Changes, Commits, Activity tabs"] = function()
   end)
   detail.review = real
   assert(ok, err)
-  eq(opened, { { 88, "internal/commands/mr/view.go" }, { 88, false } })
+  eq(opened, { { 88, "internal/commands/mr/view.go", true }, { 88, false, false } })
   keys("<Tab>")
   local m = lines(vim.api.nvim_win_get_buf(win))
   eq(m[4], " │   return false on any stat error, not just missing")

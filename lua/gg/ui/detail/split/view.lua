@@ -43,6 +43,18 @@ local NAMES = { issue = "issue", merge_request = "merge request" }
 ---@field on_data? fun() some of the view's data arrived (after it redrew)
 ---@field in_split? fun(): boolean the view shares the screen (a merge request's header drops its readiness strip)
 
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  {
+    key = "toggle_detail_split",
+    desc = "Split with the issue / merge request, or one view",
+    section = "Screen",
+    run = function(v)
+      v:toggle()
+    end,
+  },
+}
+
 ---@class gg.ui.SplitDetail
 ---@field ctx gg.ui.DetailCtx
 ---@field kind "issue"|"merge_request" the view that was opened
@@ -126,9 +138,7 @@ end
 ---@private
 function View:_map(view)
   local keys = view.h.keys
-  view.h:map_all(keys.toggle_detail_split, function()
-    self:toggle()
-  end, "Toggle the split")
+  view.h:actions(M.ACTIONS, self, { footer = false })
   for _, lhs in ipairs(keymap.list(keys.focus_detail_split)) do
     view.h:map_all(lhs, function()
       if not self:focus_other() then

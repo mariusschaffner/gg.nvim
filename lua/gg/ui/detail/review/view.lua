@@ -130,8 +130,8 @@ function Review:_spec(path)
     header = function()
       self:_header()
     end,
-    hints = function(_, _, own)
-      return { { key = fk(k.comment), desc = "Comment" }, own.viewed, own.next_file, { key = fk(k.submit_review), desc = "Submit" }, own.split, own.edit }
+    hints = function(dv, _, own)
+      return { dv:hint("comment", "Comment"), own.viewed, own.next_file, dv:hint("submit_review", "Submit"), own.split, own.edit }
     end,
     footer_right = function()
       local pending = self.counts.pending
@@ -140,12 +140,12 @@ function Review:_spec(path)
     badges = function()
       return annotations.badges(self.counts.files)
     end,
-    files_hints = function(_, own)
-      return { own.open, { key = fk(k.comment), desc = "Comment" } }
+    files_hints = function(dv, own)
+      return { own.open, dv:hint("comment", "Comment") }
     end,
     actions = {
       {
-        key = k.comment,
+        key = "comment",
         desc = "Comment",
         run = function()
           self:comment()
@@ -154,16 +154,16 @@ function Review:_spec(path)
           self:comment(first, last)
         end,
       },
-      { key = k.reply, desc = "Reply", run = function() self:reply() end },
-      { key = k.edit_comment, desc = "Edit the comment", run = function() self:edit_comment() end },
-      { key = k.delete_comment, desc = "Delete the comment", run = function() self:delete_comment() end },
-      { key = k.toggle_resolved, desc = "Resolve / unresolve", run = function() self:toggle_resolved() end },
-      { key = k.submit_review, desc = "Submit the review", run = function() self:submit() end },
-      { key = k.commit_push, desc = "Commit & push", live = true, run = function() self:commit_push() end },
+      { key = "reply", desc = "Reply", run = function() self:reply() end },
+      { key = "edit_comment", desc = "Edit the comment", run = function() self:edit_comment() end },
+      { key = "delete_comment", desc = "Delete the comment", run = function() self:delete_comment() end },
+      { key = "toggle_resolved", desc = "Resolve / unresolve", run = function() self:toggle_resolved() end },
+      { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
+      { key = "commit_push", desc = "Commit & push", hint = "Commit & push", live = true, run = function() self:commit_push() end },
     },
     files_actions = {
       {
-        key = k.comment,
+        key = "comment",
         desc = "Comment on the file",
         run = function(dv)
           if dv:side_open(false) then
@@ -171,21 +171,17 @@ function Review:_spec(path)
           end
         end,
       },
-      { key = k.submit_review, desc = "Submit the review", run = function() self:submit() end },
+      { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
     },
     pane = {
       name = "threads",
       render = function(dv, width)
         return self:_threads_pane(dv, width)
       end,
-      maps = function(_, _, m)
-        m(k.submit_review, function()
-          self:submit()
-        end, "Submit the review")
-        m(k.open_item, function()
-          self:_threads_open()
-        end, "Go to the thread")
-      end,
+      actions = {
+        { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
+        { key = "open_item", desc = "Go to the thread", run = function() self:_threads_open() end },
+      },
     },
     on_fold = function(_, info)
       return self:_fold_thread(info)

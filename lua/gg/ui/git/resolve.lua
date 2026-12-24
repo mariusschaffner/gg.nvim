@@ -262,15 +262,15 @@ function M.spec(ctx, opts)
   end
 
   local actions = {
-    { key = k.merge_stage, desc = "Mark resolved", merge = true, run = stage },
-    { key = k.merge_ours_file, desc = "Whole file: ours", merge = true, run = function(dv)
+    { key = "merge_stage", desc = "Mark resolved", merge = true, run = stage },
+    { key = "merge_ours_file", desc = "Whole file: ours", merge = true, run = function(dv)
       whole(dv, "ours")
     end },
-    { key = k.merge_theirs_file, desc = "Whole file: theirs", merge = true, run = function(dv)
+    { key = "merge_theirs_file", desc = "Whole file: theirs", merge = true, run = function(dv)
       whole(dv, "theirs")
     end },
-    { key = k.merge_restore, desc = "Write the conflicts again", merge = true, run = restore },
-    { key = k.open_file, desc = "Edit the file", run = function(dv)
+    { key = "merge_restore", desc = "Write the conflicts again", merge = true, run = restore },
+    { key = "open_file", desc = "Edit the file", run = function(dv)
       local file = dv:file()
       if file then
         act.edit_file(ctx.stack, root, file.path)
@@ -426,14 +426,14 @@ function M.spec(ctx, opts)
       return out
     end,
     hints = function(dv, file, own)
-      local stage_hint = { key = keymap.first(k.merge_stage), desc = "Mark resolved" }
+      local stage_hint = dv:hint("merge_stage", "Mark resolved")
       if file.status == "U" then
         if dv.mg:buffer(file.path) then
           return { own.ours, own.theirs, own.both, own.next, stage_hint }
         end
-        return { { key = keymap.first(k.merge_ours_file), desc = "Ours" }, { key = keymap.first(k.merge_theirs_file), desc = "Theirs" } }
+        return { dv:hint("merge_ours_file", "Ours"), dv:hint("merge_theirs_file", "Theirs") }
       end
-      return { own.next_file, own.split, { key = keymap.first(k.merge_restore), desc = "Conflicts again" } }
+      return { own.next_file, own.split, dv:hint("merge_restore", "Conflicts again") }
     end,
     actions = actions,
   }

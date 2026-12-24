@@ -25,6 +25,7 @@ local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.runtime.edit")
 local float = require("gg.ui.components.float")
 local hint = require("gg.ui.lib.hint")
+local keys_of = require("gg.ui.runtime.keys")
 local line = require("gg.ui.lib.line")
 local modified = require("gg.ui.components.modified")
 local keymap = require("gg.ui.lib.keymap")
@@ -79,6 +80,61 @@ M.TAKES = {
   { name = "merge_none", how = "none", desc = "None" },
   { name = "merge_base", how = "base", desc = "Base" },
 }
+
+local function on_result(key, desc, run)
+  return {
+    key = key,
+    desc = desc,
+    run = function(dv)
+      run(dv.mg)
+    end,
+  }
+end
+
+local function takes()
+  local out = {}
+  for _, t in ipairs(M.TAKES) do
+    table.insert(out, on_result(t.name, t.desc, function(mg)
+      mg:take(t.how)
+    end))
+  end
+  return out
+end
+
+local BASE_BOX = on_result("merge_base_box", "Show / hide the base", function(mg)
+  mg:toggle_base()
+end)
+
+--- The keys of the result buffer (the view of these is the diff viewer).
+---@type gg.ui.Action[]
+M.ACTIONS = takes()
+vim.list_extend(M.ACTIONS, {
+  on_result("next_hunk", "Next conflict", function(mg)
+    mg:jump(1)
+  end),
+  on_result("prev_hunk", "Previous conflict", function(mg)
+    mg:jump(-1)
+  end),
+  on_result("review_focus", "Next box", function(mg)
+    mg:cycle()
+  end),
+  on_result("toggle_split", "Columns / stacked", function(mg)
+    mg:toggle_columns()
+  end),
+  BASE_BOX,
+})
+
+--- The merge layout's keys in the boxes the viewer shares with a diff; they
+--- apply while `when(dv)`.
+---@param when fun(dv: gg.ui.DiffView): boolean
+---@return gg.ui.Action[]
+function M.box_actions(when)
+  local out = takes()
+  table.insert(out, BASE_BOX)
+  return vim.tbl_map(function(a)
+    return vim.tbl_extend("force", a, { when = when })
+  end, out)
+end
 
 ---@class gg.ui.diff.MergeState
 ---@field dv gg.ui.DiffView
@@ -233,10 +289,26 @@ end
 
 -- ---------------------------------------------------------------- the result buffer
 
--- map `lhs` in the result buffer, keeping the user's own mapping to put back
-local function map_kept(st, buf, key, fn, desc)
-  local att = st.attached[buf]
-  for _, lhs in ipairs(keymap.list(key)) do
+--- Map the keys of `list` and the source's (those with `a[flag]`) in a file's
+--- own buffer, keeping the user's mappings there to put them back (`maps`
+--- of `st.attached[buf]`).
+---@param st { attached: table<integer, { maps: table }>, dv: gg.ui.DiffView }
+---@param buf integer
+---@param list gg.ui.Action[]
+---@param flag "merge"|"live"
+function M.map_file(st, buf, list, flag)
+  local dv, att = st.dv, st.attached[buf]
+  local ctx = dv.h:key_context()
+  local own = vim.tbl_filter(function(a)
+    return a[flag] == true
+  end, dv.spec.actions or {})
+  ctx.tab = nil
+  ctx.sets = function()
+    return { { list = { keys_of.help_action(function()
+      return ctx
+    end) }, view = dv }, { list = list, view = dv }, { list = own, view = dv } }
+  end
+  keys_of.bind_file(ctx, function(lhs, fn, desc)
     if att.maps[lhs] == nil then
       local old
       vim.api.nvim_buf_call(buf, function()
@@ -245,9 +317,8 @@ local function map_kept(st, buf, key, fn, desc)
       att.maps[lhs] = (type(old) == "table" and old.buffer == 1) and old or false
     end
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
-  end
+  end)
 end
-M.map_kept = map_kept
 
 ---@private
 function State:_attach(e)
@@ -256,39 +327,8 @@ function State:_attach(e)
     return
   end
   self.attached[buf] = { maps = {} }
-  local dv, k = self.dv, self.dv.h.keys
-  local function m(key, fn, desc)
-    if key then
-      map_kept(self, buf, key, fn, desc)
-    end
-  end
-  for _, t in ipairs(M.TAKES) do
-    m(k[t.name], function()
-      self:take(t.how)
-    end, t.desc)
-  end
-  m(k.next_hunk, function()
-    self:jump(1)
-  end, "Next conflict")
-  m(k.prev_hunk, function()
-    self:jump(-1)
-  end, "Previous conflict")
-  m(k.review_focus, function()
-    self:cycle()
-  end, "Next box")
-  m(k.toggle_split, function()
-    self:toggle_columns()
-  end, "Columns / stacked")
-  m(k.merge_base_box, function()
-    self:toggle_base()
-  end, "Base")
-  for _, a in ipairs(dv.spec.actions or {}) do
-    if a.merge then
-      m(a.key, function()
-        a.run(dv)
-      end, a.desc)
-    end
-  end
+  local dv = self.dv
+  M.map_file(self, buf, M.ACTIONS, "merge")
   local function changed()
     dv.h.scope:after("merge:edited", M.DEBOUNCE_MS, function()
       if self.attached[buf] then
@@ -604,11 +644,8 @@ function State:_decorate(e)
   end
   local keys = {}
   for _, t in ipairs({ M.TAKES[1], M.TAKES[2], M.TAKES[3] }) do
-    table.insert(keys, { key = fk(k[t.name]), desc = t.desc:lower() })
+    table.insert(keys, self.dv:hint(t.name, t.desc:lower()))
   end
-  keys = vim.tbl_filter(function(x)
-    return x.key ~= nil
-  end, keys)
   for _, r in ipairs(e.regions) do
     for _, l in ipairs({ r.first, r.base_at, r.split, r.last }) do
       mark(l - 1, { end_row = l, end_col = 0, hl_group = "GitlabMergeMarker", hl_eol = true })
@@ -670,15 +707,15 @@ end
 --- The hints of the merge layout, by name (for `spec.hints`).
 ---@return table<string, gg.ui.Hint>
 function State:own_hints()
-  local k = self.dv.h.keys
+  local dv = self.dv
   local out = {}
   for _, t in ipairs(M.TAKES) do
-    out[t.how] = { key = fk(k[t.name]), desc = t.desc }
+    out[t.how] = dv:hint(t.name, t.desc)
   end
-  out.next = { key = fk(k.next_hunk), desc = "Next conflict" }
-  out.columns = { key = fk(k.toggle_split), desc = self.columns and "Stacked" or "Columns" }
-  out.base_box = { key = fk(k.merge_base_box), desc = self.show_base and "Hide base" or "Base" }
-  out.focus = { key = fk(k.review_focus), desc = "Next box" }
+  out.next = dv:hint("next_hunk", "Next conflict")
+  out.columns = dv:hint("toggle_split", self.columns and "Stacked" or "Columns")
+  out.base_box = dv:hint("merge_base_box", self.show_base and "Hide base" or "Base")
+  out.focus = dv:hint("review_focus", "Next box")
   return out
 end
 
@@ -704,9 +741,7 @@ function State:chrome()
   end
   local own = self:own_hints()
   local hints = dv.spec.hints and dv.spec.hints(dv, file, own) or { own.ours, own.theirs, own.both, own.next }
-  hints = vim.tbl_filter(function(x)
-    return x and x.key ~= nil
-  end, hints)
+  hints = dv.listed(hints)
   local right = {}
   local buf = e.buf
   local modified = buf and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified
@@ -720,9 +755,7 @@ function State:chrome()
   if modified then
     table.insert(t, { "[+] ", "GitlabDetailMuted" })
   end
-  local fr = hint.chunks(vim.tbl_filter(function(x)
-    return x.key ~= nil
-  end, { own.columns, own.base_box }))
+  local fr = hint.chunks(dv.listed({ own.columns, own.base_box }))
   h.group:set_labels("result", {
     title = t,
     title_right = right,

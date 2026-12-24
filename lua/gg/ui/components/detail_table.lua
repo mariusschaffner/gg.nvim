@@ -1,6 +1,6 @@
 --- A picker table (`gg.ui.Rendered`) inside a detail view's tab: the cursor
 --- only rests on selectable rows, the selection survives re-renders and tab
---- switches, and `open_item` (`i` / `<CR>`) opens the row under the cursor.
+--- switches; `open` opens the row under the cursor (the view maps the key).
 local list_buffer = require("gg.ui.components.list_buffer")
 
 local M = {}
@@ -8,7 +8,6 @@ local M = {}
 ---@class gg.ui.DetailTableOpts
 ---@field key_of fun(row: table): any|nil identity of a selectable row (nil: not a row)
 ---@field on_open fun(row: table)
----@field open_desc? string
 
 ---@class gg.ui.DetailTable
 ---@field host gg.ui.DetailHost
@@ -42,12 +41,6 @@ function M.new(host, tab, opts)
     end,
   })
   self.list:attach_navigation()
-  host:map(tab, host.keys.open_item, function()
-    local row = self:current()
-    if row then
-      opts.on_open(row)
-    end
-  end, opts.open_desc or "Open")
   return self
 end
 
@@ -55,6 +48,14 @@ end
 function Table:_shown()
   local win = self.host.content_float.win
   return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == self.list.buf
+end
+
+--- Open the row under the cursor.
+function Table:open()
+  local row = self:current()
+  if row then
+    self.opts.on_open(row)
+  end
 end
 
 --- Draw `rendered`; the selected row stays selected when it is still there.

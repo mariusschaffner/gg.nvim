@@ -431,7 +431,7 @@ function Picker:key_context()
       return self.active and self.active.def.noun or "table"
     end,
     sets = function()
-      return { self.active and self.active:key_set() or { list = {} }, { list = M.SHARED, view = self } }
+      return { { list = M.SHARED, view = self }, self.active and self.active:key_set() or { list = {} } }
     end,
   }
 end

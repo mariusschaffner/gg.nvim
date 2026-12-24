@@ -96,6 +96,23 @@ function M.bind(ctx, buf, list, view)
   return out
 end
 
+--- Map the keys of `sets` in a buffer the user edits (a file shown in a
+--- screen), through `map(lhs, fn, desc)`: Normal mode only, and the help only
+--- under a longer key ("g?"), for "?" searches there.
+---@param ctx gg.ui.KeyContext
+---@param map fun(lhs: string, fn: fun(), desc: string)
+function M.bind_file(ctx, map)
+  for _, set in ipairs(ctx.sets()) do
+    for _, m in ipairs(M.maps(ctx, set.list, set.view)) do
+      if not m.visual and not (m.name == "help" and #m.lhs == 1) then
+        map(m.lhs, function()
+          m.fn()
+        end, m.desc)
+      end
+    end
+  end
+end
+
 --- The action that opens the help, for the lists every screen has.
 ---@param ctx fun(view: any): gg.ui.KeyContext
 ---@return gg.ui.Action

@@ -75,7 +75,7 @@ local function open(extra)
         done(CONTENT)
       end,
       actions = {
-        { key = "gz", desc = "Mine", run = function()
+        { lhs = "gz", desc = "Mine", run = function()
           calls.action = calls.action + 1
         end },
       },

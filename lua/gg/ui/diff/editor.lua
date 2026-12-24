@@ -24,7 +24,6 @@ local live = require("gg.ui.diff.live")
 local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
 local modified = require("gg.ui.components.modified")
-local keymap = require("gg.ui.lib.keymap")
 
 local M = {}
 
@@ -58,12 +57,44 @@ M.WIN_OPTS = {
 ---@field dv gg.ui.DiffView
 ---@field on boolean the mode is on
 ---@field entries table<string, gg.ui.diff.EditEntry> by file path
+local function on_file(key, desc, run)
+  return {
+    key = key,
+    desc = desc,
+    run = function(dv)
+      run(dv.ed)
+    end,
+  }
+end
+
+--- The keys of the file's buffer in edit mode (the view of these is the diff
+--- viewer).
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  on_file("toggle_edit", "Back to the diff", function(ed)
+    ed:leave()
+  end),
+  on_file("next_thread", "Next thread", function(ed)
+    ed:jump("thread", 1)
+  end),
+  on_file("prev_thread", "Previous thread", function(ed)
+    ed:jump("thread", -1)
+  end),
+  on_file("next_hunk", "Next change", function(ed)
+    ed:jump("change", 1)
+  end),
+  on_file("prev_hunk", "Previous change", function(ed)
+    ed:jump("change", -1)
+  end),
+  on_file("review_focus", "Files", function(ed)
+    if ed.dv.h:has_sidebar() then
+      ed.dv.h.group:focus("sidebar")
+    end
+  end),
+}
+
 local Editor = {}
 Editor.__index = Editor
-
-local function fk(k)
-  return keymap.first(k)
-end
 
 --- The edit mode of viewer `dv` (off).
 ---@param dv gg.ui.DiffView
@@ -422,39 +453,8 @@ function Editor:_attach(e)
     return
   end
   self.attached[buf] = { maps = {} }
-  local dv, k = self.dv, self.dv.h.keys
-  local function m(key, fn, desc)
-    if key then
-      merge.map_kept(self, buf, key, fn, desc)
-    end
-  end
-  m(k.toggle_edit, function()
-    self:leave()
-  end, "Back to the diff")
-  m(k.next_thread, function()
-    self:jump("thread", 1)
-  end, "Next thread")
-  m(k.prev_thread, function()
-    self:jump("thread", -1)
-  end, "Previous thread")
-  m(k.next_hunk, function()
-    self:jump("change", 1)
-  end, "Next change")
-  m(k.prev_hunk, function()
-    self:jump("change", -1)
-  end, "Previous change")
-  m(k.review_focus, function()
-    if dv.h:has_sidebar() then
-      dv.h.group:focus("sidebar")
-    end
-  end, "Files")
-  for _, a in ipairs(dv.spec.actions or {}) do
-    if a.live then
-      m(a.key, function()
-        a.run(dv)
-      end, a.desc)
-    end
-  end
+  local dv = self.dv
+  merge.map_file(self, buf, M.ACTIONS, "live")
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
     group = self.augroup,
     buffer = buf,
@@ -534,11 +534,11 @@ end
 --- The hints of the edit mode, by name.
 ---@return table<string, gg.ui.Hint>
 function Editor:own_hints()
-  local k = self.dv.h.keys
+  local dv = self.dv
   return {
-    leave = { key = fk(k.toggle_edit), desc = "Diff" },
-    next_thread = { key = fk(k.next_thread), desc = "Next thread" },
-    next_change = { key = fk(k.next_hunk), desc = "Next change" },
+    leave = dv:hint("toggle_edit", "Diff"),
+    next_thread = dv:hint("next_thread", "Next thread"),
+    next_change = dv:hint("next_hunk", "Next change"),
     save = { key = ":w", desc = "Save" },
   }
 end
@@ -554,16 +554,13 @@ function Editor:chrome(file)
     return
   end
   local own = self:own_hints()
-  local hints = { own.leave, own.next_thread, own.next_change }
+  local hints = dv.listed({ own.leave, own.next_thread, own.next_change })
   for _, a in ipairs(dv.spec.actions or {}) do
-    if a.live and a.hint ~= false then
-      table.insert(hints, { key = fk(a.key), desc = a.desc })
+    if a.live and a.hint then
+      table.insert(hints, dv:hint(a.key --[[@as string]], a.hint --[[@as string]]))
     end
   end
   table.insert(hints, own.save)
-  hints = vim.tbl_filter(function(x)
-    return x and x.key ~= nil
-  end, hints)
   local t = { { " " .. file.path .. " ", "GitlabDetailTabActive" }, { "✎ editing ", "GitlabDiffPending" } }
   if vim.bo[e.buf].modified then
     table.insert(t, { "[+] ", "GitlabDetailMuted" })

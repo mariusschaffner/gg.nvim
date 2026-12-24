@@ -16,7 +16,7 @@ local M = {}
 
 ---@class gg.ui.Action
 ---@field key string|string[] keymap option, e.g. "inspect_mr" (a list: the hint shows them as "h/l"); with `lhs`, only its name
----@field lhs? string a fixed key without an option (e.g. "V"); never mapped, only hinted
+---@field lhs? string a fixed key without an option (e.g. "V"); without `run` it is only hinted
 ---@field desc string what the key does (the keymap's description, the help)
 ---@field menu? string the menu it belongs to when its key has two steps
 ---@field section? string where the help lists it (default: its menu, or "Keys")
@@ -45,6 +45,20 @@ local M = {}
 
 local function names(a)
   return type(a.key) == "table" and a.key or { a.key }
+end
+
+-- every key of `a` with the number of its option
+local function bound(a, keys)
+  if a.lhs then
+    return { { 1, a.lhs } }
+  end
+  local out = {}
+  for i, name in ipairs(names(a)) do
+    for _, lhs in ipairs(keymap.list(keys[name])) do
+      table.insert(out, { i, lhs, name })
+    end
+  end
+  return out
 end
 
 local function allowed(a, view, where)
@@ -112,23 +126,22 @@ function M.maps(list, view, keys, open)
     end
   end
   for _, a in ipairs(list) do
-    for i, name in ipairs(a.lhs and {} or names(a)) do
-      for _, lhs in ipairs(keymap.list(keys[name])) do
-        local prefix = grouped(a, lhs)
-        for _, visual in ipairs({ false, true }) do
-          if visual and a.visual or not visual and a.run then
-            if prefix then
-              menu(prefix, a, visual)
-            else
-              table.insert(out, {
-                lhs = lhs,
-                name = name,
-                desc = visual and a.visual_desc or a.desc,
-                visual = visual,
-                tab = a.tab,
-                fn = runner(a, view, i, visual),
-              })
-            end
+    for _, b in ipairs(bound(a, keys)) do
+      local i, lhs, name = unpack(b)
+      local prefix = grouped(a, lhs)
+      for _, visual in ipairs({ false, true }) do
+        if visual and a.visual or not visual and a.run then
+          if prefix then
+            menu(prefix, a, visual)
+          else
+            table.insert(out, {
+              lhs = lhs,
+              name = name,
+              desc = visual and a.visual_desc or a.desc,
+              visual = visual,
+              tab = a.tab,
+              fn = runner(a, view, i, visual),
+            })
           end
         end
       end
@@ -261,25 +274,23 @@ function M.menu(sets, keys, prefix, opts)
   local title, out = nil, {}
   local visual = opts.first ~= nil
   each(sets, opts.tab, function(a, view, where)
-    if a.lhs or not (visual and a.visual or not visual and a.run) then
+    if not (visual and a.visual or not visual and a.run) then
       return
     end
-    for i, name in ipairs(names(a)) do
-      for _, lhs in ipairs(keymap.list(keys[name])) do
-        local p, key = grouped(a, lhs)
-        if p == prefix then
-          title = title or a.menu
-          local label = hint_of(a, view, where)
-          local run = runner(a, view, i, visual)
-          table.insert(out, {
-            key = key,
-            desc = label or a.desc,
-            enabled = visual or (allowed(a, view, where) and (a.hint == nil or label ~= nil)),
-            keys = { { key, function()
-              run(opts.first, opts.last)
-            end } },
-          })
-        end
+    for _, b in ipairs(bound(a, keys)) do
+      local p, key = grouped(a, b[2])
+      if p == prefix then
+        title = title or a.menu
+        local label = hint_of(a, view, where)
+        local run = runner(a, view, b[1], visual)
+        table.insert(out, {
+          key = key,
+          desc = label or a.desc,
+          enabled = visual or (allowed(a, view, where) and (a.hint == nil or label ~= nil)),
+          keys = { { key, function()
+            run(opts.first, opts.last)
+          end } },
+        })
       end
     end
   end)
@@ -297,7 +308,9 @@ function M.is_menu(sets, keys, prefix)
 end
 
 --- Every key of a screen, for the help: the direct ones, then each menu,
---- then those every screen has (`section`).
+--- then those every screen has (`section`). `sets` are in the order they were
+--- mapped: a key two actions want belongs to the later one, and the earlier
+--- is listed with its next key.
 ---@param sets gg.ui.ActionSet[]
 ---@param keys gg.ui.Keymaps
 ---@param opts? { tab?: string }
@@ -312,26 +325,40 @@ function M.help(sets, keys, opts)
     return by[name].entries
   end
   section("Keys")
-  local last = {}
+  local last, owner = {}, {}
+  each(sets, opts and opts.tab, function(a)
+    for _, b in ipairs(a.run and bound(a, keys) or {}) do
+      owner[b[2]] = a
+    end
+  end)
   each(sets, opts and opts.tab, function(a, view, where)
     if not a.run and not a.visual and not a.lhs then
       return -- only a hint: the action itself is listed
     end
-    local shown = M.key(a, keys)
-    if not shown then
-      return
-    end
-    local press, menu = {}, nil
-    for i, name in ipairs(a.lhs and {} or names(a)) do
-      for _, lhs in ipairs(keymap.list(keys[name])) do
+    local press, menu, shown = {}, nil, {}
+    for _, b in ipairs(bound(a, keys)) do
+      local i, lhs = b[1], b[2]
+      if not a.run or owner[lhs] == a then
         menu = menu or (grouped(a, lhs) and a.menu or nil)
+        shown[i] = shown[i] or lhs
         if a.run then
           table.insert(press, { lhs, runner(a, view, i, false) })
         end
       end
     end
+    -- the first key of each option: "i", "h/l"
+    local first = {}
+    for i = 1, #names(a) do
+      table.insert(first, shown[i])
+    end
+    if a.lhs then
+      first = { a.lhs }
+    end
+    if #first == 0 then
+      return
+    end
     local entry = {
-      key = shown,
+      key = table.concat(first, "/"),
       desc = a.desc .. (a.visual and not a.run and " (visual mode)" or ""),
       enabled = allowed(a, view, where),
       keys = press,

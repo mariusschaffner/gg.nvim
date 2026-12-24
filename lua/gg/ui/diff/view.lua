@@ -16,6 +16,7 @@
 ---
 --- With `spec.edit`, `gL` edits the file in the diff box (`gg.ui.diff.editor`):
 --- the box shows the file's own buffer with the diff drawn around it.
+local actions = require("gg.ui.runtime.actions")
 local confirm = require("gg.ui.components.confirm")
 local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.runtime.edit")
@@ -27,6 +28,7 @@ local gdiff = require("gg.diff")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local host = require("gg.ui.runtime.host")
+local keys_of = require("gg.ui.runtime.keys")
 local layout = require("gg.ui.components.layout")
 local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
@@ -53,19 +55,14 @@ M.PANE_WIN_OPTS = {
   cursorline = true,
 }
 
----@class gg.ui.diff.Action a key of the source's own
----@field key gg.ui.Keymap
----@field desc string
----@field run fun(dv: gg.ui.DiffView)
+---@class gg.ui.diff.Action : gg.ui.Action a key of the source's own; its view is the diff viewer
 ---@field merge? boolean also a key of the merge layout's result buffer
----@field hint? boolean false: a key without a hint in the footer (default shown)
----@field visual? fun(dv: gg.ui.DiffView, first: integer, last: integer) in visual mode: the selected buffer lines
 ---@field live? boolean also a key of the file's buffer in edit mode
 
 ---@class gg.ui.diff.Pane a box of the source's own below the files pane
 ---@field name string the group member
 ---@field render fun(dv: gg.ui.DiffView, width: integer): gg.ui.Doc, table|string|nil, table|string|nil the doc, title and footer
----@field maps? fun(dv: gg.ui.DiffView, buf: integer, map: fun(key: gg.ui.Keymap, fn: fun(), desc: string)) its keys
+---@field actions? gg.ui.diff.Action[] its keys
 
 ---@class gg.ui.diff.Annotations
 ---@field place fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, rows: gg.ui.diff.Row[]): gg.ui.diff.Placed
@@ -121,6 +118,21 @@ local function fk(k)
 end
 M.first_key = fk
 
+--- The hints that are there of a list with holes (keys switched off).
+---@param hints table
+---@return gg.ui.Hint[]
+function M.listed(hints)
+  local out = {}
+  for i = 1, table.maxn(hints) do
+    if hints[i] then
+      table.insert(out, hints[i])
+    end
+  end
+  return out
+end
+
+View.listed = M.listed
+
 --- Open a diff viewer on the screen stack of `ctx`.
 ---@param ctx gg.ui.DetailCtx
 ---@param spec gg.ui.diff.Spec
@@ -165,7 +177,8 @@ function M.open(ctx, spec)
       end
       return r
     end,
-    on_sidebar = function(f)
+    on_sidebar = function(f, h)
+      self.h = h
       self:_side_maps(f.buf)
     end,
     on_render = function()
@@ -207,112 +220,195 @@ end
 
 -- ---------------------------------------------------------------- keys
 
--- `map(key, fn, desc)` for buffer `buf` in normal mode
-local function buf_mapper(buf)
-  return function(key, fn, desc)
-    for _, lhs in ipairs(keymap.list(key)) do
-      vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true, desc = desc })
+local function act(key, desc, run, when)
+  return { key = key, desc = desc, run = run, when = when }
+end
+
+-- a key that does one thing on a diff and another in the merge layout
+local function either(on_merge, on_diff)
+  return function(dv)
+    if dv.mode == "merge" then
+      return on_merge(dv.mg)
     end
+    on_diff(dv)
   end
+end
+
+local function on_diff(dv)
+  return dv.mode ~= "merge"
+end
+
+local function on_merge(dv)
+  return dv.mode == "merge"
+end
+
+local function has_viewed(dv)
+  return dv.spec.viewed ~= false
+end
+
+--- The keys of the diff's boxes.
+---@type gg.ui.Action[]
+M.ACTIONS = {
+  act("next_file", "Next file", function(dv)
+    dv:step_file(1)
+  end),
+  act("prev_file", "Previous file", function(dv)
+    dv:step_file(-1)
+  end),
+  act("next_hunk", "Next hunk", either(function(mg)
+    mg:jump(1)
+  end, function(dv)
+    dv:jump("hunk", 1)
+  end)),
+  act("prev_hunk", "Previous hunk", either(function(mg)
+    mg:jump(-1)
+  end, function(dv)
+    dv:jump("hunk", -1)
+  end)),
+  act("next_thread", "Next thread", function(dv)
+    dv:jump("thread", 1)
+  end),
+  act("prev_thread", "Previous thread", function(dv)
+    dv:jump("thread", -1)
+  end),
+  act("review_focus", "Files / other side", either(function(mg)
+    mg:cycle()
+  end, function(dv)
+    if dv.split then
+      -- side by side: the other box, on the same line
+      dv:switch_side()
+    elseif dv.h:has_sidebar() then
+      dv.h.group:focus("sidebar")
+    end
+  end)),
+  act("pick_file", "Pick a file", function(dv)
+    dv:pick_file()
+  end),
+  act("open_item", "Expand", either(function(mg)
+    mg:take_box_side()
+  end, function(dv)
+    dv:toggle_fold()
+  end)),
+  act("toggle_fold", "Expand / fold", function(dv)
+    dv:toggle_fold()
+  end, on_diff),
+  act("toggle_all_folds", "Expand the whole file", function(dv)
+    dv:toggle_all()
+  end, on_diff),
+  act("toggle_viewed", "Viewed", function(dv)
+    dv:toggle_viewed()
+  end, has_viewed),
+  act("toggle_split", "Side by side / unified", either(function(mg)
+    mg:toggle_columns()
+  end, function(dv)
+    dv:toggle_split()
+  end)),
+}
+
+--- The key of a source whose files can be edited in the diff.
+---@type gg.ui.Action[]
+M.EDIT_ACTIONS = {
+  act("toggle_edit", "Edit the file", function(dv)
+    dv.ed:toggle()
+  end),
+}
+
+--- The keys of the files pane.
+---@type gg.ui.Action[]
+M.FILES_ACTIONS = {
+  act("open_item", "Open the file", function(dv)
+    dv:_side_open(true)
+  end),
+  act("toggle_fold", "Open / close the directory", function(dv)
+    dv:_side_open(false)
+  end),
+  act("review_focus", "Next box", function(dv)
+    local pane = dv.spec.pane
+    dv.h.group:focus(pane and dv.h.group.members[pane.name] and pane.name or "content")
+  end),
+  act("toggle_viewed", "Viewed", function(dv)
+    if dv:_side_open(false) then
+      dv:toggle_viewed()
+    end
+  end, has_viewed),
+  act("pick_file", "Pick a file", function(dv)
+    dv:pick_file()
+  end),
+  act("next_file", "Next file", function(dv)
+    dv:step_file(1)
+  end),
+  act("prev_file", "Previous file", function(dv)
+    dv:step_file(-1)
+  end),
+  act("toggle_split", "Side by side", either(function(mg)
+    mg:toggle_columns()
+  end, function(dv)
+    dv:toggle_split()
+  end)),
+}
+
+--- The keys of the source's own box.
+---@type gg.ui.Action[]
+M.PANE_ACTIONS = {
+  act("review_focus", "Diff", function(dv)
+    dv.h.group:focus("content")
+  end),
+}
+
+--- The keys of a box beside the diff ("files", or the source's "pane"), in
+--- the order they are mapped.
+---@param box "files"|"pane"
+---@return gg.ui.KeyContext
+function View:_box_keys(box)
+  local own = box == "files" and (self.spec.files_actions or {}) or (self.spec.pane and self.spec.pane.actions or {})
+  local ctx = self.h:key_context()
+  local sets = {
+    { list = host.SHARED, view = self.h },
+    { list = box == "files" and M.FILES_ACTIONS or M.PANE_ACTIONS, view = self },
+    { list = own, view = self },
+  }
+  ctx.tab = nil
+  ctx.sets = function()
+    return sets
+  end
+  return ctx
+end
+
+-- map the keys of a box beside the diff in its buffer
+---@private
+function View:_bind_box(buf, box)
+  local ctx = self:_box_keys(box)
+  for _, set in ipairs(ctx.sets()) do
+    keys_of.bind(ctx, buf, set.list, set.view)
+  end
+end
+
+--- The hint of one of the viewer's or the source's keys, by its option.
+---@param key string
+---@param desc string
+---@return gg.ui.Hint|nil nil: the key is switched off
+function View:hint(key, desc)
+  local all = {}
+  for _, list in ipairs({ self.spec.actions or {}, self.spec.files_actions or {}, M.ACTIONS, M.EDIT_ACTIONS, merge.ACTIONS, editor.ACTIONS }) do
+    vim.list_extend(all, list)
+  end
+  return actions.pick(all, self.h.keys, { { key, desc, full = true } })[1]
 end
 
 ---@private
 function View:_maps()
-  local h, k = self.h, self.h.keys
-  local function m(key, fn, desc)
-    h:map_all(key, fn, desc)
-  end
-  m(k.next_file, function()
-    self:step_file(1)
-  end, "Next file")
-  m(k.prev_file, function()
-    self:step_file(-1)
-  end, "Previous file")
-  m(k.next_hunk, function()
-    if self.mode == "merge" then
-      return self.mg:jump(1)
-    end
-    self:jump("hunk", 1)
-  end, "Next hunk")
-  m(k.prev_hunk, function()
-    if self.mode == "merge" then
-      return self.mg:jump(-1)
-    end
-    self:jump("hunk", -1)
-  end, "Previous hunk")
-  m(k.next_thread, function()
-    self:jump("thread", 1)
-  end, "Next thread")
-  m(k.prev_thread, function()
-    self:jump("thread", -1)
-  end, "Previous thread")
-  m(k.review_focus, function()
-    if self.mode == "merge" then
-      self.mg:cycle()
-    elseif self.split then
-      -- side by side: the other box, on the same line
-      self:switch_side()
-    elseif h:has_sidebar() then
-      h.group:focus("sidebar")
-    end
-  end, "Files / other side")
-  m(k.pick_file, function()
-    self:pick_file()
-  end, "Pick a file")
-  m(k.open_item, function()
-    if self.mode == "merge" then
-      return self.mg:take_box_side()
-    end
-    self:toggle_fold()
-  end, "Expand")
-  m(k.toggle_fold, function()
-    if self.mode ~= "merge" then
-      self:toggle_fold()
-    end
-  end, "Expand / fold")
-  m(k.toggle_all_folds, function()
-    if self.mode ~= "merge" then
-      self:toggle_all()
-    end
-  end, "Expand the whole file")
-  if self.spec.viewed ~= false then
-    m(k.toggle_viewed, function()
-      self:toggle_viewed()
-    end, "Viewed")
-  end
-  m(k.toggle_split, function()
-    if self.mode == "merge" then
-      return self.mg:toggle_columns()
-    end
-    self:toggle_split()
-  end, "Side by side / unified")
+  local h = self.h
+  h:actions(M.ACTIONS, self, { footer = false })
   if self.spec.edit then
-    m(k.toggle_edit, function()
-      self.ed:toggle()
-    end, "Edit the file")
+    h:actions(M.EDIT_ACTIONS, self, { footer = false })
   end
-  -- the merge layout's keys (a no-op on a diff)
+  -- the merge layout's keys (nothing on a diff)
   if self.spec.merge then
-    for _, t in ipairs(merge.TAKES) do
-      m(k[t.name], function()
-        if self.mode == "merge" then
-          self.mg:take(t.how)
-        end
-      end, t.desc)
-    end
-    m(k.merge_base_box, function()
-      if self.mode == "merge" then
-        self.mg:toggle_base()
-      end
-    end, "Base")
+    h:actions(merge.box_actions(on_merge), self, { footer = false })
   end
   -- the source's keys come last: they win over the viewer's (`i` comments
   -- in a review where `<CR>` and `i` would expand)
-  for _, a in ipairs(self.spec.actions or {}) do
-    m(a.key, function()
-      a.run(self)
-    end, a.desc)
-  end
+  h:actions(self.spec.actions or {}, self, { footer = false })
   self._hints = {}
   self:_box_setup(M.TAB, function()
     return h.content_float.win
@@ -360,54 +456,7 @@ end
 -- the keys of the files pane (its buffer is new after every resize)
 ---@private
 function View:_side_maps(buf)
-  local k = self.ctx.cfg.keymaps
-  local m = buf_mapper(buf)
-  m(k.close, function()
-    self.ctx.stack:back()
-  end, "Back")
-  m(k.close_all, function()
-    self.ctx.stack:quit()
-  end, "Close")
-  m(k.refresh, function()
-    self:load()
-  end, "Reload")
-  m(k.open_item, function()
-    self:_side_open(true)
-  end, "Open the file")
-  m(k.review_focus, function()
-    local pane = self.spec.pane
-    self.h.group:focus(pane and self.h.group.members[pane.name] and pane.name or "content")
-  end, "Next box")
-  m(k.toggle_fold, function()
-    self:_side_open(false)
-  end, "Open / close the directory")
-  if self.spec.viewed ~= false then
-    m(k.toggle_viewed, function()
-      if self:_side_open(false) then
-        self:toggle_viewed()
-      end
-    end, "Viewed")
-  end
-  m(k.pick_file, function()
-    self:pick_file()
-  end, "Pick a file")
-  m(k.next_file, function()
-    self:step_file(1)
-  end, "Next file")
-  m(k.prev_file, function()
-    self:step_file(-1)
-  end, "Previous file")
-  m(k.toggle_split, function()
-    if self.mode == "merge" then
-      return self.mg:toggle_columns()
-    end
-    self:toggle_split()
-  end, "Side by side")
-  for _, a in ipairs(self.spec.files_actions or {}) do
-    m(a.key, function()
-      a.run(self)
-    end, a.desc)
-  end
+  self:_bind_box(buf, "files")
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = buf,
     callback = function()
@@ -607,12 +656,11 @@ end
 -- the viewer's own hints, by name
 ---@private
 function View:_own_hints(file)
-  local k = self.h.keys
   return {
-    viewed = self.spec.viewed ~= false and { key = fk(k.toggle_viewed), desc = self.viewed[file.path] and "Not viewed" or "Viewed" } or nil,
-    edit = self.spec.edit and { key = fk(k.toggle_edit), desc = "Edit" } or nil,
-    next_file = { key = fk(k.next_file), desc = "Next file" },
-    split = { key = fk(k.toggle_split), desc = self.split and "Unified" or "Side by side" },
+    viewed = self.spec.viewed ~= false and self:hint("toggle_viewed", self.viewed[file.path] and "Not viewed" or "Viewed") or nil,
+    edit = self.spec.edit and self:hint("toggle_edit", "Edit") or nil,
+    next_file = self:hint("next_file", "Next file"),
+    split = self:hint("toggle_split", self.split and "Unified" or "Side by side"),
   }
 end
 
@@ -637,9 +685,7 @@ function View:_side()
   local open = keymap.list(k.open_item)
   local own = { open = { key = open[#open], desc = "Open" } }
   local hints = self.spec.files_hints and self.spec.files_hints(self, own) or { own.open }
-  hints = vim.tbl_filter(function(x)
-    return x and x.key ~= nil
-  end, hints)
+  hints = M.listed(hints)
   float.set_text(f.win, {
     title = { { (" %s %s "):format(self.spec.files_title or "Files", self.status == "ready" and #self.list or ""), "GitlabDetailTabActive" } },
     footer = #hints > 0 and hint.chunks(hints) or "",
@@ -664,23 +710,7 @@ function View:_sync_pane()
       win_opts = M.PANE_WIN_OPTS,
       winhighlight = "CursorLine:GitlabCursorLine",
     })
-    local m = buf_mapper(f.buf)
-    local k = self.ctx.cfg.keymaps
-    m(k.close, function()
-      self.ctx.stack:back()
-    end, "Back")
-    m(k.close_all, function()
-      self.ctx.stack:quit()
-    end, "Close")
-    m(k.refresh, function()
-      self:load()
-    end, "Reload")
-    m(k.review_focus, function()
-      self.h.group:focus("content")
-    end, "Diff")
-    if pane.maps then
-      pane.maps(self, f.buf, m)
-    end
+    self:_bind_box(f.buf, "pane")
     g:relayout()
   elseif not want and g.members[pane.name] then
     g:remove(pane.name)
@@ -720,14 +750,11 @@ end
 function View:_box_setup(key, win, name)
   local h = self.h
   local buf = h:buf(key)
-  for _, a in ipairs(self.spec.actions or {}) do
-    if a.visual then
-      for _, lhs in ipairs(keymap.list(a.key)) do
-        vim.keymap.set("x", lhs, function()
-          local first, last = vim.fn.line("v"), vim.fn.line(".")
-          vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-          a.visual(self, math.min(first, last), math.max(first, last))
-        end, { buffer = buf, nowait = true, silent = true, desc = a.desc })
+  -- (Normal mode's are in every box, `h:actions`; so are those of the main one)
+  if key ~= M.TAB then
+    for _, m in ipairs(keys_of.maps(h:key_context(), self.spec.actions or {}, self)) do
+      if m.visual then
+        keys_of.visual(buf, m.lhs, m.fn, m.desc)
       end
     end
   end
@@ -808,9 +835,7 @@ function View:_chrome(file, note)
   end
   local own = self:_own_hints(file)
   local hints = self.spec.hints and self.spec.hints(self, file, own) or { own.viewed, own.next_file, own.split }
-  hints = vim.tbl_filter(function(x)
-    return x and x.key ~= nil
-  end, hints)
+  hints = h:with_help(M.listed(hints))
   local footer_right = self.spec.footer_right and self.spec.footer_right(self, file) or nil
   local place = { " · %s · %d/%d ", file.status, file.index, #self.list }
   local box = self.split and h.group.members.right

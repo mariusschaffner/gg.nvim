@@ -82,9 +82,24 @@ M.ACTIONS = {
       v:actions()
     end,
   },
-  -- the tables of these tabs open their rows (`gg.ui.components.detail_table`)
-  { key = "open_item", tab = "work_items", desc = "Open issue", hint = "Issue" },
-  { key = "open_item", tab = "merge_requests", desc = "Open merge request", hint = "Merge request" },
+  {
+    key = "open_item",
+    tab = "work_items",
+    desc = "Open issue",
+    hint = "Issue",
+    run = function(v)
+      v.tables.work_items:open()
+    end,
+  },
+  {
+    key = "open_item",
+    tab = "merge_requests",
+    desc = "Open merge request",
+    hint = "Merge request",
+    run = function(v)
+      v.tables.merge_requests:open()
+    end,
+  },
 }
 
 ---@class gg.ui.MilestoneDetail
@@ -144,7 +159,6 @@ function M.open(ctx, item)
           require("gg.ui.detail").issue(self:_ctx(row.issue.project), row.issue)
         end
       end,
-      open_desc = "Open issue",
     }),
     merge_requests = detail_table.new(self.h, "merge_requests", {
       key_of = function(row)
@@ -155,7 +169,6 @@ function M.open(ctx, item)
           require("gg.ui.detail").merge_request(self:_ctx(row.mr.project), row.mr)
         end
       end,
-      open_desc = "Open merge request",
     }),
   }
   self.h:actions(M.ACTIONS, self)

@@ -466,8 +466,9 @@ function M.spec(ctx, opts)
     opts.paths = M.history_paths(hist.commits[hist.index], hist.file)
     opts.path = opts.path or opts.paths[1]
     table.insert(actions, {
-      key = k.git_history_older,
+      key = "git_history_older",
       desc = "Older",
+      hint = "Older",
       run = function(dv)
         if hist.index >= #hist.commits then
           return act.refuse(hist.more and hist.more() and "The older changes are not loaded yet: [P] in the history" or "The file's first change")
@@ -476,8 +477,9 @@ function M.spec(ctx, opts)
       end,
     })
     table.insert(actions, {
-      key = k.git_history_newer,
+      key = "git_history_newer",
       desc = "Newer",
+      hint = "Newer",
       run = function(dv)
         if hist.index <= 1 then
           return act.refuse("The file's latest change")
@@ -523,15 +525,17 @@ function M.spec(ctx, opts)
       narrow(dv, list[to])
     end
     table.insert(actions, {
-      key = k.git_history_older,
+      key = "git_history_older",
       desc = "Older commit",
+      hint = "Older commit",
       run = function(dv)
         step(dv, 1)
       end,
     })
     table.insert(actions, {
-      key = k.git_history_newer,
+      key = "git_history_newer",
       desc = "Newer commit",
+      hint = "Newer commit",
       run = function(dv)
         step(dv, -1)
       end,
@@ -544,25 +548,30 @@ function M.spec(ctx, opts)
           { { (" Commits %s "):format(n), "GitlabDetailTabActive" } },
           { { " [<CR>] Show ", "GitlabDetailMuted" } }
       end,
-      maps = function(dv, _, m)
-        m(k.open_item, function()
-          local f = dv.h.group.members.commits
-          if not (f and vim.api.nvim_win_is_valid(f.win)) then
-            return
-          end
-          local d = dv.h.docs[f.buf]
-          local info = d and d.rows[vim.api.nvim_win_get_cursor(f.win)[1]]
-          if info then
-            narrow(dv, info.kind == "commit" and info.commit or nil)
-          end
-        end, "Narrow the diff to the commit")
-      end,
+      actions = {
+        {
+          key = "open_item",
+          desc = "Narrow the diff to the commit",
+          run = function(dv)
+            local f = dv.h.group.members.commits
+            if not (f and vim.api.nvim_win_is_valid(f.win)) then
+              return
+            end
+            local d = dv.h.docs[f.buf]
+            local info = d and d.rows[vim.api.nvim_win_get_cursor(f.win)[1]]
+            if info then
+              narrow(dv, info.kind == "commit" and info.commit or nil)
+            end
+          end,
+        },
+      },
     }
   end
   if opts.kind == "worktree" then
     table.insert(actions, {
-      key = k.git_stage,
+      key = "git_stage",
       desc = "Stage",
+      hint = "Stage",
       run = function(dv)
         change(dv, "stage")
       end,
@@ -571,8 +580,9 @@ function M.spec(ctx, opts)
       end,
     })
     table.insert(actions, {
-      key = k.git_discard,
+      key = "git_discard",
       desc = "Discard",
+      hint = "Discard",
       run = function(dv)
         change(dv, "discard")
       end,
@@ -582,8 +592,9 @@ function M.spec(ctx, opts)
     })
   elseif opts.kind == "index" then
     table.insert(actions, {
-      key = k.git_unstage,
+      key = "git_unstage",
       desc = "Unstage",
+      hint = "Unstage",
       run = function(dv)
         change(dv, "unstage")
       end,
@@ -595,8 +606,9 @@ function M.spec(ctx, opts)
   local editable = opts.kind == "worktree" or opts.kind == "index" or (opts.kind == "revs" and opts.to == nil)
   if editable then
     table.insert(actions, {
-      key = k.open_file,
+      key = "open_file",
       desc = "Edit the file",
+      hint = "Edit the file",
       run = function(dv)
         local file = dv:file()
         if not file or file.status == "D" then
@@ -609,9 +621,8 @@ function M.spec(ctx, opts)
   end
   if opts.kind == "commit" or opts.kind == "stash" or pane then
     table.insert(actions, {
-      key = k.git_yank,
+      key = "git_yank",
       desc = "Copy the sha",
-      hint = false,
       run = function()
         if pane and not state.only then
           return act.refuse("Show one commit first ([<CR>] in Commits)")
@@ -620,13 +631,6 @@ function M.spec(ctx, opts)
         act.yank(sha)
       end,
     })
-  end
-
-  local own = {}
-  for _, a in ipairs(actions) do
-    if a.hint ~= false then
-      table.insert(own, { key = keymap.first(a.key), desc = a.desc })
-    end
   end
 
   return {
@@ -667,8 +671,13 @@ function M.spec(ctx, opts)
     header = function(dv)
       draw_header(dv, opts, state)
     end,
-    hints = function(_, _, hints)
-      local out = vim.deepcopy(own)
+    hints = function(dv, _, hints)
+      local out = {}
+      for _, a in ipairs(actions) do
+        if a.hint then
+          table.insert(out, dv:hint(a.key, a.hint))
+        end
+      end
       table.insert(out, hints.next_file)
       table.insert(out, hints.split)
       return out

@@ -69,7 +69,12 @@ function M.open(opts)
   end
   local e = layout.editor()
   local area = opts.area or { row = 0, col = 0, columns = e.columns, lines = e.lines }
-  local d, used = menu_lib.render(opts.sections, area.columns - 4)
+  local d, used
+  if opts.centered then
+    d, used = menu_lib.render_help(opts.sections, area.columns - 4, area.lines - 2)
+  else
+    d, used = menu_lib.render(opts.sections, area.columns - 4)
+  end
   local width = math.min(math.max(used, M.MIN_WIDTH, vim.fn.strdisplaywidth(opts.title) + 4), area.columns - 2)
   local height = math.max(1, math.min(#d.lines, area.lines - 2))
   local row = area.row + area.lines - height - 2

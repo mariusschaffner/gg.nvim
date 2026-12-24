@@ -68,7 +68,7 @@ local SIDE_WIN_OPTS = {
 ---@field sidebar? boolean wants a sidebar
 ---@field sidebar_left? boolean the sidebar sits left of the content
 ---@field sidebar_focus? boolean the sidebar takes the focus and has a cursor line
----@field on_sidebar? fun(float: gg.ui.Float) the sidebar was (re)created: map its keys
+---@field on_sidebar? fun(float: gg.ui.Float, h: gg.ui.DetailHost) the sidebar was (re)created: map its keys (the first time before `new` returns)
 ---@field gap? integer empty rows between the header and the boxes below it (default `layout.DETAIL_GAP`)
 ---@field rects? fun(rects: table<string, gg.ui.Rect>): table<string, gg.ui.Rect> adjust the layout (e.g. add a pane of the view's own)
 ---@field window? { name: string, place: gg.ui.Place } show it in an ordinary window, in a buffer called `name` (one tab, no sidebar)
@@ -301,7 +301,7 @@ function Host:_sync_sidebar()
     })
     self.group:relayout()
     if self._on_sidebar then
-      self._on_sidebar(self.sidebar_float)
+      self._on_sidebar(self.sidebar_float, self)
     end
   elseif not want and self:has_sidebar() then
     self.group:remove("sidebar")
@@ -435,7 +435,7 @@ end
 ---@param set gg.ui.ActionSet
 ---@return gg.ui.ActionSet
 function Host:add_keys(set)
-  table.insert(self._action_sets, 1, set)
+  table.insert(self._action_sets, set)
   return set
 end
 

@@ -370,9 +370,7 @@ function View:toggle_task()
     rollback = function()
       self.mr = vim.tbl_extend("force", self.mr, { description = old })
     end,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
   }))
 end
 
@@ -483,9 +481,7 @@ function View:toggle_delete_branch()
     task = function()
       return self:_update({ remove_source_branch = on })
     end,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
   }))
 end
 
@@ -513,9 +509,7 @@ function View:_action(what, busy, success, task, after)
         after(res)
       end
     end,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
   }))
 end
 
@@ -607,9 +601,7 @@ function View:actions()
         require("gg.ui.git.gitlab").rebase_locally(mr, self.ctx.host, mr.project or self.project, {
           stack = self.ctx.stack,
           cfg = self.ctx.cfg,
-          alive = function()
-            return not self.h.closed
-          end,
+          alive = self.h.alive,
         })
       end,
     }
@@ -625,9 +617,7 @@ function View:actions()
       key = "k", label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),
       run = function()
         require("gg.ui.git.gitlab").checkout(mr, self.ctx.host, mr.project or self.project, {
-          alive = function()
-            return not self.h.closed
-          end,
+          alive = self.h.alive,
         })
       end,
     })

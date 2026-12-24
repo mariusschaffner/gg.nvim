@@ -576,9 +576,7 @@ end
 ---@param last integer
 function View:compare(first, last)
   local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
-  require("gg.ui.git.compare").open(ctx, self.root, self:commits(first, last), function()
-    return not self.h.closed
-  end)
+  require("gg.ui.git.compare").open(ctx, self.root, self:commits(first, last), self.h.alive)
 end
 
 --- `dw`: what the commit under the cursor has that a branch or tag picked
@@ -636,9 +634,7 @@ function View:mark()
   end
   local pair = (at[marked.sha] or 0) < (at[c.sha] or 0) and { marked, c } or { c, marked }
   local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
-  require("gg.ui.git.compare").open(ctx, self.root, pair, function()
-    return not self.h.closed
-  end)
+  require("gg.ui.git.compare").open(ctx, self.root, pair, self.h.alive)
 end
 
 --- `<CR>`: the diff of the commit or the working tree under the cursor, or
@@ -662,9 +658,7 @@ function View:merge_request(browse)
   local c = self:commit()
   if c then
     local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, root = self.root, now = self.ctx.now }
-    gitlab.commit_mr(ctx, c.sha, browse, function()
-      return not self.h.closed
-    end)
+    gitlab.commit_mr(ctx, c.sha, browse, self.h.alive)
   end
 end
 
@@ -676,9 +670,7 @@ function View:_rebase_ctx()
     cfg = self.ctx.cfg,
     root = self.root,
     now = self.ctx.now,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
   }
 end
 

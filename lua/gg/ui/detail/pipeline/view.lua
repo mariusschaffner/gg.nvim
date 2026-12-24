@@ -248,9 +248,7 @@ function View:_act(what, busy, success, task)
     busy = busy,
     success = success,
     task = task,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
     changed = function()
       self.ctx.stack:changed("pipeline", self.h.scope)
     end,

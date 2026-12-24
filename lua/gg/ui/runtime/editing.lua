@@ -50,9 +50,7 @@ function M.text(h, opts)
           end,
           apply = opts.apply,
           changed = opts.changed,
-          alive = function()
-            return not h.closed
-          end,
+          alive = h.alive,
           done = function(_, err)
             done(err == nil)
           end,
@@ -127,9 +125,7 @@ function M.field(h, opts)
         end,
         apply = opts.apply,
         changed = opts.changed,
-        alive = function()
-          return not h.closed
-        end,
+        alive = h.alive,
         done = function(_, err)
           done(err == nil)
         end,
@@ -221,9 +217,7 @@ function M.choice(h, opts)
         changed = opts.changed,
         -- the list is gone by now: redraw with the result
         render = opts.render,
-        alive = function()
-          return not h.closed
-        end,
+        alive = h.alive,
       })
     end,
     on_close = function()
@@ -322,9 +316,7 @@ function M.compose(h, o)
         task = function()
           return o.post(text, resolve, alt)
         end,
-        alive = function()
-          return not h.closed
-        end,
+        alive = h.alive,
         apply = function(res)
           o.apply(res, alt)
         end,

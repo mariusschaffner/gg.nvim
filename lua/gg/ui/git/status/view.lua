@@ -236,11 +236,6 @@ function View:_now()
   return self.ctx.now and self.ctx.now() or os.time()
 end
 
----@private
-function View:_alive()
-  return not self.h.closed
-end
-
 -- refresh on writes and focus, debounced; not while covered. The hints
 -- follow the cursor.
 ---@private
@@ -540,10 +535,6 @@ function View:hints(context)
     add("open_item", "Diff view")
     add("git_stash", "Stash")
     add("open_file", "Edit")
-    if section ~= "untracked" then
-      add("git_blame", "Blame")
-      add("git_log", "History")
-    end
   elseif files and kind == "diff" then
     if section == "staged" then
       add("git_unstage", "Unstage hunk")
@@ -722,9 +713,7 @@ function View:_change(what, start, success)
     what = what,
     task = start,
     stack = self.ctx.stack,
-    alive = function()
-      return self:_alive()
-    end,
+    alive = self.h.alive,
     success = success,
     done = function()
       self:load()
@@ -863,9 +852,7 @@ function View:compare(first, last)
     return act.refuse("Select recent commits to compare")
   end
   local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
-  require("gg.ui.git.compare").open(ctx, self.root, commits, function()
-    return self:_alive()
-  end)
+  require("gg.ui.git.compare").open(ctx, self.root, commits, self.h.alive)
 end
 
 --- `s`, `u` or `x` on the lines `first..last` (visual mode): the selected
@@ -1271,9 +1258,7 @@ end
 ---@private
 function View:_rebase_ctx()
   local ctx = self:_ctx()
-  ctx.alive = function()
-    return self:_alive()
-  end
+  ctx.alive = self.h.alive
   ctx.reload = function()
     if not self.h.scope.suspended then
       self:load()
@@ -1291,9 +1276,7 @@ function View:push()
     self:load()
     local opts = self.ctx.cfg.git or {}
     if ok and first and opts.offer_merge_request ~= false then
-      gitlab.offer_mr(self:_ctx(), b.head, function()
-        return self:_alive()
-      end)
+      gitlab.offer_mr(self:_ctx(), b.head, self.h.alive)
     end
   end)
 end
@@ -1303,9 +1286,7 @@ function View:_remote()
   return {
     root = self.root,
     stack = self.ctx.stack,
-    alive = function()
-      return self:_alive()
-    end,
+    alive = self.h.alive,
   }
 end
 

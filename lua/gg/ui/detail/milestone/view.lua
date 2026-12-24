@@ -322,9 +322,7 @@ function View:actions()
           apply = function(m)
             self:_take(m)
           end,
-          alive = function()
-            return not self.h.closed
-          end,
+          alive = self.h.alive,
           changed = function()
             self:_changed()
           end,

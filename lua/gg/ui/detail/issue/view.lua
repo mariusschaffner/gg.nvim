@@ -267,9 +267,7 @@ function View:create_branch()
             table.insert(list_, b)
             self.branches = { status = "ready", value = list_ }
           end,
-          alive = function()
-            return not self.h.closed
-          end,
+          alive = self.h.alive,
           changed = function()
             self:_changed()
           end,
@@ -338,9 +336,7 @@ function View:actions()
           apply = function(issue)
             self:_take(issue)
           end,
-          alive = function()
-            return not self.h.closed
-          end,
+          alive = self.h.alive,
           changed = function()
             self:_changed()
           end,
@@ -442,9 +438,7 @@ function View:toggle_task()
     rollback = function()
       self.issue = vim.tbl_extend("force", self.issue, { description = old })
     end,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
     changed = function()
       self:_changed()
     end,

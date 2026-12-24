@@ -122,6 +122,8 @@ function M.new(opts)
     win_opts = TABLE_WIN_OPTS,
   })
 
+  float.name(self.table_float.buf, "gg gitlab")
+
   self.prompt = prompt.new({
     buf = self.filter_float.buf,
     debounce_ms = cfg.filter_debounce_ms,

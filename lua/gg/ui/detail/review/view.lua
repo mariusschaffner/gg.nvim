@@ -701,9 +701,7 @@ function Review:delete_comment()
         end
         return gg.notes.delete(self:_args({ noteable = "merge_request", note_id = note.id, discussion_id = t.id }))
       end,
-      alive = function()
-        return not self.dv.h.closed
-      end,
+      alive = self.dv.h.alive,
       apply = function()
         self:_changed(nil)
       end,
@@ -732,9 +730,7 @@ function Review:toggle_resolved()
     task = function()
       return gg.notes.set_resolved(self:_args({ noteable = "merge_request", discussion_id = t.id, resolved = resolve }))
     end,
-    alive = function()
-      return not self.dv.h.closed
-    end,
+    alive = self.dv.h.alive,
     apply = function()
       self:_changed(function(i)
         return i.thread == t.id
@@ -807,9 +803,7 @@ end
 -- push the branch; then wait for GitLab to have the new head and reload
 ---@private
 function Review:_push(root)
-  local alive = function()
-    return not self.dv.h.closed
-  end
+  local alive = self.dv.h.alive
   require("gg.ui.git.remote").push({ root = root, stack = self.ctx.stack, alive = alive }, nil, function(ok)
     if not ok or not alive() then
       return
@@ -877,9 +871,7 @@ function Review:submit()
           task = function()
             return gg.reviews.discard_drafts(self:_args(), { limit = self.ctx.cfg.limit })
           end,
-          alive = function()
-            return not self.dv.h.closed
-          end,
+          alive = self.dv.h.alive,
           apply = function()
             self:_changed(nil)
           end,

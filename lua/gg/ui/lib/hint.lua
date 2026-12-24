@@ -54,4 +54,28 @@ function M.key(lhs)
   return lhs
 end
 
+--- The hints that fit `width` cells as `chunks` draws them; the last one
+--- (the help, which has the rest) is kept.
+---@param hints gg.ui.Hint[]
+---@param width integer
+---@return gg.ui.Hint[]
+function M.fit(hints, width)
+  local text = require("gg.ui.lib.text")
+  local function cells(h)
+    return text.width(h.key) + text.width(h.desc or "") + 3
+  end
+  local out = {}
+  local last = hints[#hints]
+  local room = width - 2 - (last and cells(last) or 0)
+  for i = 1, #hints - 1 do
+    room = room - cells(hints[i]) - 3
+    if room < 0 then
+      break
+    end
+    table.insert(out, hints[i])
+  end
+  table.insert(out, last)
+  return out
+end
+
 return M

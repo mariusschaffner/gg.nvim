@@ -469,7 +469,7 @@ function List:footer()
   if help and #hints > 0 then
     table.insert(hints, { key = help, desc = "Help" })
   end
-  return #hints > 0 and hint.chunks(hints) or " "
+  return #hints > 0 and hint.chunks(hint.fit(hints, self.surface.width())) or " "
 end
 
 --- Mark line `lnum` as the selected one (nil: none).

@@ -44,6 +44,18 @@ function M.scratch(filetype)
   return buf
 end
 
+--- Name the buffer of a box: what a tabline shows while it has the focus.
+---@param buf integer
+---@param name string
+function M.name(buf, name)
+  for i = 1, 20 do
+    -- (another one may have the name)
+    if pcall(vim.api.nvim_buf_set_name, buf, i == 1 and name or ("%s (%d)"):format(name, i)) then
+      return
+    end
+  end
+end
+
 -- one border's text: the label alone, or left + fill + right for `width`
 local function border_text(left, right, width, hl)
   if right == nil then

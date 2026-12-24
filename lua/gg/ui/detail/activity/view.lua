@@ -343,9 +343,7 @@ function Tab:delete_comment()
       task = function()
         return gg.notes.delete(self:_args({ note_id = note.id, discussion_id = d.id }))
       end,
-      alive = function()
-        return not self.host.closed
-      end,
+      alive = self.host.alive,
       apply = function()
         self:_done(nil)
       end,
@@ -374,9 +372,7 @@ function Tab:toggle_resolved()
     task = function()
       return gg.notes.set_resolved(self:_args({ discussion_id = d.id, resolved = resolve }))
     end,
-    alive = function()
-      return not self.host.closed
-    end,
+    alive = self.host.alive,
     apply = function()
       d.resolved = resolve
       self:_done(nil)

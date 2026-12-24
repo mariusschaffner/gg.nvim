@@ -332,9 +332,7 @@ function View:_change(what, start, success, done)
     what = what,
     task = start,
     stack = self.ctx.stack,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
     success = success,
     done = function(res, err)
       self:load()
@@ -453,9 +451,7 @@ function View:delete()
       task = function()
         return git.refs.delete(root, r.name)
       end,
-      alive = function()
-        return not self.h.closed
-      end,
+      alive = self.h.alive,
       stack = self.ctx.stack,
       success = "Deleted " .. r.name,
       done = function(_, err)
@@ -536,9 +532,7 @@ function View:rebase_onto()
     cfg = self.ctx.cfg,
     root = self.root,
     now = self.ctx.now,
-    alive = function()
-      return not self.h.closed
-    end,
+    alive = self.h.alive,
   }, r.name)
 end
 

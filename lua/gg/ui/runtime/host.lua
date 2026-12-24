@@ -83,6 +83,7 @@ local SIDE_WIN_OPTS = {
 ---@field ns integer
 ---@field scope gg.ui.Scope
 ---@field closed boolean
+---@field alive fun(): boolean it has not been closed: for a change that goes on without its screen
 ---@field editing { kind: "text"|"field"|"composer", id?: string }|nil an edit in progress
 local Host = {}
 Host.__index = Host
@@ -102,6 +103,7 @@ function M.new(opts)
     cfg = opts.cfg,
     keys = opts.cfg.keymaps,
     name = opts.name,
+    title = (opts.name:gsub("^git_", ""):gsub("_", " ")),
     tabs = opts.tabs or { { key = "main", label = "" } },
     named_tabs = opts.tabs ~= nil,
     want_sidebar = opts.sidebar == true,
@@ -126,6 +128,9 @@ function M.new(opts)
     _footers = {},
   }, Host)
   self.active = self.tabs[1].key
+  self.alive = function()
+    return not self.closed
+  end
   self.scope = scope.new(function()
     if self._on_render then
       self._on_render()
@@ -284,6 +289,7 @@ function Host:buf(key)
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].modifiable = false
   self.bufs[key] = buf
+  float.name(buf, "gg " .. self.title .. (key ~= self.tabs[1].key and " · " .. key or ""))
   for _, m in ipairs(self._maps) do
     map(buf, m[1], m[2], m[3])
   end
@@ -408,7 +414,7 @@ end
 function Host:key_context()
   return {
     keys = self.keys,
-    title = self.title or (self.name:gsub("^git_", ""):gsub("_", " ")),
+    title = self.title,
     sets = function()
       return self._action_sets
     end,
@@ -668,7 +674,7 @@ function Host:_chrome()
   end
   local title = self.named_tabs and tabline.title(self.tabs, self.active) or (self._title or " ")
   local hints = self._footers[self.active]
-  local footer = hints and #hints > 0 and hint.chunks(hints) or nil
+  local footer = hints and #hints > 0 and hint.chunks(hint.fit(hints, vim.api.nvim_win_get_width(win))) or nil
   local tail = self._tails and self._tails[self.active]
   if tail then
     footer = vim.list_extend(footer or {}, tail)

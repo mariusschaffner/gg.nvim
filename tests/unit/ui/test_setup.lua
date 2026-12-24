@@ -24,6 +24,7 @@ T["config: defaults and merge"] = function()
   eq({ c.keymaps.edit_title, c.keymaps.edit_labels, c.keymaps.submit, c.keymaps.actions, c.keymaps.retry_pipeline }, { "et", "el", "<C-s>", "a", "gR" })
   eq({ c.merge_squash, c.merge_delete_source_branch }, { nil, nil })
   eq(c.confirm_close, false)
+  eq(c.git.commit_body, false)
   -- creation popups
   eq({ c.keymaps.create, c.keymaps.create_milestone, c.keymaps.create_cancel, c.keymaps.create_source, c.keymaps.create_target }, { "c", "C", "<Esc><Esc>", "gB", "gd" })
   eq({ c.keymaps.next_placeholder, c.keymaps.add_variable, c.keymaps.toggle_variable_type, c.keymaps.fill_variables }, { "<C-n>", "a", "t", "gd" })
@@ -58,6 +59,7 @@ T["config: validation keeps the previous options"] = function()
     { { job_log_poll_ms = -1 }, "ui.job_log_poll_ms" },
     { { merge_squash = "yes" }, "ui.merge_squash" },
     { { confirm_close = "yes" }, "ui.confirm_close" },
+    { { git = { commit_body = "yes" } }, "ui.git.commit_body" },
     { { keymaps = { edit_title = 1 } }, "ui.keymaps.edit_title" },
     { { pipeline_detail_poll_ms = 1.5 }, "ui.pipeline_detail_poll_ms" },
     { { pipeline_refresh_ms = -1 }, "ui.pipeline_refresh_ms" },

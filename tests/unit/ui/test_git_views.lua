@@ -516,6 +516,53 @@ T["status: c commits in the popup above the staged changes, C amends"] = functio
   eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: reworded\n\nthe body\nmore")
 end
 
+T["status: with git.commit_body the commit popup has a box for the body"] = function()
+  config.setup({ git = { commit_body = true } })
+  H.write(root, "a.txt", { "one", "TWO", "three" })
+  H.git(root, { "add", "a.txt" })
+  local v = status()
+  keys("cc")
+  H.wait_for(function()
+    return commit_popup() ~= nil
+  end)
+  local p = commit_popup()
+  vim.cmd("stopinsert")
+  eq(vim.api.nvim_get_current_win(), p.title.win)
+  -- the hints and the submit state are on the body's border
+  eq(label(p.body.win, "footer"):find("[<C-s>] Commit", 1, true) ~= nil, true)
+  -- <Tab>: message, body, changes
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), p.body.win)
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), p.side.win)
+  vim.api.nvim_buf_set_lines(p.title.buf, 0, -1, false, { "feat: second" })
+  vim.api.nvim_buf_set_lines(p.body.buf, 0, -1, false, { "why", "", "more", "" })
+  keys("<C-s>")
+  H.wait_for(function()
+    return commit_popup() == nil
+  end, 4000)
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: second\n\nwhy\n\nmore")
+  reloaded(v, function()
+    return has(v, "feat: second") and not has(v, "Staged")
+  end)
+  -- amend: the body to change, the cursor in the subject; emptied, it goes
+  keys("ca")
+  H.wait_for(function()
+    return commit_popup() ~= nil and lines(commit_popup().title.buf)[1] == "feat: second"
+  end)
+  p = commit_popup()
+  vim.cmd("stopinsert")
+  eq(vim.api.nvim_get_current_win(), p.title.win)
+  eq(lines(p.body.buf), { "why", "", "more" })
+  eq(popup_text("side"):find("stays as it is", 1, true), nil)
+  vim.api.nvim_buf_set_lines(p.body.buf, 0, -1, false, {})
+  keys("<C-s>")
+  H.wait_for(function()
+    return commit_popup() == nil
+  end, 4000)
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "feat: second")
+end
+
 T["status: <Esc><Esc> leaves the commit popup, asking when something was written"] = function()
   H.write(root, "a.txt", { "one", "TWO", "three" })
   H.git(root, { "add", "a.txt" })

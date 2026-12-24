@@ -2,9 +2,11 @@
 --- design of the creation popups: the commit message's subject in the
 --- title float (its length on the right) and below it what the commit
 --- takes: the staged changes, for an amend also what the amended commit
---- already has. There is no body: an amend keeps the commit's body as it
---- is. `<Tab>` goes between the two, `<C-s>` commits, `<Esc><Esc>` cancels
---- (asks when something was written). See `docs/git_commit_design_spec.md`.
+--- already has. `<Tab>` goes between them, `<C-s>` commits, `<Esc><Esc>`
+--- cancels (asks when something was written). The message's body has a box
+--- only with the option `git.commit_body`; without it a body that is there
+--- (an amend, a reword, a squash) is kept as it is. See
+--- `docs/git_commit_design_spec.md`.
 local act = require("gg.ui.git.act")
 local gdiff = require("gg.diff")
 local git = require("gg.git")
@@ -18,6 +20,42 @@ local M = {}
 ---@field head? gg.git.Commit HEAD (required for an amend)
 ---@field branch? string the current branch, for the title
 ---@field on_commit? fun(commit: gg.git.Commit) after the commit was made (the review pushes it)
+
+-- the definition's `body`: a box with the option `git.commit_body`, else none
+---@param ctx gg.ui.git.Ctx
+---@return { filetype: string, placeholder: string }|false
+local function body_box(ctx)
+  if not (ctx.cfg.git or {}).commit_body then
+    return false
+  end
+  return { filetype = "markdown", placeholder = "body · why, and anything worth knowing (optional)" }
+end
+
+-- fill the popup with `message`; without a box its body is kept for `message_of`
+local function set_message(p, message)
+  local subject, body = render.split(message or "")
+  p:set_title(subject)
+  if p.def.body then
+    p:set_body(body)
+  else
+    p.data.kept_body = table.concat(body, "\n")
+  end
+end
+
+-- the message the popup holds: the subject with the body written or kept
+local function message_of(p, v)
+  return render.message(v.title, p.def.body and v.description or p.data.kept_body)
+end
+
+-- the changes pane's first line while a body is kept out of sight
+local function kept_note(p)
+  local body = p.data.kept_body
+  if not body or body == "" then
+    return nil
+  end
+  local n = #vim.split(body, "\n", { plain = true })
+  return ("The message's body (%d line%s) stays as it is"):format(n, n == 1 and "" or "s")
+end
 
 local function files_of(sections)
   local out = {}
@@ -64,16 +102,17 @@ local function definition(ctx, opts)
   local amend = opts.amend
   local root = ctx.root
   local verb = amend and "Amend" or "Commit"
+  local body = body_box(ctx)
   ---@type gg.ui.CreateDef
   return {
     kind = "commit",
     accent = "GitlabCreateCommit",
     icon = "●",
     label = amend and ("Amend " .. opts.head.short_sha) or "Commit",
-    entity = "Changes",
+    entity = "Body",
     title = { placeholder = "commit message · what the commit does, in one line" },
     fields = {},
-    body = false,
+    body = body,
     side = { title = amend and "What the commit holds" or "Staged changes" },
     submit_label = verb,
     busy_label = amend and "amending…" or "committing…",
@@ -88,7 +127,7 @@ local function definition(ctx, opts)
     end,
     hints = function(p)
       return {
-        { key = p:key("create_next_field"), desc = "Message ⇄ changes" },
+        { key = p:key("create_next_field"), desc = body and "Next box" or "Message ⇄ changes" },
         { key = p:key("create_cancel"), desc = "Cancel" },
       }
     end,
@@ -106,12 +145,7 @@ local function definition(ctx, opts)
       local function redraw()
         local width = p:side_width()
         if groups and width then
-          local note
-          if p.data.kept_body and #p.data.kept_body > 0 then
-            local n = #vim.split(p.data.kept_body, "\n", { plain = true })
-            note = ("The message's body (%d line%s) stays as it is"):format(n, n == 1 and "" or "s")
-          end
-          p:set_side(render.side(groups, width, note), { title_right = render.side_label(groups) })
+          p:set_side(render.side(groups, width, kept_note(p)), { title_right = render.side_label(groups) })
         end
       end
       groups = load_groups(p, root, opts, redraw)
@@ -120,7 +154,7 @@ local function definition(ctx, opts)
       if not amend then
         return p:start()
       end
-      -- an amend starts from the commit's subject; its body is kept
+      -- an amend starts from the commit's message, at the end of its subject
       local t = git.commit.message(root, "HEAD")
       p.data.message = t
       t:on_done(function(msg, err)
@@ -131,12 +165,11 @@ local function definition(ctx, opts)
         if err then
           return p:fail(act.failure("Reading the message", err))
         end
-        local subject, body = render.split(msg or "")
-        p.data.kept_body = table.concat(body, "\n")
-        p:set_title(subject)
+        set_message(p, msg)
         counter()
         redraw()
-        p:start()
+        p:focus("title")
+        vim.cmd("startinsert!")
       end)
     end,
     validate = function(_, v)
@@ -146,7 +179,7 @@ local function definition(ctx, opts)
       return nil
     end,
     submit = function(p, v)
-      return git.commit.create(root, render.message(v.title, p.data.kept_body), { amend = amend })
+      return git.commit.create(root, message_of(p, v), { amend = amend })
     end,
     show = function(_, commit)
       act.notice(("%s %s %s"):format(amend and "Amended" or "Committed", commit.short_sha, commit.subject))
@@ -197,6 +230,7 @@ end
 ---@return gg.ui.Screen|nil
 function M.message(ctx, opts)
   local saved = false
+  local body = body_box(ctx)
   ---@type gg.ui.CreateDef
   local def = {
     kind = "commit",
@@ -206,7 +240,7 @@ function M.message(ctx, opts)
     entity = "Body",
     title = { placeholder = "subject · what the commit does, in one line" },
     fields = {},
-    body = { filetype = "markdown", placeholder = "body · why, and anything worth knowing (optional)" },
+    body = body,
     side = { title = #opts.commits == 1 and "What the commit holds" or "What the commits hold" },
     submit_label = "Save",
     busy_label = "saving…",
@@ -221,7 +255,7 @@ function M.message(ctx, opts)
     end,
     hints = function(p)
       return {
-        { key = p:key("create_next_field"), desc = "Next box" },
+        { key = p:key("create_next_field"), desc = body and "Next box" or "Message ⇄ changes" },
         { key = p:key("create_cancel"), desc = "Cancel" },
       }
     end,
@@ -238,7 +272,7 @@ function M.message(ctx, opts)
       local function redraw()
         local width = p:side_width()
         if groups and width then
-          p:set_side(render.side(groups, width), { title_right = render.side_label(groups) })
+          p:set_side(render.side(groups, width, kept_note(p)), { title_right = render.side_label(groups) })
         end
       end
       p.group:on_close(function()
@@ -246,16 +280,14 @@ function M.message(ctx, opts)
           vim.schedule(opts.on_cancel)
         end
       end)
+      set_message(p, opts.message)
+      p:mark_clean()
       groups = commit_groups(p, ctx.root, opts.commits, redraw)
       redraw()
       p:on_resize(redraw)
-      local subject, body = render.split(opts.message or "")
-      p:set_title(subject)
-      p:set_body(body)
-      p:mark_clean()
       counter()
       p:focus("title")
-      pcall(vim.api.nvim_win_set_cursor, p.title_float.win, { 1, #subject })
+      pcall(vim.api.nvim_win_set_cursor, p.title_float.win, { 1, #p:title() })
     end,
     validate = function(_, v)
       if v.title == "" then
@@ -263,9 +295,9 @@ function M.message(ctx, opts)
       end
       return nil
     end,
-    submit = function(_, v)
+    submit = function(p, v)
       saved = true
-      return git.task.resolved(render.message(v.title, v.description))
+      return git.task.resolved(message_of(p, v))
     end,
     show = function(_, message)
       opts.on_save(message)

@@ -1447,6 +1447,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         icons = false,       -- file icons (mini.icons or nvim-web-devicons)
       },
       git = {                -- the git screens with GitLab (|gg-ui-git-gitlab|)
+        commit_body = false,        -- true: a box for the message's body in
+                                    -- the commit and rebase message popups
+                                    -- (|gg-ui-git-commit|)
         offer_merge_request = true, -- after a branch's first push without
                                     -- a merge request: offer to create one
         log_pipelines = false,      -- the log shows each commit's pipeline
@@ -2139,7 +2142,12 @@ Git screens                                                      *gg-ui-git*
     its border.
     `ca` amends: the popup starts with HEAD's subject and shows what the
     commit holds: the staged changes and what is already in the commit
-    (nothing needs to be staged). The commit's body is kept as it is.
+    (nothing needs to be staged).
+    There is no box for the message's body. A body that is there already
+    (an amend, a reword or a squash in a rebase, |gg-ui-git-rebase|) is kept
+    as it is, and the changes say so on their first line. With
+    `git = { commit_body = true }` in |gg.ui.setup()| these popups have a box
+    for it, between the message and the changes in the `<Tab>` order.
 
     Diff viewer                                              *gg-ui-git-diff*
     The viewer of |gg-ui-review| without the GitLab parts: unstaged changes
@@ -2354,7 +2362,8 @@ Git screens                                                      *gg-ui-git*
       `S`           start; `q` back (asks when the plan has changes)
     Messages are written before the rebase starts, in the commit popup
     with the commits' changes beside it: a reword starts from the commit's
-    message, a squash from the messages of the commits it combines. `⇡`
+    message, a squash from the messages of the commits it combines (the
+    first subject to change, the rest is the body: |gg-ui-git-commit|). `⇡`
     marks a commit on the branch's upstream: starting a plan that
     rewrites one asks first. Local changes are stashed for the rebase and
     restored after. A range with merge commits is refused. A conflict

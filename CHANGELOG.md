@@ -91,6 +91,10 @@
   many files may conflict. New `gg.git.log.files` and
   `gg.git.diff.files` (the files changed with their line counts, without
   the diffs).
+- New option `git.commit_body` (default false): a box for the message's
+  body in the commit popup and in the rebase's reword and squash popups
+  (`:help gg-ui-git-commit`). Without it the reword and squash popups no
+  longer show the body either; one that is there is kept.
 - New option `confirm_close` (default false): `q` on the last screen and `Q`
   ask "Close gg?" first.
 - Editing in the review's diff (`:help gg-ui-review-edit`): `gL` (new

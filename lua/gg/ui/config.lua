@@ -197,6 +197,7 @@ M.WINDOW = "tab"
 ---@field icons boolean file icons from mini.icons or nvim-web-devicons, when installed
 
 ---@class gg.ui.GitConfig
+---@field commit_body boolean the commit popup and the rebase's message popup have a box for the message's body (without it a body that is there is kept)
 ---@field offer_merge_request boolean after the first push of a branch without a merge request, offer to create one
 ---@field log_window "tab"|"current"|"split"|"vsplit"|"float"|nil where `:GG log` opens, when not where `window` says
 ---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
@@ -444,6 +445,7 @@ local function defaults()
       icons = false,
     },
     git = {
+      commit_body = false,
       offer_merge_request = true,
       log_pipelines = false,
       fetch_prune = false,
@@ -577,7 +579,7 @@ local function check_git(g)
   if type(g) ~= "table" then
     return fail("git", "must be a table")
   end
-  local known = { offer_merge_request = true, log_pipelines = true, log_window = true, fetch_prune = true }
+  local known = { commit_body = true, offer_merge_request = true, log_pipelines = true, log_window = true, fetch_prune = true }
   for k, v in pairs(g) do
     if not known[k] then
       return fail("git." .. tostring(k), "unknown option")

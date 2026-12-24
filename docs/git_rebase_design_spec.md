@@ -229,6 +229,9 @@ commit popup (`gg.ui.git.commit`, same layout and keys) with:
   line; side pane: the combined changes. Cancelling the popup leaves the
   row as it was.
 - A squash whose target is a reword row writes one message for both.
+- The popup shows the subject; the rest of the message is kept as it is.
+  With the option `git.commit_body` it has a box of its own
+  (`docs/git_commit_design_spec.md`).
 
 ## The rebase in progress (status view)
 

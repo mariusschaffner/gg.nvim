@@ -2,8 +2,8 @@
 
 The commit message is written in a popup in the design of the creation
 popups (`docs/creation-views-spec.md`, the K4 popup): `gg.ui.create.popup`
-driven by the definition in `gg.ui.git.commit.view`, without a body and
-with a pane of what the commit takes. It is a screen of the git stack, on
+driven by the definition in `gg.ui.git.commit.view`, without a body (unless
+the option `git.commit_body` is on) and with a pane of what the commit takes. It is a screen of the git stack, on
 top of the status view.
 
 ## Opening
@@ -54,9 +54,13 @@ float (one line) on top, the changes below it, as wide, over the rest.
 
 - The cursor starts in the message, in insert mode (for an amend at the
   end of the commit's subject).
-- There is no body. An amend keeps the commit's body as it is; the changes
-  pane says so on its first line: `The message's body (2 lines) stays as it
-  is`.
+- There is no body by default. An amend keeps the commit's body as it is;
+  the changes pane says so on its first line: `The message's body (2 lines)
+  stays as it is`. The rebase's reword and squash popups do the same.
+- With `git.commit_body = true` all of them have a body box (optional,
+  markdown) between the message and the changes; an amend, a reword and a
+  squash fill it with the body there is. The hints and the submit state are
+  on its border, and `<Tab>` goes through the three.
 - `<Tab>` / `<S-Tab>` (normal mode; in the message also in insert mode),
   `<CR>` in the message: between the message and the changes.
 - `<C-s>` (normal and insert mode) commits. Without a message it refuses:

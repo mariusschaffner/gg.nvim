@@ -170,7 +170,10 @@ local function write_message(subject, body)
   local p = popup()
   vim.cmd("stopinsert")
   vim.api.nvim_buf_set_lines(p.title.buf, 0, -1, false, { subject })
-  vim.api.nvim_buf_set_lines(p.body.buf, 0, -1, false, body or {})
+  eq(p.body ~= nil, body ~= nil) -- a box only with `git.commit_body`
+  if body then
+    vim.api.nvim_buf_set_lines(p.body.buf, 0, -1, false, body)
+  end
   keys("<C-s>")
   H.wait_for(function()
     return popup() == nil
@@ -298,7 +301,32 @@ T["editor: the pane shows the resulting commit and what may conflict"] = functio
   eq(pane():find("Drops the changes to 1 file", 1, true) ~= nil, true)
 end
 
+T["editor: without git.commit_body a reword and a squash keep the body"] = function()
+  H.git(root, { "commit", "-q", "--amend", "-m", "add d\n\nits body" })
+  local v = log()
+  local e = editor_on(v, "first commit")
+  on(e, "add d")
+  keys("r")
+  H.wait_for(function()
+    return popup() ~= nil and lines(popup().title.buf)[1] == "add d"
+  end)
+  eq(table.concat(lines(popup().side.buf), "\n"):find("The message's body (1 line) stays as it is", 1, true) ~= nil, true)
+  write_message("Add D")
+  -- a squash: the subject to change, the other commit's message is the body
+  on(e, "change a")
+  keys("s")
+  write_message("A and B")
+  keys("S")
+  H.wait_for(function()
+    return done() and subjects()[1] == "Add D"
+  end, 6000)
+  eq(subjects(), { "Add D", "A and B", "first commit" })
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B" }))), "Add D\n\nits body")
+  eq(vim.trim((H.git(root, { "log", "-1", "--format=%B", "HEAD~1" }))), "A and B\n\nchange a")
+end
+
 T["editor: reword and squash messages are written in the commit popup"] = function()
+  config.setup({ git = { commit_body = true } })
   local v = log()
   local e = editor_on(v, "first commit")
   on(e, "add b")
@@ -324,7 +352,7 @@ T["editor: reword and squash messages are written in the commit popup"] = functi
   -- now for real
   on(e, "add d")
   keys("s")
-  write_message("A and D")
+  write_message("A and D", {})
   eq(vim.startswith(at(e, "add d"), " squash  ┃"), true)
   eq(has(e, "A and D"), true)
   keys("S")

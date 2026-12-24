@@ -131,6 +131,7 @@ beside it, `:edit` over it and come back with `<C-o>`. Keys that belong together
   of a file's inline diff, or the lines selected in visual mode. `S` / `U` stage or unstage everything.
 - `cc` commits in a popup like the creation popups: the one-line commit message (with its length) and below it the
   staged files and their diffs. `ca` amends, starting from the last commit's subject (its body is kept).
+  `require("gg.ui").setup({ git = { commit_body = true } })` adds a box for the message's body.
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
 - `Zz` stashes the file, the selected files or a section (`Za` / `Zp` / `Zd` apply / pop / drop a stash, `Zb` a branch from it, `Zr` renames it), `bb` the branches (`dc` compares one with the current branch, `dw` with any other, `bc` deletes the merged and gone ones), `l` the log (on a file: its history), `B` blame, `f` / `p` / `P` fetch, pull

@@ -121,7 +121,8 @@ lua/gg/
                       upstream (the commits not pushed / not pulled),
                       status/, log/, branches/, blame/, commit/ (pure
                       model/render + view each; the commit popup is a
-                      ui/create popup without a body, with a read-only
+                      ui/create popup, its body only with the option
+                      `git.commit_body`, with a read-only
                       pane of the changes), rebase/ (init:
                       entry points and quick actions; view: the rebase
                       editor and its pane of what changes; model,

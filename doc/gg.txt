@@ -1758,14 +1758,22 @@ Detail views                                                    *gg-ui-detail*
     branch and the merge request's head are fetched when the tab is shown,
     nothing is checked out. When that is not possible the last line says why.
 
-    `i` / `<CR>` on such a file resolves the conflicts: after asking, the
-    source branch is checked out (when it is not the current one), brought
-    up to date, and the target branch is merged into it; the files in
-    conflict open in the merge layout (|gg-ui-git-resolve|) on that file. A
-    merge of the branch that already stopped is gone on with. Once every
-    file is resolved it offers to commit the merge and push the branch; `n`
-    leaves the merge in progress (`:GG continue`, `:GG abort`). A fork's
-    merge request is refused: its branch cannot be pushed from here. `gd`
+    `i` / `<CR>` on such a file resolves the conflicts. A menu asks how:
+      `m`   merge the target branch into the source branch
+      `r`   rebase the source branch onto the target branch
+    The source branch is checked out (when it is not the current one) and
+    brought up to date first; the files in conflict then open in the merge
+    layout (|gg-ui-git-resolve|) on that file. A merge or rebase of the
+    branch that already stopped is gone on with, without the menu.
+
+    Once every file is resolved, a merge offers to commit it and push the
+    branch. A rebase offers to continue: it may stop again at a later
+    commit, and at its end it offers a force push, refused when the branch
+    on GitLab has commits that were not rebased. Local changes are stashed
+    for the rebase and restored after it. A branch that contains merge
+    commits can only be merged. Answering `n` leaves the merge or rebase in
+    progress (`:GG continue`, `:GG abort`, or `i` again). A fork's merge
+    request is refused: its branch cannot be pushed from here. `gd`
     opens the review of such a file too (pick it in the files pane).
 
     Review                                                      *gg-ui-review*

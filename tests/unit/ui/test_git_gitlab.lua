@@ -7,6 +7,7 @@ local MR = require("tests.support.mr_data")
 local X = require("tests.support.detail_data")
 local config = require("gg.ui.config")
 local gitlab = require("gg.ui.git.gitlab")
+local menu = require("gg.ui.components.menu")
 local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
 
@@ -417,9 +418,9 @@ end
 -- ------------------------------------------ the conflicts of a merge request
 
 -- `root` is a clone of a GitLab project where feat/x and main both changed
--- a.txt; main is checked out. Returns the merge request and the bare
--- repository.
-local function conflicted_mr()
+-- a.txt; main is checked out. With `twice` feat/x changed it in two commits.
+-- Returns the merge request and the bare repository.
+local function conflicted_mr(twice)
   H.fake()
   local up = H.git_repo({ bare = true })
   table.insert(extra, up)
@@ -431,6 +432,10 @@ local function conflicted_mr()
   H.write(root, "a.txt", { "feat" })
   H.write(root, "b.txt", { "b feat" })
   local sha = H.commit_all(root, "feat")
+  if twice then
+    H.write(root, "a.txt", { "feat again" })
+    sha = H.commit_all(root, "feat again")
+  end
   H.git(root, { "push", "-q", "lab", "feat/x", "feat/x:refs/merge-requests/88/head" })
   H.git(root, { "switch", "-q", "main" })
   H.git(root, { "branch", "-q", "-D", "feat/x" })
@@ -447,8 +452,8 @@ local function conflicted_mr()
   end
 end
 
-local function with_conflicted_mr(fn)
-  local mr, up, undo = conflicted_mr()
+local function with_conflicted_mr(fn, twice)
+  local mr, up, undo = conflicted_mr(twice)
   local ok, err = pcall(fn, mr, up)
   undo()
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
@@ -464,6 +469,24 @@ local function resolve(mr, path)
     open("gg.ui.git.log.view", {})
   end
   gitlab.resolve_conflicts(mr, X.HOST, X.PROJECT, { cwd = root, stack = s, cfg = config.get(), path = path })
+end
+
+-- wait for the menu "merge or rebase", then press `key` in it
+local function choose(key)
+  H.wait_for(function()
+    return menu.current() ~= nil
+  end, 5000)
+  local m = menu.current()
+  local shown = table.concat(lines(m.buf), "\n")
+  keys(key)
+  return m.title, shown
+end
+
+-- write a.txt, mark it resolved, and let the conflicts load again
+local function settle(text)
+  H.write(root, "a.txt", { text })
+  H.git(root, { "add", "a.txt" })
+  s:top():reload()
 end
 
 local function resolve_open()
@@ -485,22 +508,21 @@ end
 T["resolve: checks out, merges, opens the merge layout; commits and pushes at the end"] = function()
   with_conflicted_mr(function(mr, up)
     local asked = {}
-    local reply = "n"
     vim.ui.input = function(o, cb)
       table.insert(asked, o.prompt)
-      cb(reply)
+      cb("y")
     end
-    -- no: nothing happens
+    -- the menu dismissed: nothing happens
     resolve(mr, "a.txt")
-    H.wait_for(function()
-      return #asked == 1
-    end, 5000)
-    eq(asked[1], "Check out feat/x and merge lab/main into it to resolve the conflicts? [y/N]: ")
+    local title, shown = choose("<Esc>")
+    eq(title, "Resolve the conflicts of !88")
+    eq(shown:find("Merge lab/main into feat/x (checks out feat/x)", 1, true) ~= nil, true)
+    eq(shown:find("Rebase feat/x onto lab/main, needs a force push (checks out feat/x)", 1, true) ~= nil, true)
     H.flush(30)
     eq(H.await(require("gg.git").refs.current(root)), "main")
-    -- yes
-    reply = "y"
+    -- merge
     resolve(mr, "a.txt")
+    choose("m")
     resolve_open()
     eq(H.await(require("gg.git").refs.current(root)), "feat/x")
     -- left and opened again: the merge goes on, nothing is asked
@@ -515,9 +537,7 @@ T["resolve: checks out, merges, opens the merge layout; commits and pushes at th
     s.screens[1].reload = function()
       reloaded = true
     end
-    H.write(root, "a.txt", { "both" })
-    H.git(root, { "add", "a.txt" })
-    s:top():reload()
+    settle("both")
     H.wait_for(function()
       return has_notice("Pushed feat/x to lab")
     end, 5000)
@@ -550,15 +570,96 @@ T["resolve: a local branch that went its own way is left alone"] = function()
     H.git(root, { "switch", "-q", "-c", "feat/x", "main~1" })
     H.write(root, "own.txt", "x")
     local own = H.commit_all(root, "own")
+    for key, notice in pairs({ m = "Merge failed", r = "Rebase failed" }) do
+      resolve(mr)
+      choose(key)
+      H.wait_for(function()
+        return has_notice(notice)
+      end, 5000)
+      eq(head_sha(), own)
+      eq(s:depth(), 1)
+    end
+  end)
+end
+
+T["resolve: rebases instead, stop by stop; force-pushes at the end"] = function()
+  with_conflicted_mr(function(mr, up)
+    local asked = {}
+    vim.ui.input = function(o, cb)
+      table.insert(asked, o.prompt)
+      cb("y")
+    end
+    resolve(mr, "a.txt")
+    choose("r")
+    resolve_open()
+    local first = s:top()
+    -- left and opened again: the rebase goes on, without the menu
+    s:pop()
+    resolve(mr, "a.txt")
+    H.wait_for(function()
+      return s:depth() == 2 and s:top() ~= first
+    end, 5000)
+    eq({ menu.current(), #asked }, { nil, 0 })
+    resolve_open()
+    H.flush(50)
+    -- the first commit: on to the second, which is in conflict too
+    first = s:top()
+    settle("one")
+    H.wait_for(function()
+      return s:depth() == 2 and s:top() ~= first
+    end, 5000)
+    eq(asked, { "All conflicts resolved. Continue the rebase? [y/N]: " })
+    resolve_open()
+    H.flush(50)
+    settle("two")
+    H.wait_for(function()
+      return has_notice("Force-pushed feat/x to lab")
+    end, 5000)
+    eq(asked[3], "Rebased feat/x. Force-push it? This replaces its commits on GitLab [y/N]: ")
+    eq({ s:depth(), #asked }, { 1, 3 })
+    -- a straight history on top of main
+    eq(H.git(up, { "log", "--format=%s", "main..feat/x" }), "feat again\nfeat\n")
+    eq(H.git(up, { "merge-base", "main", "feat/x" }), H.git(up, { "rev-parse", "main" }))
+    eq(H.git(up, { "show", "feat/x:a.txt" }), "two\n")
+  end, true)
+end
+
+T["resolve: the rebase is not pushed over commits it did not start from"] = function()
+  with_conflicted_mr(function(mr, up)
     vim.ui.input = function(_, cb)
       cb("y")
     end
-    resolve(mr)
+    resolve(mr, "a.txt")
+    choose("r")
+    resolve_open()
+    H.flush(50)
+    -- somebody pushes, and it is fetched, while the rebase waits
+    local tree = vim.trim((H.git(root, { "rev-parse", mr.sha .. "^{tree}" })))
+    local theirs = vim.trim((H.git(root, { "commit-tree", tree, "-p", mr.sha, "-m", "theirs" })))
+    H.git(root, { "push", "-q", "lab", theirs .. ":refs/heads/feat/x" })
+    settle("both")
     H.wait_for(function()
-      return has_notice("Merge failed")
+      return has_notice("Not pushed: lab/feat/x has commits that were not rebased")
     end, 5000)
-    eq(head_sha(), own)
-    eq(s:depth(), 1)
+    eq(vim.trim((H.git(up, { "rev-parse", "feat/x" }))), theirs)
+  end)
+end
+
+T["resolve: a branch with merges is not rebased"] = function()
+  with_conflicted_mr(function(mr)
+    H.git(root, { "switch", "-q", "-c", "feat/x", "lab/feat/x" })
+    H.git(root, { "switch", "-q", "-c", "side", "main~1" })
+    H.write(root, "side.txt", "s")
+    H.commit_all(root, "side")
+    H.git(root, { "switch", "-q", "feat/x" })
+    H.git(root, { "merge", "-q", "--no-edit", "side" })
+    local at = head_sha()
+    resolve(mr)
+    choose("r")
+    H.wait_for(function()
+      return has_notice("feat/x contains merge commits")
+    end, 5000)
+    eq(head_sha(), at)
   end)
 end
 

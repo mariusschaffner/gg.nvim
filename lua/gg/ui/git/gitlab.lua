@@ -531,13 +531,18 @@ end
 ---@field cwd? string default: the working directory
 ---@field stack gg.ui.Stack the conflicts are pushed on it
 ---@field cfg gg.ui.Config
+---@field area? gg.ui.Area where the screen is, for the menu
 
---- Resolve the conflicts of merge request `mr` with its target branch: the
---- target is merged into the source branch in the local repository (asks
---- first; checks the source branch out when it is not the current one) and
---- the files in conflict open in the merge layout, on `opts.path`. A merge
---- or rebase of the source branch that already stopped is gone on with.
---- Once all are resolved, offers to commit the merge and push it.
+--- Resolve the conflicts of merge request `mr` with its target branch in the
+--- local repository. A menu asks how: merge the target into the source
+--- branch, or rebase the source branch onto the target. The source branch is
+--- checked out when it is not the current one, and the files in conflict open
+--- in the merge layout, on `opts.path`. A merge or rebase of the source
+--- branch that already stopped is gone on with, without the menu.
+---
+--- Once all are resolved, offers to commit the merge and push it, or to
+--- continue the rebase: it may stop again, at another commit, and offers a
+--- force push at its end.
 ---@param mr gg.MergeRequest
 ---@param host string
 ---@param project_path string
@@ -548,15 +553,60 @@ function M.resolve_conflicts(mr, host, project_path, opts)
     return not st:is_closed()
   end
   local root, remote, screen
+  local orig -- rebase: the commit the source branch was at before
+
+  local function pushed(ok)
+    if ok then
+      -- the screens below, and the merge request itself on top
+      st:changed("merge_request")
+      act.reload({ stack = st, alive = alive })
+    end
+  end
 
   local function push()
-    require("gg.ui.git.remote").push_to({ root = root, stack = st, alive = alive }, source, remote, false, function(ok)
-      if ok then
-        -- the screens below, and the merge request itself on top
-        st:changed("merge_request")
-        act.reload({ stack = st, alive = alive })
-      end
-    end)
+    require("gg.ui.git.remote").push_to({ root = root, stack = st, alive = alive }, source, remote, false, pushed)
+  end
+
+  -- after the rebase: replace the branch on GitLab, unless it has commits
+  -- the rebase did not start from
+  local function force_push()
+    local upstream = remote .. "/" .. source
+    if not orig then
+      return act.notice(("Rebased %s · push it from the status (:GG)"):format(source))
+    end
+    task
+      .run(function()
+        local up, err = git.log.get(root, upstream):await()
+        if not up then
+          return nil, err
+        end
+        local page, lerr = git.log.list(root, { rev = orig .. ".." .. up.sha, per_page = 1 }):await()
+        if not page then
+          return nil, lerr
+        end
+        return { sha = up.sha, moved = #page.items > 0 }
+      end)
+      :on_done(function(up, err)
+        if not alive() then
+          return
+        end
+        if err then
+          return act.refuse(act.failure("Push", err))
+        elseif up.moved then
+          return act.refuse(("Not pushed: %s has commits that were not rebased"):format(upstream))
+        end
+        confirm.ask(("Rebased %s. Force-push it? This replaces its commits on GitLab"):format(source), function()
+          require("gg.ui.git.remote").force_push({ root = root, stack = st, alive = alive }, source, remote, upstream, up.sha, pushed)
+        end)
+      end)
+  end
+
+  -- back to the merge request, when the conflicts are still on top
+  local function leave()
+    if screen and st:top() == screen then
+      st:pop()
+    end
+    screen = nil
   end
 
   -- everything is resolved and staged: commit the merge, push it
@@ -576,10 +626,7 @@ function M.resolve_conflicts(mr, host, project_path, opts)
           if res.stopped then
             return act.refuse(res.message or "The merge is not committed yet")
           end
-          -- back to the merge request
-          if screen and st:top() == screen then
-            st:pop()
-          end
+          leave()
           push()
         end,
       })
@@ -588,13 +635,68 @@ function M.resolve_conflicts(mr, host, project_path, opts)
     end)
   end
 
-  -- `rebasing`: going on with it is up to the status, as for any rebase
-  local function open(rebasing)
+  local function open(on_resolved)
     screen = require("gg.ui.git.resolve").open({ stack = st, cfg = opts.cfg, root = root }, {
       root = root,
       path = opts.path,
-      on_resolved = not rebasing and finish or nil,
+      on_resolved = on_resolved,
     })
+  end
+
+  -- everything at this commit is resolved and staged: on with the rebase
+  local rebased
+  local function continue_rebase()
+    confirm.ask("All conflicts resolved. Continue the rebase?", function()
+      act.run({
+        what = "Continue",
+        busy = "Continuing the rebase…",
+        stack = st,
+        alive = alive,
+        task = function()
+          return git.operation.continue(root)
+        end,
+        done = function(res, err)
+          if not err then
+            leave()
+            rebased(res)
+          end
+        end,
+      })
+    end, function()
+      act.notice("The rebase waits · `:GG continue` goes on with it, `:GG abort` undoes it")
+    end)
+  end
+
+  -- the rebase stopped or is over
+  function rebased(res)
+    if res.conflict then
+      act.notice(("The rebase stopped on a conflict: %s"):format(res.message or "resolve it to go on"))
+      return open(continue_rebase)
+    elseif res.stopped then
+      return act.refuse(("The rebase stopped: %s"):format(res.message or "see the status (:GG)"))
+    end
+    force_push()
+  end
+
+  -- fetch both branches and end on the source branch as it is on GitLab (or
+  -- ahead of it), so that the result can be pushed; inside a task
+  local function prepare(current)
+    local _, ferr = git.remote.fetch(root, { remote = remote, refspecs = { tracking(source, remote), tracking(target, remote) } }):await()
+    if ferr then
+      return nil, ferr
+    end
+    local upstream = remote .. "/" .. source
+    if current ~= source then
+      local exists = false
+      for _, b in ipairs(git.refs.list(root, { kinds = { "branch" } }):await() or {}) do
+        exists = exists or b.name == source
+      end
+      local _, serr = git.refs.switch(root, exists and source or upstream, { track = not exists or nil }):await()
+      if serr then
+        return nil, serr
+      end
+    end
+    return git.merge.start(root, { rev = upstream, ff = "only" }):await()
   end
 
   local function merge(current)
@@ -605,26 +707,9 @@ function M.resolve_conflicts(mr, host, project_path, opts)
       alive = alive,
       task = function()
         return task.run(function()
-          local _, ferr = git.remote.fetch(root, { remote = remote, refspecs = { tracking(source, remote), tracking(target, remote) } }):await()
-          if ferr then
-            return nil, ferr
-          end
-          local upstream = remote .. "/" .. source
-          if current ~= source then
-            local exists = false
-            for _, b in ipairs(git.refs.list(root, { kinds = { "branch" } }):await() or {}) do
-              exists = exists or b.name == source
-            end
-            local _, serr = git.refs.switch(root, exists and source or upstream, { track = not exists or nil }):await()
-            if serr then
-              return nil, serr
-            end
-          end
-          -- the branch as it is on GitLab (or ahead of it), so that the
-          -- merge can be pushed
-          local _, uerr = git.merge.start(root, { rev = upstream, ff = "only" }):await()
-          if uerr then
-            return nil, uerr
+          local _, err = prepare(current)
+          if err then
+            return nil, err
           end
           return git.merge.start(root, { rev = remote .. "/" .. target }):await()
         end)
@@ -634,11 +719,55 @@ function M.resolve_conflicts(mr, host, project_path, opts)
           return
         end
         if res.conflict then
-          return open(false)
+          return open(finish)
         elseif res.stopped then
           return act.refuse(("The merge stopped: %s"):format(res.message or "see the status (:GG)"))
         end
         confirm.ask(("%s merges without conflicts. Push %s?"):format(target, source), push)
+      end,
+    })
+  end
+
+  local function rebase(current)
+    local onto = remote .. "/" .. target
+    act.run({
+      what = "Rebase",
+      busy = ("Fetching %s and %s…"):format(source, target),
+      stack = st,
+      alive = alive,
+      task = function()
+        return task.run(function()
+          local _, err = prepare(current)
+          if err then
+            return nil, err
+          end
+          local range, rerr = git.rebase.range(root, { upstream = onto }):await()
+          if not range then
+            return nil, rerr
+          end
+          if #range.merges > 0 then
+            return nil, git.errors.new("validation", ("%s contains merge commits, gg rebases straight histories only: merge instead"):format(source))
+          end
+          local status, serr = git.status.get(root, { untracked = "no" }):await()
+          if not status then
+            return nil, serr
+          end
+          local steps = {}
+          for i = #range.commits, 1, -1 do
+            local c = range.commits[i]
+            table.insert(steps, { action = "pick", sha = c.sha, subject = c.subject })
+          end
+          if #steps == 0 then
+            return nil, git.errors.new("validation", ("every commit of %s is already in %s"):format(source, onto))
+          end
+          orig = range.head
+          return git.rebase.start(root, { steps = steps, upstream = onto, autostash = #status.entries > 0 }):await()
+        end)
+      end,
+      done = function(res, err)
+        if not err then
+          rebased(res)
+        end
       end,
     })
   end
@@ -677,20 +806,36 @@ function M.resolve_conflicts(mr, host, project_path, opts)
         local noun = op.kind:gsub("_", "-")
         if op.branch ~= source or (op.kind ~= "merge" and op.kind ~= "rebase") then
           return act.refuse(("A %s is in progress on %s: finish or abort it first (:GG)"):format(noun, op.branch or "a detached HEAD"))
-        elseif r.conflicts > 0 then
-          return open(op.kind == "rebase")
-        elseif op.kind == "merge" then
-          return finish()
         end
-        return act.refuse("The rebase has no conflicts left: go on with it in the status (:GG)")
+        local go_on = finish
+        if op.kind == "rebase" then
+          orig = op.rebase.orig_head
+          go_on = continue_rebase
+        end
+        if r.conflicts > 0 then
+          return open(go_on)
+        end
+        return go_on()
       elseif r.conflicts > 0 then
         return act.refuse("The working directory has files in conflict already: resolve them first (:GG)")
       end
-      local into = r.current == source and ("Merge %s/%s into %s"):format(remote, target, source)
-        or ("Check out %s and merge %s/%s into it"):format(source, remote, target)
-      confirm.ask(into .. " to resolve the conflicts?", function()
-        merge(r.current)
-      end)
+      local first = r.current == source and "" or (" (checks out %s)"):format(source)
+      confirm.menu(("Resolve the conflicts of !%d"):format(mr.iid), {
+        {
+          key = "m",
+          label = ("Merge %s/%s into %s%s"):format(remote, target, source, first),
+          run = function()
+            merge(r.current)
+          end,
+        },
+        {
+          key = "r",
+          label = ("Rebase %s onto %s/%s, needs a force push%s"):format(source, remote, target, first),
+          run = function()
+            rebase(r.current)
+          end,
+        },
+      }, opts.area)
     end)
 end
 

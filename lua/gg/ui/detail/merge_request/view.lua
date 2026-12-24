@@ -945,6 +945,7 @@ function View:resolve(path)
     path = path,
     stack = self.ctx.stack,
     cfg = self.ctx.cfg,
+    area = self.h:area(),
   })
 end
 

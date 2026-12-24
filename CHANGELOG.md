@@ -29,9 +29,9 @@
 - `<CR>` on a file in the Changes tab of a merge request opens the review
   with that file alone; `gd` opens it with every file.
 - The Changes tab of a merge request marks the files in conflict with a
-  badge, and `i` on one resolves them: the target branch is merged into the
-  source branch in your clone (asks first), the conflicts open in the merge
-  layout, and once they are resolved gg offers to commit and push (`:help
+  badge, and `i` on one resolves them in your clone: a menu asks whether to
+  merge the target branch or to rebase onto it, the conflicts open in the
+  merge layout, and once they are resolved gg offers to push (`:help
   gg-ui-detail-mr-conflicts`). New in the git layer: `gg.git.merge.start()`
   and `gg.git.merge.conflicts()`.
 - The merge requests table has a State badge in place of the diff bar:

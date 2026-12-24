@@ -198,8 +198,8 @@ Detail views open over the picker and over each other; `q` goes back, `Q` closes
   progress by workflow label (`WF:Doing` / `WF:Done`).
 - **Merge request**: a readiness strip (pipeline, conflicts, review, threads, draft), description with cards for the
   issues it closes, activity, changes, commits and its pipelines (live). `gp` opens the newest pipeline. Files in
-  conflict with the target branch have a badge in the changes (found in your local clone, git 2.38+); `i` on one merges
-  the target into the source branch, opens the conflicts, and offers to commit and push once they are resolved.
+  conflict with the target branch have a badge in the changes (found in your local clone, git 2.38+); `i` on one asks
+  whether to merge the target or rebase onto it, opens the conflicts, and offers to push once they are resolved.
 - **Review** (`gd` in a merge request): the diff one file at a time with its threads under their lines. `i` comments
   on a line, a visual selection or (in the files pane) the whole file; comments are pending until `gs` submits the
   review (comment, approve or request changes). `za` / `zA` expand unchanged lines, `gx` marks a file viewed.

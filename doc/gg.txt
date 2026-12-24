@@ -1511,6 +1511,9 @@ Dashboard                                                    *gg-ui-dashboard*
     It shows what is cloned, not every project you are a member of. A
     clone's project is what its remote points to; folders are searched 5
     levels deep. A repository that is not on GitLab only has git's part.
+    - A tile is named like the project, without its groups; two of the same
+      name have their group beside it, two clones of one project their
+      folder.
     - A tile has the branch, the changed files and the commits ahead and
       behind (as of the last fetch); the commits per day of the last two
       weeks, the age of the last one and the stages of the branch's latest

@@ -259,7 +259,7 @@ function View:_windows()
       return layout.offset({ filter = rects[1], wall = wall }, area.row, area.col)
     end,
   })
-  self.filter_float = self.group:add({ name = "filter", title = " Filter ", footer = " ", filetype = "gg_ui_filter", win_opts = { wrap = false } })
+  self.filter_float = self.group:add({ name = "filter", title = " Filter ", footer = "", filetype = "gg_ui_filter", win_opts = { wrap = false } })
   self.wall_float = self.group:add({ name = "wall", enter = true, border = "none", filetype = "gg_ui_dashboard", win_opts = WALL_WIN_OPTS })
   float.name(self.wall_float.buf, "gg dashboard")
   vim.bo[self.wall_float.buf].modifiable = false
@@ -371,18 +371,17 @@ function View:_watch()
   })
 end
 
--- the filter's border: its keys while it has the focus, else the help (the
--- tiles have room for their own keys only)
+-- the filter's border: its keys, while it has the focus
 ---@private
 function View:_filter_footer(focused)
   local out = {}
-  for _, h in ipairs(focused and { { "filter_submit", "To the projects" }, { "filter_clear", "Clear" } } or { { "refresh", "Reload" }, { "help", "Help" } }) do
+  for _, h in ipairs(focused and { { "filter_submit", "To the projects" }, { "filter_clear", "Clear" } } or {}) do
     local key = keymap.first(self.keys[h[1]])
     if key then
       table.insert(out, { key = key, desc = h[2] })
     end
   end
-  float.set_text(self.filter_float.win, { footer = #out > 0 and hint.chunks(out) or " " })
+  float.set_text(self.filter_float.win, { footer = #out > 0 and hint.chunks(out) or "" })
 end
 
 --- What the menus and the help need.

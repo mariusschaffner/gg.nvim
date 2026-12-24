@@ -83,7 +83,7 @@ local SIGIL = { merge_request = "!", issue = "#", work_item = "#", epic = "&" }
 ---@field id string
 ---@field kind "project"|"others"
 ---@field name string
----@field note string|nil the folder, for a second clone of a project
+---@field note string|nil what tells it from another of the same name: the group, or the folder of a second clone
 ---@field project gg.ui.dashboard.Project|nil
 ---@field items gg.ui.dashboard.Item[]
 ---@field level "failed"|"waiting"|"own"|"none" what its count is coloured by
@@ -209,11 +209,26 @@ function M.activity(times, now)
   return out
 end
 
---- What the wall calls a project: its GitLab path, else its folder.
----@param p gg.ui.dashboard.Project
----@return string
-function M.name(p)
+-- a project's GitLab path, else its folder
+local function path_of(p)
   return p.target and p.target.project or p.folder
+end
+
+--- What the wall calls a project: the last part of its path, without the
+--- groups.
+---@param path string
+---@return string
+function M.name(path)
+  return path:match("[^/]+$") or path
+end
+
+-- how often each value is in `list`, whatever its case
+local function count(list)
+  local out = {}
+  for _, s in ipairs(list) do
+    out[s:lower()] = (out[s:lower()] or 0) + 1
+  end
+  return out
 end
 
 ---@param query string|nil
@@ -257,9 +272,10 @@ end
 ---@return gg.ui.dashboard.Wall
 function M.wall(projects, items, query)
   local toks = tokens(query)
-  local clones, tiles, others, unknown = {}, {}, {}, false
+  local tiles, others, unknown = {}, {}, false
+  local paths = vim.tbl_map(path_of, projects)
+  local clones, namesakes = count(paths), count(vim.tbl_map(M.name, paths))
   for _, p in ipairs(projects) do
-    clones[M.name(p):lower()] = (clones[M.name(p):lower()] or 0) + 1
     unknown = unknown or p.target == nil
   end
   local homeless = {}
@@ -274,13 +290,20 @@ function M.wall(projects, items, query)
         table.insert(mine, it)
       end
     end
-    local name = M.name(p)
+    local path = path_of(p)
+    local name = M.name(path)
     if named(name, toks) then
+      local note
+      if p.target and clones[path:lower()] > 1 then
+        note = p.folder
+      elseif namesakes[name:lower()] > 1 then
+        note = path:match("^(.+)/[^/]+$")
+      end
       table.insert(tiles, {
         id = p.root,
         kind = "project",
         name = name,
-        note = p.target and clones[name:lower()] > 1 and p.folder or nil,
+        note = note,
         project = p,
         items = mine,
         level = level_of(mine, p.pipeline),
@@ -300,7 +323,7 @@ function M.wall(projects, items, query)
   local shown = #tiles
   -- (while a project is not known yet, its items would show up here first)
   for _, it in ipairs(not unknown and items or {}) do
-    if homeless[it] and named(it.project or "", toks) then
+    if homeless[it] and named(M.name(it.project or ""), toks) then
       table.insert(others, it)
     end
   end

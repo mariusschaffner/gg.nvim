@@ -110,14 +110,14 @@ T["wall: failed first, then what waits, then the newest commit; the rest apart"]
     project("notes", { last = 99, target = false }),
   }
   local wall = model.wall(list, items, "")
-  eq(names(wall), { "INFRA/ops", "tools/sub/docs", "notes", "web/portal", "web/api", "Other projects" })
+  eq(names(wall), { "ops", "docs", "notes", "portal", "api", "Other projects" })
   eq({ wall.shown, wall.total, #wall.tiles[1].items, wall.tiles[1].level, wall.tiles[2].level }, { 5, 5, 4, "failed", "waiting" })
   -- the branch's own pipeline failed
   list[1].pipeline = { status = "failed" }
-  eq(vim.list_slice(names(model.wall(list, items, "")), 1, 2), { "web/api", "INFRA/ops" })
+  eq(vim.list_slice(names(model.wall(list, items, "")), 1, 2), { "api", "ops" })
   -- only their own merge request: no reason to be ahead of the others
   local own = model.wall({ project("a", { last = 5 }), project("infra/ops", { last = 1 }) }, model.inbox(D.HOST, {}, mrs(2), {}), "")
-  eq({ names(own), own.tiles[2].level }, { { "a", "infra/ops" }, "own" })
+  eq({ names(own), own.tiles[2].level }, { { "a", "ops" }, "own" })
   -- while a project is not known, nothing is said to be elsewhere
   list[2].target = nil
   eq(vim.tbl_contains(names(model.wall(list, items, "")), "Other projects"), false)
@@ -126,14 +126,24 @@ end
 T["wall: the filter looks at names, every word of it; a second clone is told apart"] = function()
   local items = model.inbox(D.HOST, todos(), {}, {})
   local list = { project("web/api"), project("web/portal"), project("infra/ops") }
-  eq(names(model.wall(list, items, "WEB")), { "web/api", "web/portal" })
-  eq(names(model.wall(list, items, "web port")), { "web/portal" })
+  eq(names(model.wall(list, items, "P")), { "ops", "api", "portal" })
+  eq(names(model.wall(list, items, "tal port")), { "portal" })
+  eq(names(model.wall(list, items, "web")), {}) -- (the groups are not shown)
   eq(names(model.wall(list, items, "charts")), { "Other projects" })
   eq(model.wall(list, items, "charts").shown, 0)
   eq(names(model.wall(list, items, "nope")), {})
   local again = project("web/api", { root = "/w/api-2", folder = "api-2" })
   local wall = model.wall({ list[1], again }, {}, "")
   eq({ wall.tiles[1].note, wall.tiles[2].note }, { "api-2", "web/api" })
+  eq({ wall.tiles[1].name, wall.tiles[2].name }, { "api", "api" })
+  -- two projects of the same name: by their group, one without a group has none
+  wall = model.wall({ project("a/web/API"), project("b/api"), project("api"), project("a/web/ui") }, {}, "")
+  eq(
+    vim.tbl_map(function(t)
+      return { t.name, t.note or false }
+    end, wall.tiles),
+    { { "API", "a/web" }, { "ui", false }, { "api", false }, { "api", "b" } }
+  )
 end
 
 T["places: columns by width, the other projects take what is left; moving"] = function()
@@ -191,7 +201,7 @@ T["render: a tile per project, every line as wide as the wall"] = function()
   ops.git.branch, ops.git.changed, ops.git.ahead, ops.git.behind = "feat/x", 2, 1, 3
   local d, spots = draw({ ops, project("web/api", { pipeline = false, last = D.NOW - 15 * 86400 }) }, items)
   eq(vim.list_slice(d.lines, 1, 8), {
-    "╭─ infra/ops ──────────────────────────  4  ─╮ ╭─ web/api ───────────────────────────────────╮",
+    "╭─ ops ────────────────────────────────  4  ─╮ ╭─ api ───────────────────────────────────────╮",
     "│ feat/x                     2 changed ↑1 ↓3 │ │ main                                  clean │",
     "│ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁  last commit 2h         ✓ ✗ │ │ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁  last commit 2w            — │",
     "│                                            │ │                                             │",

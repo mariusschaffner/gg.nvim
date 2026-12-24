@@ -99,13 +99,13 @@ local function open(over)
   return ready(v)
 end
 
-local ORDER = { "infra/ops", "tools/sub/docs", "web/api", "notes", "Other projects" }
+local ORDER = { "ops", "docs", "api", "notes", "Other projects" }
 
 T["the projects of a folder, with git's and GitLab's part"] = function()
   local v = open()
   eq(names(v), ORDER)
   local all = text(v)
-  for _, want in ipairs({ "feat/oci-edge-lb", "2 changed", "last commit 1h", "failed   !86", "assigned #7", "no GitLab project", "platform/charts  #64" }) do
+  for _, want in ipairs({ "feat/oci-edge-lb", "2 changed", "last commit 1h", "failed   !86", "assigned #7", "no GitLab project", "charts  #64" }) do
     eq({ want, all:find(want, 1, true) ~= nil }, { want, true })
   end
   eq(v:project().root, roots.ops)
@@ -120,7 +120,7 @@ end
 T["moving: tiles, a tile's items, the cursor's own way"] = function()
   local v = open()
   keys("l")
-  eq(v:tile().name, "tools/sub/docs")
+  eq(v:tile().name, "docs")
   keys("2l")
   eq(v:tile().name, "notes")
   keys("kj")
@@ -135,14 +135,14 @@ T["moving: tiles, a tile's items, the cursor's own way"] = function()
   keys("10j")
   eq(v:current_item().ref, "!87") -- (the fourth: the tile scrolls)
   keys("l")
-  eq({ v:tile().name, v:current_item().ref }, { "tools/sub/docs", "#7" })
+  eq({ v:tile().name, v:current_item().ref }, { "docs", "#7" })
   keys("<Esc>")
   eq(v:current_item(), nil)
   -- a click on another tile
   vim.api.nvim_win_set_cursor(0, { v.spots[3].top + 1, 0 })
   vim.fn.cursor(v.spots[3].top + 1, vim.fn.virtcol2col(0, v.spots[3].top + 1, v.spots[3].from + 5))
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
-  eq(v:tile().name, "web/api")
+  eq(v:tile().name, "api")
 end
 
 T["a small window: one column, the selected tile is in view"] = function()
@@ -159,13 +159,22 @@ end
 T["filter: by name; the keys go to the projects and clear it"] = function()
   config.setup({ filter_debounce_ms = 0 })
   local v = open()
+  local function footer()
+    local chunks = vim.api.nvim_win_get_config(v.filter_float.win).footer or {}
+    return table.concat(vim.tbl_map(function(c)
+      return c[1]
+    end, chunks))
+  end
+  eq(footer(), "") -- its keys only while it has the focus
   keys("/")
   eq(vim.api.nvim_get_current_win(), v.filter_float.win)
+  eq(footer():find("To the projects", 1, true) ~= nil, true)
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "ops" })
   vim.api.nvim_exec_autocmds("TextChanged", { buffer = 0 })
-  eq(names(v), { "infra/ops" })
+  eq(names(v), { "ops" })
   keys("<CR>")
   eq({ vim.api.nvim_get_current_win() == v.wall_float.win, v.query }, { true, "ops" })
+  eq(footer(), "")
   keys("/")
   keys("<Esc><Esc>")
   eq({ v.query, names(v) }, { "", ORDER })
@@ -203,7 +212,7 @@ T["i: the project's tables, in its own clone; q comes back"] = function()
   s:pop()
   eq(s:top(), picker)
   keys("q")
-  eq({ #s.screens, vim.api.nvim_get_current_win() == v.wall_float.win, v:tile().name }, { 1, true, "infra/ops" })
+  eq({ #s.screens, vim.api.nvim_get_current_win() == v.wall_float.win, v:tile().name }, { 1, true, "ops" })
   ready(v)
   eq(names(v), ORDER)
 end
@@ -219,7 +228,7 @@ end
 T["s: the git status of the project; back here git is read again"] = function()
   local v = open()
   keys("2l")
-  eq(v:tile().name, "web/api")
+  eq(v:tile().name, "api")
   keys("s")
   eq(#s.screens, 2)
   H.wait_for(function()

@@ -1,6 +1,6 @@
 --- Draw the dashboard's wall: a box per project, in columns. Pure.
 ---
----   ╭─ web/api ──────────────────────── 1 ─╮
+---   ╭─ api ──────────────────────────── 1 ─╮
 ---   │ feat/lookup-cache       5 changed ↑2 │
 ---   │ ▁▁▂▁▃▁▁▁▅▇▆▄▇▆  last commit 50m  ✓ ✗ │
 ---   │                                      │
@@ -208,14 +208,14 @@ local function other_rows(t, input, selected)
   local first, last = window(t.items, room, selected)
   local wide = 0
   for _, it in ipairs(t.items) do
-    wide = math.max(wide, text.width(it.project or ""))
+    wide = math.max(wide, text.width(model.name(it.project or "")))
   end
   for i = first, last do
     local it = t.items[i]
     table.insert(rows, function(l, w)
       between(l, {
         { text.pad(it.why, 9), WHY_HL[it.why] },
-        { text.pad(it.project or "", math.min(wide, math.floor(w * 0.4)) + 2), "GitlabDetailMuted" },
+        { text.pad(model.name(it.project or ""), math.min(wide, math.floor(w * 0.4)) + 2), "GitlabDetailMuted" },
         { text.pad(it.ref, 6), "GitlabIid" },
         { text.clean(it.title), "GitlabIssueTitle" },
       }, { { it.at > 0 and age(it.at, input.now) or "", "GitlabDetailMuted" } }, w)

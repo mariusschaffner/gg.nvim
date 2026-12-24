@@ -39,8 +39,8 @@ with the folders of `projects` (a notice when that is not set).
 ```
 ╭ [/] Filter ───────────────────────────────────────────────────────────────╮
 │❯ Filter projects by name                                                  │
-╰ [R] Reload • [?] Help ────────────────────────────────────────────────────╯
-╭─ web/api ──────────────────────  1  ─╮ ╭─ infra/ops ──────────────────  4  ─╮
+╰───────────────────────────────────────────────────────────────────────────╯
+╭─ api ──────────────────────────  1  ─╮ ╭─ ops ────────────────────────  4  ─╮
 │ feat/lookup-cache       5 changed ↑2 │ │ feat/oci-edge-lb    2 changed ↑1   │
 │ ▁▁▂▁▃▁▁▁▅▇▆▄▇▆  last commit 50m  ✓ ✗ │ │ ▁▂▁▄▆▁▁▃▅▂▇▅▁▆  last commit 2h  ✓  │
 │                                      │ │                                    │
@@ -50,6 +50,9 @@ with the folders of `projects` (a notice when that is not set).
 ╰─ [i] Open • [s] Git status ──────────╯ ╰─────────────────────── +1 more ────╯
 ```
 
+- **Name:** the last part of the project's path. Two projects of the same
+  name have their group after it, two clones of one project their folder.
+  The filter looks at the names.
 - **Tile:** name and number of items in the border (red: something failed,
   blue: something waits, gray: only the user's own merge requests); branch,
   changed files, commits ahead and behind; commits per day of the last 14

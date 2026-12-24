@@ -340,7 +340,7 @@ function View:_load_conflicts()
   end
   self.conflicts_of = version
   self.conflicts = self.conflicts or loadable.loading()
-  self:_run("conflicts", require("gg.ui.git.gitlab").conflicts(mr, self.ctx.host, mr.project or self.project), function(res, err)
+  self:_run("conflicts", require("gg.ui.git.gitlab").conflicts(mr, self.ctx.host, mr.project or self.project, { cwd = self.ctx.root }), function(res, err)
     if self.conflicts_of == version then
       self.conflicts = loadable.of(res, err)
     end
@@ -646,6 +646,7 @@ function View:actions()
       key = "b", label = ("Rebase locally onto %s"):format(mr.target_branch),
       run = function()
         require("gg.ui.git.gitlab").rebase_locally(mr, self.ctx.host, mr.project or self.project, {
+          cwd = self.ctx.root,
           stack = self.ctx.stack,
           cfg = self.ctx.cfg,
           alive = self.h.alive,
@@ -664,6 +665,7 @@ function View:actions()
       key = "k", label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),
       run = function()
         require("gg.ui.git.gitlab").checkout(mr, self.ctx.host, mr.project or self.project, {
+          cwd = self.ctx.root,
           alive = self.h.alive,
         })
       end,
@@ -943,6 +945,7 @@ function View:resolve(path)
   local mr = self.mr
   require("gg.ui.git.gitlab").resolve_conflicts(mr, self.ctx.host, mr.project or self.project, {
     path = path,
+    cwd = self.ctx.root,
     stack = self.ctx.stack,
     cfg = self.ctx.cfg,
     area = self.h:area(),

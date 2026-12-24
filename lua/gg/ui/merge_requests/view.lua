@@ -104,8 +104,7 @@ local View = list_view.define({
         return v.project
       end,
       run = function(v)
-        local target = v.shell.target_opts
-        require("gg.ui.create").merge_request(v.surface.ctx(), { cwd = target and target.cwd or nil })
+        require("gg.ui.create").merge_request(v.surface.ctx())
       end,
     },
   },

@@ -24,8 +24,9 @@ function M.issue(ctx, preset)
 end
 
 --- New merge request. Without `preset.source_branch` the source is the
---- current git branch of `preset.cwd` (default: the working directory);
---- without `preset.target_branch` the target is the project's default branch.
+--- current git branch of `preset.cwd` (default: the project's local
+--- repository, the context's `root`); without `preset.target_branch` the
+--- target is the project's default branch.
 ---@param ctx gg.ui.DetailCtx
 ---@param preset? { source_branch?: string, target_branch?: string, title?: string, description?: string, cwd?: string }
 ---@return gg.ui.Screen|nil
@@ -42,7 +43,7 @@ function M.milestone(ctx, preset)
 end
 
 --- Run a pipeline. Without `preset.ref` the ref is the current git branch
---- of `preset.cwd` when GitLab has it, else the project's default branch.
+--- of `preset.cwd` (default: the context's `root`) when GitLab has it, else the project's default branch.
 ---@param ctx gg.ui.DetailCtx
 ---@param preset? { ref?: string, cwd?: string }
 ---@return gg.ui.Screen|nil

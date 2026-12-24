@@ -160,6 +160,8 @@ end
 ---@field arg? string `[host/]group/project` or a remote URL; default: the git remote
 ---@field host? string with `project`: open this target directly
 ---@field project? string
+---@field root? string|false with `host` and `project`: the project's local repository; false: not cloned here
+---@field stack? gg.ui.Stack open on top of this stack's screens (the dashboard); needs `host` and `project`
 ---@field cwd? string where to look for the git remote
 ---@field config? gg.ui.Config for tests; default: the configured UI options
 ---@field place? gg.ui.Place|"float" default: the option `window`
@@ -191,6 +193,25 @@ function M.open(View, opts, fields)
   highlights.setup()
   local direct = opts.host and opts.project
   local cfg = opts.config or require("gg.ui.config").get()
+  if opts.stack then
+    local self
+    opts.stack:push(function(stack)
+      local shell = require("gg.ui.runtime.picker").new({
+        cfg = cfg,
+        stack = stack,
+        filetype = "gg_ui_" .. View.def.name,
+        host = opts.host,
+        project = opts.project,
+        root = opts.root,
+      })
+      self = M.attach(View, shell, fields)
+      return shell.screen
+    end)
+    if self then
+      self.shell:activate(self)
+    end
+    return self
+  end
   local place = opts.place or cfg.window
   local name = "gg://gitlab/" .. (direct and (opts.host .. "/" .. opts.project) or opts.arg or opts.project or opts.cwd or vim.uv.cwd())
   local known = place ~= "float" and reopen(View, name)
@@ -204,6 +225,7 @@ function M.open(View, opts, fields)
     filetype = "gg_ui_" .. View.def.name,
     host = direct and opts.host or nil,
     project = direct and opts.project or nil,
+    root = opts.root,
     target_opts = not direct and { arg = opts.arg or opts.project, cwd = opts.cwd } or nil,
   })
   if shell.stack.frame then
@@ -243,7 +265,7 @@ function List:resolve()
     if err then
       return self:fail(err)
     end
-    shell.host, shell.project = target.host, target.project
+    shell.host, shell.project, shell.root = target.host, target.project, target.root
     self.host, self.project = target.host, target.project
     self:load()
   end)

@@ -9,9 +9,8 @@
 --- `i` comments on the whole file.
 ---
 --- `gL` edits the file in the diff (the viewer's edit mode) when the
---- repository of the working directory is on the merge request's source
---- branch; `gC` saves the files edited there, commits them (the commit
---- popup) and pushes, then reloads once GitLab has the new head.
+--- project's local repository is on the merge request's source branch; `gC`
+--- saves the files edited there, commits them (the commit popup) and pushes, then reloads once GitLab has the new head.
 local activity_render = require("gg.ui.detail.activity.render")
 local annotations = require("gg.ui.detail.review.annotations")
 local confirm = require("gg.ui.components.confirm")
@@ -28,6 +27,7 @@ local hint = require("gg.ui.lib.hint")
 local mr_render = require("gg.ui.detail.merge_request.render")
 local keymap = require("gg.ui.lib.keymap")
 local position = require("gg.ui.detail.review.position")
+local project = require("gg.ui.project")
 local source = require("gg.ui.detail.review.source")
 local submit = require("gg.ui.detail.review.submit")
 local thread_list = require("gg.ui.detail.review.thread_list")
@@ -97,7 +97,7 @@ function Review:_spec(path)
       if not (self.full and sha) then
         return false, "The merge request is still loading"
       end
-      source.raw(dv, self.ctx.host, self.mr.source_project_id or self.project, file.new_path, sha, done)
+      source.raw(dv, self.ctx.host, self.mr.source_project_id or self.project, file.new_path, sha, done, self.ctx.root)
     end,
     sides = function(dv, file, done)
       return self:_sides(dv, file, done)
@@ -106,7 +106,7 @@ function Review:_spec(path)
       if not self.full then
         return false, "The merge request is still loading"
       end
-      dv:run("edit:" .. file.path, source.workdir(self.mr, file.new_path), done)
+      dv:run("edit:" .. file.path, source.workdir(self.mr, file.new_path, self.ctx.root), done)
       return true
     end,
     annotations = {
@@ -312,7 +312,7 @@ function Review:_sides(dv, file, done)
     source.raw(dv, self.ctx.host, self.project, file.old_path, refs.base_sha, function(lines, err)
       old = lines or {}
       one(err)
-    end)
+    end, self.ctx.root)
   end
   if file.status == "D" then
     new = {}
@@ -321,7 +321,7 @@ function Review:_sides(dv, file, done)
     source.raw(dv, self.ctx.host, self.mr.source_project_id or self.project, file.new_path, refs.head_sha, function(lines, err)
       new = lines or {}
       one(err)
-    end)
+    end, self.ctx.root)
   end
   return true
 end
@@ -786,7 +786,7 @@ function Review:commit_push()
     end
   end
   local t = gg.task.run(function()
-    local root = git.repo.root(vim.fn.getcwd()):await()
+    local root = project.clone(self.ctx.root):await()
     if not root then
       return nil, gg.errors.new("validation", "Not in a git repository")
     end

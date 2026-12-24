@@ -72,8 +72,7 @@ local View = list_view.define({
         return v.shell and v.project
       end,
       run = function(v)
-        local target = v.shell.target_opts
-        require("gg.ui.create").pipeline(v.surface.ctx(), { cwd = target and target.cwd or nil })
+        require("gg.ui.create").pipeline(v.surface.ctx())
       end,
     },
     {

@@ -4,6 +4,12 @@
 --- remote of the working directory (read through `gg.git`). Besides the
 --- remote it reads the current branch and pushes a branch, both for the
 --- creation popups (`gg.ui.create`).
+---
+--- A screen knows the local repository of its project as `root` in its
+--- context (`gg.ui.DetailCtx`): a path, `false` when the project is not
+--- cloned here, or nil when nobody has looked (`clone` then takes the
+--- repository of the working directory). So no screen reads the branch of one
+--- project, or writes to it, while it shows another.
 local git = require("gg.git")
 local gg = require("gg.gitlab")
 
@@ -12,6 +18,9 @@ local M = {}
 ---@class gg.ui.Target
 ---@field host string configured host name
 ---@field project string full project path
+
+---@class gg.ui.LocalTarget : gg.ui.Target
+---@field root string|false the project's local repository; false: not cloned here
 
 local function invalid(message)
   return gg.errors.new("validation", message)
@@ -102,12 +111,77 @@ function M.resolve(opts)
   end)
 end
 
---- The branch checked out in `cwd` (default: the current directory).
---- Resolves with its name, or `false` outside a repository and on a
---- detached HEAD. Never fails for those.
+local function same(a, b)
+  return type(a) == "string" and type(b) == "string" and a:lower() == b:lower()
+end
+
+--- The remote of `root` that points to `host` / `project_path`, or false.
+---@param root string
+---@param host string
+---@param project_path string
+---@return gg.Task resolves with string|false
+function M.remote_for(root, host, project_path)
+  return gg.task.run(function()
+    for _, r in ipairs(git.repo.remotes(root):await() or {}) do
+      local url = r.fetch_url or r.push_url
+      local t = url and M.parse(url)
+      if t and same(t.host, host) and same(t.project, project_path) then
+        return r.name
+      end
+    end
+    return false
+  end)
+end
+
+--- The local repository a screen works in, from the `root` of its context:
+--- the path itself, `false` when the project is not cloned here, and without
+--- one (nil) the repository of the working directory. Never fails.
+---@param root string|false|nil
+---@return gg.Task resolves with string|false
+function M.clone(root)
+  if root ~= nil then
+    return gg.task.resolved(root)
+  end
+  return gg.task.run(function()
+    return git.repo.root(vim.fn.getcwd()):await() or false
+  end)
+end
+
+--- The repository at `cwd` (default: the current directory) when one of its
+--- remotes points to `target`, else `false`. Never fails.
+---@param target gg.ui.Target
 ---@param cwd? string
 ---@return gg.Task resolves with string|false
+function M.clone_of(target, cwd)
+  return gg.task.run(function()
+    local root = git.repo.root(cwd or vim.fn.getcwd()):await()
+    return root and M.remote_for(root, target.host, target.project):await() and root or false
+  end)
+end
+
+--- `resolve`, with the project's local repository as `root`: the one at
+--- `opts.cwd` when it is a clone of the project, else `false`.
+---@param opts? { arg?: string, cwd?: string }
+---@return gg.Task resolves with gg.ui.LocalTarget
+function M.locate(opts)
+  return gg.task.run(function()
+    local target, err = M.resolve(opts):await()
+    if not target then
+      return nil, err
+    end
+    return { host = target.host, project = target.project, root = M.clone_of(target, opts and opts.cwd):await() }
+  end)
+end
+
+--- The branch checked out in `cwd` (default: the current directory; `false`:
+--- the project is not cloned here). Resolves with its name, or `false`
+--- outside a repository and on a detached HEAD. Never fails for those.
+---@param cwd? string|false
+---@return gg.Task resolves with string|false
 function M.current_branch(cwd)
+  if cwd == false then
+    return gg.task.resolved(false)
+  end
   return gg.task.run(function()
     local root = git.repo.root(cwd or vim.fn.getcwd()):await()
     if not root then
@@ -120,9 +194,12 @@ end
 --- Push `branch` to `origin` and track it (`git push -u origin <branch>`).
 --- Resolves with true; fails with git's message.
 ---@param branch string
----@param cwd? string
+---@param cwd? string|false `false`: the project is not cloned here (an error)
 ---@return gg.Task
 function M.push(branch, cwd)
+  if cwd == false then
+    return gg.task.failed(invalid("the project is not cloned here: push the branch from its clone"))
+  end
   if type(branch) ~= "string" or branch == "" or branch:sub(1, 1) == "-" then
     return gg.task.failed(invalid("not a branch name: " .. tostring(branch)))
   end

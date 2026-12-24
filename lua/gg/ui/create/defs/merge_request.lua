@@ -84,7 +84,7 @@ local function ensure_pushed(p, source, yes, stop)
     end
     confirm.ask(("Branch %s is not on GitLab. Push it (git push -u origin %s)?"):format(source, source), function()
       vim.notify(("gg.ui: Pushing %s…"):format(source), vim.log.levels.INFO)
-      project.push(source, p.preset.cwd):on_done(function(_, perr)
+      project.push(source, p:clone()):on_done(function(_, perr)
         if p.closed then
           return
         end
@@ -188,7 +188,7 @@ return {
     if pre.source_branch then
       source(pre.source_branch)
     else
-      p.data.branch = project.current_branch(pre.cwd)
+      p.data.branch = project.current_branch(p:clone())
       p.data.branch:on_done(function(name)
         source(name or nil)
       end)

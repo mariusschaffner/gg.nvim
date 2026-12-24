@@ -232,6 +232,16 @@ function M.open(ctx, def, preset)
   return self
 end
 
+--- The project's local repository, for the current branch and for a push:
+--- the preset's `cwd`, else the context's `root` (see `gg.ui.project`).
+---@return string|false|nil
+function Popup:clone()
+  if self.preset.cwd ~= nil then
+    return self.preset.cwd
+  end
+  return self.ctx.root
+end
+
 ---@private
 function Popup:_rects()
   local r = create_layout.rects(#self.def.fields, layout.editor(), { side = self.def.side ~= nil, body = self.def.body ~= false })

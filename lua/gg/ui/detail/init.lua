@@ -11,6 +11,7 @@ local M = {}
 ---@field cfg gg.ui.Config
 ---@field host string
 ---@field project string full path of the project the item belongs to
+---@field root? string|false the project's local repository; false: not cloned here; nil: the working directory's (see `gg.ui.project`)
 ---@field now? fun(): integer epoch seconds (tests)
 ---@field today? gg.ui.Date (tests)
 

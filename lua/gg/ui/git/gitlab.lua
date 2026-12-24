@@ -32,10 +32,6 @@ M.LOG_PIPELINES = 100
 ---@class gg.ui.git.Target : gg.ui.Target
 ---@field remote string the git remote that points to the project
 
-local function same(a, b)
-  return type(a) == "string" and type(b) == "string" and a:lower() == b:lower()
-end
-
 --- The GitLab project of the repository at `root`: the first remote
 --- (`origin` first) whose URL is a project on a configured host. Resolves
 --- with a `gg.ui.git.Target`, or `false` when there is none. Never fails.
@@ -92,16 +88,7 @@ end
 ---@param project_path string
 ---@return gg.Task resolves with string|false
 function M.remote_for(root, host, project_path)
-  return task.run(function()
-    for _, r in ipairs(git.repo.remotes(root):await() or {}) do
-      local url = r.fetch_url or r.push_url
-      local t = url and project.parse(url)
-      if t and same(t.host, host) and same(t.project, project_path) then
-        return r.name
-      end
-    end
-    return false
-  end)
+  return project.remote_for(root, host, project_path)
 end
 
 ---@class gg.ui.git.BranchInfo
@@ -166,7 +153,7 @@ end
 ---@field now? fun(): integer
 
 local function detail_ctx(ctx, target)
-  return { stack = ctx.stack, cfg = ctx.cfg, host = target.host, project = target.project, now = ctx.now }
+  return { stack = ctx.stack, cfg = ctx.cfg, host = target.host, project = target.project, root = ctx.root, now = ctx.now }
 end
 
 local NO_PROJECT = "No GitLab project for this repository (no remote points to a configured GitLab host)"
@@ -282,7 +269,7 @@ function M.offer_mr(ctx, branch, alive)
         if alive and not alive() then
           return
         end
-        require("gg.ui.create").merge_request(detail_ctx(ctx, target), { source_branch = branch, cwd = ctx.root })
+        require("gg.ui.create").merge_request(detail_ctx(ctx, target), { source_branch = branch })
       end)
     end)
 end
@@ -309,22 +296,26 @@ function M.checkout_plan(mr, remote)
   return { remote = remote, refspec = ("+refs/heads/%s:refs/remotes/%s/%s"):format(b, remote, b), branch = b, track = remote .. "/" .. b }
 end
 
--- the repository at `cwd` (default: the working directory) and its remote
--- that points to the project, or `{ refuse = why }`; inside a task
+-- the repository at `cwd` (default: the working directory; false: there is
+-- none) and its remote that points to the project, or `{ refuse = why }`;
+-- inside a task
 local function clone_of(host, project_path, cwd)
+  if cwd == false then
+    return { refuse = ("%s is not cloned here"):format(project_path) }
+  end
   local root = git.repo.root(cwd or vim.fn.getcwd()):await()
   if not root then
-    return { refuse = "The working directory is not a git repository" }
+    return { refuse = cwd and ("Not a git repository: " .. cwd) or "The working directory is not a git repository" }
   end
   local remote = M.remote_for(root, host, project_path):await()
   if not remote then
-    return { refuse = ("The working directory is not a clone of %s (no remote points to it)"):format(project_path) }
+    return { refuse = ("%s is not a clone of %s (no remote points to it)"):format(cwd or "The working directory", project_path) }
   end
   return { root = root, remote = remote }
 end
 
 ---@class gg.ui.git.CheckoutOpts
----@field cwd? string default: the working directory
+---@field cwd? string|false default: the working directory; false: the project is not cloned here
 ---@field stack? gg.ui.Stack told `changed("git")` after a success
 ---@field alive? fun(): boolean
 ---@field done? fun(ok: boolean)
@@ -424,7 +415,7 @@ function M.checkout_in(root, remote, mr, opts)
 end
 
 ---@class gg.ui.git.RebaseLocallyOpts
----@field cwd? string default: the working directory
+---@field cwd? string|false default: the working directory; false: the project is not cloned here
 ---@field stack gg.ui.Stack the editor is pushed on it
 ---@field cfg gg.ui.Config
 ---@field alive? fun(): boolean
@@ -501,7 +492,7 @@ end
 ---@param mr gg.MergeRequest with `sha`
 ---@param host string
 ---@param project_path string
----@param opts? { cwd?: string }
+---@param opts? { cwd?: string|false }
 ---@return gg.Task resolves with table<string, gg.git.ConflictKind> by path
 function M.conflicts(mr, host, project_path, opts)
   return task.run(function()
@@ -528,7 +519,7 @@ end
 
 ---@class gg.ui.git.ResolveMrOpts
 ---@field path? string the file to open on
----@field cwd? string default: the working directory
+---@field cwd? string|false default: the working directory; false: the project is not cloned here
 ---@field stack gg.ui.Stack the conflicts are pushed on it
 ---@field cfg gg.ui.Config
 ---@field area? gg.ui.Area where the screen is, for the menu

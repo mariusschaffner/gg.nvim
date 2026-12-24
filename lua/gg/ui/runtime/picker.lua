@@ -56,6 +56,9 @@ local TABLE_WIN_OPTS = {
 ---@field keys gg.ui.Keymaps
 ---@field host string|nil the resolved target, shared by the views
 ---@field project string|nil
+---@field root string|false|nil the project's local repository; false: not cloned here (see `gg.ui.project`)
+---@field pushed boolean the picker is on top of another screen (the dashboard)
+---@field screen gg.ui.Screen the picker as a screen of its stack
 ---@field target_opts { arg?: string, cwd?: string }|nil how to resolve the target
 ---@field group gg.ui.FloatGroup
 ---@field filter_float gg.ui.Float
@@ -67,7 +70,7 @@ local TABLE_WIN_OPTS = {
 ---@field active table|nil
 ---@field closed boolean
 ---@field scope gg.ui.Scope
----@field stack gg.ui.Stack the picker at the bottom, detail views above it
+---@field stack gg.ui.Stack the picker at the bottom (or on the dashboard), detail views above it
 local Picker = {}
 Picker.__index = Picker
 
@@ -84,8 +87,9 @@ local function map(buf, modes, k, fn, desc)
 end
 
 --- Open the windows. No view is active yet; add one with `attach` +
---- `activate`.
----@param opts { cfg: gg.ui.Config, filetype?: string, host?: string, project?: string, target_opts?: table, name?: string, place?: gg.ui.Place|"float" }
+--- `activate`. With `stack` the picker opens inside `stack:push`, which
+--- takes its `screen`; without one it is the first screen of its own.
+---@param opts { cfg: gg.ui.Config, filetype?: string, host?: string, project?: string, root?: string|false, target_opts?: table, name?: string, place?: gg.ui.Place|"float", stack?: gg.ui.Stack }
 ---@return gg.ui.Picker
 function M.new(opts)
   local cfg = opts.cfg
@@ -94,6 +98,8 @@ function M.new(opts)
     keys = cfg.keymaps,
     host = opts.host,
     project = opts.project,
+    root = opts.root,
+    pushed = opts.stack ~= nil,
     target_opts = opts.target_opts,
     views = {},
     closed = false,
@@ -102,7 +108,7 @@ function M.new(opts)
   }, Picker)
 
   self.scope = scope.new()
-  self.stack = screens.new({ name = opts.name, place = opts.place })
+  self.stack = opts.stack or screens.new({ name = opts.name, place = opts.place })
   self.group = float_group.new({
     frame = self.stack:open_frame(),
     layout = function()
@@ -177,7 +183,7 @@ function M.new(opts)
   self.group:on_close(function()
     self:_teardown()
   end)
-  self.stack:adopt({
+  self.screen = {
     group = self.group,
     scope = self.scope,
     -- covered by a detail view: the cursor shows again there
@@ -187,9 +193,18 @@ function M.new(opts)
     resume = function()
       self:_hide_cursor(vim.api.nvim_get_current_win() == self.table_float.win)
     end,
-  })
+  }
+  if not self.pushed then
+    self.stack:adopt(self.screen)
+  end
   self.group:focus("table")
   self:_hide_cursor(vim.api.nvim_get_current_win() == self.table_float.win)
+  if self.host and self.root == nil then
+    -- opened on a project by name: is the working directory a clone of it?
+    self.scope:run("root", project.clone_of({ host = self.host, project = self.project }), function(root)
+      self.root = root
+    end)
+  end
   return self
 end
 
@@ -226,10 +241,10 @@ function Picker:surface(view)
 end
 
 --- Find the project the picker is for: the argument it was opened with,
---- else the git remote.
----@return gg.Task resolves with { host, project }
+--- else the git remote; and its local repository.
+---@return gg.Task resolves with gg.ui.LocalTarget
 function Picker:resolve_target()
-  return project.resolve(self.target_opts or {})
+  return project.locate(self.target_opts or {})
 end
 
 --- Push a screen (a detail view) over the picker; see `gg.ui.runtime.stack`.
@@ -251,6 +266,7 @@ function Picker:detail_ctx(view)
     cfg = self.cfg,
     host = view.host or self.host,
     project = view.project or self.project,
+    root = self.root,
   }
 end
 
@@ -423,7 +439,12 @@ M.SHARED = {
   end),
   shared("refresh", "Reload", on_active("load")),
   shared("close", "Close", function(p)
+    p.stack:back()
+  end),
+  shared("close_all", "Close gg", function(p)
     p.stack:quit()
+  end, function(p)
+    return p.pushed
   end),
   shared("jump_back", "Back to what the window showed before", function(p)
     p.stack:jump_back()
@@ -464,8 +485,12 @@ function Picker:_keymaps()
   end, "Clear the filter")
 end
 
---- Close the picker (both windows); every view cancels its requests.
+--- Close the picker (both windows); every view cancels its requests. On
+--- another screen, that one is shown again.
 function Picker:close()
+  if self.pushed and self.stack:top() == self.screen then
+    return self.stack:pop()
+  end
   self.group:close()
 end
 

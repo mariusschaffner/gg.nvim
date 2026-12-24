@@ -161,7 +161,7 @@ return {
     if p.preset.ref then
       use_if_pushed(p, p.preset.ref)
     else
-      p.data.current = project.current_branch(p.preset.cwd)
+      p.data.current = project.current_branch(p:clone())
       p.data.current:on_done(function(name)
         if p.closed then
           return

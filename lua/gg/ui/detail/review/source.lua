@@ -4,6 +4,7 @@
 --- GitLab (cached on disk, fetched once).
 local git = require("gg.git")
 local gg = require("gg.gitlab")
+local project = require("gg.ui.project")
 
 local M = {}
 
@@ -91,16 +92,17 @@ function M.lines(text)
   return out
 end
 
---- `path` at commit `sha` from the repository of the working directory,
---- when it has that commit (a commit's sha names its content, so any clone
+--- `path` at commit `sha` from the project's local repository
+--- (`gg.ui.project.clone`), when it has that commit (a commit's sha names its content, so any clone
 --- that has it has the same file). Resolves with the text, or false.
 --- Never fails.
 ---@param path string
 ---@param sha string
+---@param clone? string|false the `root` of the screen's context
 ---@return gg.Task resolves with string|false
-function M.local_file(path, sha)
+function M.local_file(path, sha, clone)
   return gg.task.run(function()
-    local root = git.repo.root(vim.fn.getcwd()):await()
+    local root = project.clone(clone):await()
     if not root then
       return false
     end
@@ -109,16 +111,17 @@ function M.local_file(path, sha)
 end
 
 --- The file at `path` in the working tree, to edit in the diff: only when
---- the repository of the working directory is on the merge request's
---- source branch (or at its head), else the error says what to do.
+--- the project's local repository is on the merge request's source branch
+--- (or at its head), else the error says what to do.
 ---@param mr gg.MergeRequest
 ---@param path string
+---@param clone? string|false the `root` of the screen's context
 ---@return gg.Task resolves with { path: string, root: string }
-function M.workdir(mr, path)
+function M.workdir(mr, path, clone)
   return gg.task.run(function()
-    local root = git.repo.root(vim.fn.getcwd()):await()
+    local root = project.clone(clone):await()
     if not root then
-      return nil, gg.errors.new("validation", "Open Neovim in a clone of the project to edit its files")
+      return nil, gg.errors.new("validation", clone == false and "The project is not cloned here: clone it to edit its files" or "Open Neovim in a clone of the project to edit its files")
     end
     local head, err = git.repo.head(root):await()
     if not head then
@@ -146,11 +149,12 @@ end
 --- of viewer `dv`).
 ---@param dv gg.ui.DiffView
 ---@param host string
----@param project string|integer
+---@param project_path string|integer
 ---@param path string
 ---@param sha string
 ---@param cb fun(lines: string[]|nil, err: table|nil)
-function M.raw(dv, host, project, path, sha, cb)
+---@param clone? string|false the `root` of the screen's context
+function M.raw(dv, host, project_path, path, sha, cb, clone)
   local out = cache_file(sha, path)
   local function read()
     local ok, lines = pcall(vim.fn.readfile, out)
@@ -161,11 +165,11 @@ function M.raw(dv, host, project, path, sha, cb)
   end
   local name = ("raw:%s:%s"):format(sha, path)
   local t = gg.task.run(function()
-    local text = M.local_file(path, sha):await()
+    local text = M.local_file(path, sha, clone):await()
     if text then
       return { text = text }
     end
-    local _, err = gg.files.raw({ host = host, project = project, path = path, ref = sha, output = out }):await()
+    local _, err = gg.files.raw({ host = host, project = project_path, path = path, ref = sha, output = out }):await()
     if err then
       return nil, err
     end

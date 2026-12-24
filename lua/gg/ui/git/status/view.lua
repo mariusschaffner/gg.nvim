@@ -1235,8 +1235,8 @@ function View:_mr(browse)
     return act.refuse(("No merge request for %s"):format(gl.branch))
   end
   require("gg.ui.create").merge_request(
-    { stack = self.ctx.stack, cfg = self.ctx.cfg, host = self.target.host, project = self.target.project, now = self.ctx.now },
-    { source_branch = gl.branch, cwd = self.root }
+    { stack = self.ctx.stack, cfg = self.ctx.cfg, host = self.target.host, project = self.target.project, root = self.root, now = self.ctx.now },
+    { source_branch = gl.branch }
   )
 end
 

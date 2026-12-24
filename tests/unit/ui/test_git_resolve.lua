@@ -357,6 +357,18 @@ T["gR writes the conflicts again; gb shows the base; gV puts the boxes in column
   eq(dv.h:has_sidebar(), true)
 end
 
+T["one file in conflict: no files pane, in either layout"] = function()
+  H.git(root, { "checkout", "--ours", "b.txt" })
+  H.git(root, { "add", "b.txt", "d.txt" })
+  local dv = open()
+  local g = dv.h.group
+  eq({ #dv.list, g.members.sidebar }, { 1, nil })
+  eq(g.members.right ~= nil and result_win(dv) ~= nil, true)
+  keys("gV")
+  keys("gV")
+  eq({ g.members.sidebar, dv.mode }, { nil, "merge" })
+end
+
 T["the user's buffer gets its own mappings back when the viewer closes"] = function()
   local path = root .. "/a.txt"
   local buf = vim.fn.bufadd(path)

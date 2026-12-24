@@ -45,11 +45,14 @@ local function lines(buf)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 
--- every line shown in the current tab page
+-- every line shown in the current tab page, and the titles of the boxes
 local function screen_text()
   local out = {}
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     vim.list_extend(out, lines(vim.api.nvim_win_get_buf(w)))
+    for _, c in ipairs(vim.api.nvim_win_get_config(w).title or {}) do
+      table.insert(out, c[1])
+    end
   end
   return table.concat(out, "\n")
 end
@@ -206,6 +209,23 @@ T["log: the Commits pane narrows the diff to one commit; [c / ]c step"] = functi
   keys("<CR>")
   files_shown("commit 1 of 2")
   eq(shows("c.txt"), false)
+  -- one file: the Commits pane stays, with the focus and the files' room
+  local g = s:top().group
+  eq({ g.members.sidebar, vim.api.nvim_get_current_win() }, { nil, g.members.commits.win })
+  local height = vim.api.nvim_win_get_height(w)
+  eq(height, vim.api.nvim_win_get_height(g.members.content.win))
+  -- <Tab>: the diff, and back to the commits
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), g.members.content.win)
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), g.members.commits.win)
+  -- every commit again: two files, the files pane is back
+  vim.api.nvim_win_set_cursor(w, { select(2, win_with("   All 2 commits")), 0 })
+  keys("<CR>")
+  files_shown("the selected commits")
+  eq(g.members.sidebar ~= nil, true)
+  eq(vim.api.nvim_win_get_height(w) < height, true)
+  eq(vim.api.nvim_get_current_win(), g.members.commits.win)
 end
 
 T["log: down to the root commit"] = function()

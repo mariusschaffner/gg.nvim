@@ -869,13 +869,18 @@ T["view: a diff GitLab did not send is computed from both sides; code is coloure
   H.wait_for(function()
     return lines(buf)[1] == " The diff is not shown: too large. · [za] load"
   end)
-  eq(vim.endswith(lines(g.members.sidebar.buf)[2], "±?"), true)
+  -- one file: neither the files nor the threads pane
+  eq({ g.members.sidebar, g.members.threads }, { nil, nil })
+  local function title()
+    return chunks_text(vim.api.nvim_win_get_config(g.members.content.win).title)
+  end
+  eq(title():find("±?", 1, true) ~= nil, true)
   keys("za")
   H.wait_for(function()
     return lines(buf)[3] == "   2     - local b = 2"
   end)
   eq(lines(buf), { "         @@ -1,2 +1,2 @@", "   1   1   local a = 1", "   2     - local b = 2", "       2 + local b = 3" })
-  eq(vim.endswith(lines(g.members.sidebar.buf)[2], "+1 −1"), true)
+  eq(title():find("+1 −1", 1, true) ~= nil, true)
   -- treesitter colours over the code (the Lua parser ships with Neovim)
   local marks = vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("gg.ui.diff.syntax"), 0, -1, { details = true })
   local keyword
@@ -885,6 +890,13 @@ T["view: a diff GitLab did not send is computed from both sides; code is coloure
     end
   end
   eq(keyword, 16)
+  -- <Tab> brings the panes back: `i` there comments on the whole file
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), g.members.sidebar.win)
+  eq(g.members.threads ~= nil, true)
+  keys("i")
+  local cw = composer_set("On the file")
+  eq(vim.api.nvim_win_get_config(cw).title[1][1]:find("big.lua", 1, true) ~= nil, true)
 end
 
 T["view: i adds a pending comment on a line, on a range, on the file"] = function()

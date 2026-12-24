@@ -542,6 +542,10 @@ function M.spec(ctx, opts)
     })
     pane = {
       name = "commits",
+      -- it chooses what the diff shows, however few files that has
+      keep = function()
+        return state.commits ~= nil and #state.commits > 1
+      end,
       render = function(dv, width)
         local n = state.commits and (#state.commits .. (state.commits_more and "+" or "")) or ""
         return M.commits_doc(state.commits, state.only, width, os.time(), state.commits_more),

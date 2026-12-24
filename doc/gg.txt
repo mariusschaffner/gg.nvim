@@ -1795,6 +1795,8 @@ Detail views                                                    *gg-ui-detail*
     Moving: `gf` / `[f` files, `]h` / `[h` hunks, `]c` / `[c` threads,
     `<Tab>` from the diff to the files, to the threads and back (`<CR>` on
     a file opens it).
+    When the diff has one file, the files and threads panes are hidden and
+    the diff has the whole width; `<Tab>` opens them.
     `gx` marks a file viewed and goes to the next one that is not; the marks
     are kept per merge request and head commit under `stdpath("state")`.
     `gV` shows the diff side by side: the old file in the left box, the new
@@ -2081,6 +2083,8 @@ Git screens                                                      *gg-ui-git*
     under the cursor or the lines selected in visual mode; on staged
     changes `u` unstages them; `o` edits the file at the line. A commit's
     or stash's `y` copies its sha.
+    A diff of one file has no files pane (`<Tab>` opens it). Comparing
+    several commits keeps the Commits pane, which then has the whole column.
 
     Resolving conflicts                                  *gg-ui-git-resolve*
     `<CR>` on a file in the status's Conflicts section, or `:GG resolve`,
@@ -2127,6 +2131,7 @@ Git screens                                                      *gg-ui-git*
       `gV`          three columns, ours | result | theirs, the files
                     hidden; again for stacked
     A conflict already taken can take another side: the parts are kept.
+    With one file in conflict there is no files pane.
     The files pane keeps every file that was in conflict: `✗ 2` (two
     conflicts left), `●` (none left, not marked resolved yet), `⊘` (one
     side deleted it, or it is binary: `cO` / `cT`), `✓` (resolved; it

@@ -23,6 +23,9 @@
 
 ### Added
 
+- A diff of one file has no files pane, in every diff view (git diffs, the
+  review, the merge layout): the diff gets the room, and `<Tab>` opens the
+  pane when it is needed.
 - The Changes tab of a merge request marks the files in conflict with a
   badge, and `i` on one resolves them: the target branch is merged into the
   source branch in your clone (asks first), the conflicts open in the merge

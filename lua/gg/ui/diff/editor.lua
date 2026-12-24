@@ -87,9 +87,7 @@ M.ACTIONS = {
     ed:jump("change", -1)
   end),
   on_file("review_focus", "Files", function(ed)
-    if ed.dv.h:has_sidebar() then
-      ed.dv.h.group:focus("sidebar")
-    end
+    ed.dv:focus_files()
   end),
 }
 

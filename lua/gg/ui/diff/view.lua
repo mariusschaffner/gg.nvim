@@ -63,6 +63,7 @@ M.PANE_WIN_OPTS = {
 ---@field name string the group member
 ---@field render fun(dv: gg.ui.DiffView, width: integer): gg.ui.Doc, table|string|nil, table|string|nil the doc, title and footer
 ---@field actions? gg.ui.diff.Action[] its keys
+---@field keep? fun(dv: gg.ui.DiffView): boolean it stays when the files pane is hidden because the diff has one file (default: it goes too)
 
 ---@class gg.ui.diff.Annotations
 ---@field place fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, rows: gg.ui.diff.Row[]): gg.ui.diff.Placed
@@ -107,6 +108,9 @@ M.PANE_WIN_OPTS = {
 ---@field mode "merge"|nil the layout of the file shown: nil, the diff (unified or side by side)
 ---@field mg gg.ui.diff.MergeState
 ---@field ed gg.ui.diff.Editor the edit mode
+---@field loaded boolean|nil the source's files arrived once
+---@field show_files boolean|nil the files pane was asked for though there is one file
+---@field files_hidden boolean|nil no files pane: the diff has one file (or none)
 local View = {}
 View.__index = View
 M.View = View
@@ -166,7 +170,11 @@ function M.open(ctx, spec)
     -- the side pane is the files, and the source's box below them
     rects = function(r)
       if r.sidebar and spec.pane then
-        r.sidebar, r[spec.pane.name] = layout.split(r.sidebar)
+        if self.files_hidden then
+          r.sidebar, r[spec.pane.name] = nil, r.sidebar
+        else
+          r.sidebar, r[spec.pane.name] = layout.split(r.sidebar)
+        end
       end
       -- the merge layout: ours, theirs (and the base) on top, the result below
       if self.mode == "merge" then
@@ -278,8 +286,8 @@ M.ACTIONS = {
     if dv.split then
       -- side by side: the other box, on the same line
       dv:switch_side()
-    elseif dv.h:has_sidebar() then
-      dv.h.group:focus("sidebar")
+    else
+      dv:focus_files()
     end
   end)),
   act("pick_file", "Pick a file", function(dv)
@@ -542,6 +550,7 @@ end
 function View:set_files(specs, opts)
   local keep = self.reload_path or self.want_path
   self.status, self.err = "ready", nil
+  self.loaded = true
   self.list = files_pane.sorted(model.files(specs))
   self.truncated = opts and opts.truncated == true
   self.content, self.expanded = {}, {}
@@ -671,6 +680,35 @@ function View:_own_hints(file)
   }
 end
 
+-- the files pane is there when there are files to choose from, or it was
+-- asked for; without it the source's box goes too, or (`keep`) takes its
+-- room. Neither is there when the layout needs the room.
+---@private
+function View:_sync_files()
+  local wide = self.split
+  if self.mode == "merge" then
+    wide = self.mg.columns
+  end
+  self.files_hidden = self.loaded == true and #self.list < 2 and not self.show_files
+  local pane = self.spec.pane
+  local keep = pane ~= nil and pane.keep ~= nil and pane.keep(self)
+  self.h:want_sidebar_shown(not wide and (keep or not self.files_hidden))
+  self.h:sync_sidebar()
+end
+
+--- The focus to the files pane. Hidden because the diff has one file: to
+--- the source's box when that stayed, else the files pane opens.
+function View:focus_files()
+  local g = self.h.group
+  local pane = self.spec.pane
+  if self.files_hidden and not (pane and g.members[pane.name]) then
+    self.show_files = true
+    self:render()
+    self:sync_side()
+  end
+  g:focus(self.h:has_sidebar() and "sidebar" or pane and pane.name or "")
+end
+
 ---@private
 function View:_side()
   local h = self.h
@@ -699,7 +737,7 @@ function View:_side()
   })
 end
 
--- the source's box exists while the files pane does
+-- the source's box exists while the layout has a place for it
 ---@private
 function View:_sync_pane()
   local pane = self.spec.pane
@@ -708,7 +746,7 @@ function View:_sync_pane()
   end
   local h = self.h
   local g = h.group
-  local want = h:has_sidebar() and g._layout()[pane.name] ~= nil
+  local want = g._layout()[pane.name] ~= nil
   if want and not g.members[pane.name] then
     local f = g:add({
       name = pane.name,
@@ -720,6 +758,9 @@ function View:_sync_pane()
     self:_bind_box(f.buf, "pane")
     g:relayout()
   elseif not want and g.members[pane.name] then
+    if vim.api.nvim_get_current_win() == g.members[pane.name].win then
+      g:focus("content")
+    end
     g:remove(pane.name)
     g:relayout()
   end
@@ -902,8 +943,8 @@ function View:render()
   if self.mg:wants(file0) then
     local entering = self.mode ~= "merge"
     self.mode = "merge"
+    self:_sync_files()
     if entering then
-      h:want_sidebar_shown(not self.mg.columns)
       h.group:relayout()
     end
     self.ed:show_doc()
@@ -920,9 +961,10 @@ function View:render()
   if self.mode == "merge" then
     self.mode = nil
     self.mg:leave()
-    h:want_sidebar_shown(not self.split)
+    self:_sync_files()
     h.group:relayout()
   end
+  self:_sync_files()
   self:_sync_split_pane()
   if self.spec.header then
     self.spec.header(self)
@@ -1277,7 +1319,6 @@ function View:toggle_split()
   h.group:focus("content")
   self.split = not self.split
   self.last_pane = nil
-  h:want_sidebar_shown(not self.split)
   self:render()
   if info and info.kind == "line" then
     self:go(M.same_line(info))

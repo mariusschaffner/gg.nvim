@@ -168,7 +168,8 @@ viewer closes. Every key is a `merge_*` keymap option.
 ## Files pane
 
 `Conflicts N`: the files that were unmerged when the viewer opened, kept
-for the whole visit, so resolved files stay in the list.
+for the whole visit, so resolved files stay in the list. Hidden when there
+is only one, like in every diff of one file.
 
 | Mark | Meaning |
 |---|---|

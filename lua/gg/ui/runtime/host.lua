@@ -137,7 +137,7 @@ function M.new(opts)
     end
   end)
   self:_open_floats()
-  self:_sync_sidebar()
+  self:sync_sidebar()
   self:_shared_maps()
   self.augroup = vim.api.nvim_create_augroup(("gg.ui.detail.%d"):format(self:buf(self.active)), { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
@@ -149,7 +149,7 @@ function M.new(opts)
     end,
   })
   self.group:on_resize(function()
-    self:_sync_sidebar()
+    self:sync_sidebar()
     self:render()
   end)
   self.group:on_close(function()
@@ -168,7 +168,7 @@ function M.new(opts)
   return self
 end
 
--- the header, the content and (`_sync_sidebar`) the sidebar as floats
+-- the header, the content and (`sync_sidebar`) the sidebar as floats
 ---@private
 function Host:_open_floats()
   -- every border gray, focused or not
@@ -249,14 +249,13 @@ function Host:want_sidebar_shown(want)
   if not want and self.group.members.sidebar and vim.api.nvim_get_current_win() ~= self.content_float.win then
     self.group:focus("content")
   end
-  self:_sync_sidebar()
+  self:sync_sidebar()
 end
 
--- add or remove the sidebar after a resize
----@private
-function Host:_sync_sidebar()
-  local a = self:area()
-  local want = self.want_sidebar and layout.has_sidebar({ columns = a.columns, lines = a.lines })
+--- Add or remove the sidebar when the layout has, or no longer has, a place
+--- for it (after a resize, or when `opts.rects` answers differently).
+function Host:sync_sidebar()
+  local want = self:_rects().sidebar ~= nil
   if want and not self:has_sidebar() then
     self.sidebar_float = self.group:add({
       name = "sidebar",
@@ -270,6 +269,9 @@ function Host:_sync_sidebar()
       self._on_sidebar(self.sidebar_float, self)
     end
   elseif not want and self:has_sidebar() then
+    if vim.api.nvim_get_current_win() == self.sidebar_float.win then
+      self.group:focus("content")
+    end
     self.group:remove("sidebar")
     self.sidebar_float = nil
     self.group:relayout()

@@ -968,7 +968,7 @@ end
 function State:toggle_columns()
   local dv = self.dv
   self.columns = not self.columns
-  dv.h:want_sidebar_shown(not self.columns)
+  dv:_sync_files()
   dv.h.group:relayout()
   dv:render()
 end

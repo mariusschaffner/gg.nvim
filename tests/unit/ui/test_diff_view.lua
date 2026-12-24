@@ -197,6 +197,56 @@ T["gaps expand from the source's content; a file without a diff says why"] = fun
   eq(lines(g.members.content.buf), { " The diff is not shown: binary." })
 end
 
+T["no files pane for a diff of one file; <Tab> opens it"] = function()
+  local two = { { new_path = "x/one.txt", status = "M", diff = DIFF }, { new_path = "two.bin", status = "A", unavailable = "binary" } }
+  local files = { two[1] }
+  local dv, g, calls = open({
+    load = function(v)
+      v:run("files", task.resolved(files), function(specs)
+        v:set_files(specs)
+      end)
+    end,
+  })
+  local win = g.members.content.win
+  eq(g.members.sidebar, nil)
+  local wide = vim.api.nvim_win_get_width(win)
+  eq(vim.api.nvim_get_current_win(), win)
+  -- a reload that finds a second file shows the pane, and one that loses it
+  -- hides it again: the focus goes to the diff
+  local function reload(list)
+    files = list
+    dv:load()
+    H.wait_for(function()
+      return dv.status == "ready"
+    end)
+  end
+  reload(two)
+  eq(g.members.sidebar ~= nil, true)
+  eq(vim.api.nvim_win_get_width(win) < wide, true)
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), g.members.sidebar.win)
+  reload({ two[1] })
+  eq({ g.members.sidebar, vim.api.nvim_get_current_win(), vim.api.nvim_win_get_width(win) }, { nil, win, wide })
+  -- nothing left
+  reload({})
+  eq(g.members.sidebar, nil)
+  reload({ two[1] })
+  -- side by side and back: still without
+  keys("gV")
+  eq(g.members.right ~= nil, true)
+  keys("gV")
+  eq({ g.members.sidebar, g.members.right }, { nil, nil })
+  -- asked for, it stays
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), g.members.sidebar.win)
+  eq(lines(g.members.sidebar.buf)[2]:find("x/", 1, true) ~= nil, true)
+  keys("<Tab>")
+  eq(vim.api.nvim_get_current_win(), win)
+  reload({ two[1] })
+  eq(g.members.sidebar ~= nil, true)
+  eq(calls.action, 0)
+end
+
 T["viewed marks are kept under the source's key"] = function()
   local _, g = open()
   keys("gx")

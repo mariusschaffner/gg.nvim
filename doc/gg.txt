@@ -378,11 +378,17 @@ gg.gitlab.merge_requests.summaries({args})
     `{ host, project, iids }`, at most `SUMMARIES_MAX` (20) IIDs. One GraphQL
     request. Resolves with `gg.MergeRequestSummary[]`: `iid`, `updated_at`,
     `sha`, `head_pipeline` (`gg.Pipeline` with `id`, `iid`, `status`,
-    `web_url` and `stages` `{ name, status }[]`, or nil) and `diff_stats`
-    (`{ additions, deletions, changes, file_count }`). When GitLab reports
-    an error for one MR's pipeline or diff stats, that summary has
-    `failed = { head_pipeline = true }` (or `diff_stats`); other errors fail
-    the call. Missing IIDs are absent.
+    `web_url` and `stages` `{ name, status }[]`, or nil), `diff_stats`
+    (`{ additions, deletions, changes, file_count }`) and `checks`:
+    `approved` (no required approval is missing; also true when none is
+    required), `has_approvals` (someone approved), `changes_requested`,
+    `discussions_resolved` (false when unresolved threads block the merge),
+    `resolvable_discussions` and `resolved_discussions`. A GitLab without
+    some of these fields is asked a smaller query: then `checks` has only
+    `has_approvals` and `discussions_resolved`. When GitLab reports an error
+    for one MR's pipeline, diff stats or checks, that summary has
+    `failed = { head_pipeline = true }` (or `diff_stats`, `checks`); other
+    errors fail the call. Missing IIDs are absent.
 
 gg.gitlab.merge_requests.related_to_issue({args}, {opts})
                                  *gg.gitlab.merge_requests.related_to_issue()*
@@ -1526,23 +1532,39 @@ Merge requests                                                     *gg-ui-mrs*
     branch, reviewers, assignee (`+N` for more), the head pipeline's stages
     (`✓` success, `✗` failed, `◐` running, `○` pending, `▸` manual, `⊘`
     canceled, `–` skipped; more than four: the first three and `…`; `—`
-    without a pipeline) and the diff (`+added −deleted` and an 8-cell `━` bar).
+    without a pipeline), the diff (`+added −deleted`) and the state.
     Tabs: Open / Merged / Closed / All, recently updated first. Narrow
-    windows hide Target, then Reviewers, then the diff bar, then Source.
+    windows hide Target, then Reviewers, then Diff, then Source.
     Usernames have a stable colour (`GitlabUser1`…`8`, see `user_colors`);
     the signed-in user is bold. `i` or `<CR>` opens the merge request
     (|gg-ui-detail-mr|).
 
+    The state is a badge with the one thing the merge request waits for, the
+    first of these that applies:
+      `Merged` `Closed`     not open any more
+      `Conflict`          it conflicts with the target branch
+      `Changes`           a reviewer requested changes
+      `2 threads`         unresolved threads block the merge
+      `Draft`
+      `Rebase` `Blocked`    GitLab blocks the merge for another reason
+      `Approved`          approved, and no required approval is missing
+      `2 threads`         unresolved threads that do not block the merge
+      `Review`            waiting for a reviewer or a required approval
+      `Pipeline`          the pipeline has to pass first
+      `Ready`             nobody was asked, it can be merged
+      `Open`              GitLab has not checked it
+
     The list loads first (three parallel streams, like the issues). The
-    Pipeline and Diff cells of the visible page fill in afterwards with
+    Pipeline, Diff and State cells of the visible page fill in afterwards with
     |gg.gitlab.merge_requests.summaries()| (10 merge requests per request, at most
     4 requests at a time) and show `·` until then; the cursor never moves.
     When GitLab has no line counts for a merge request it reports 0 / 0
     with 0 files; those diff cells are counted from the stored diffs
     instead (|gg.gitlab.mr_changes.diffstat()|, one more request per such MR).
     Results are cached while the picker is open and reused as long as the
-    merge request's `updated_at` is unchanged. `R` also refreshes cells
-    whose pipeline was still active and cells that failed to load.
+    merge request's `updated_at` is unchanged. `R` also refreshes the cells
+    of open merge requests (approvals and threads change without it), those
+    whose pipeline was still active and those that failed to load.
 
     Filter tokens: `!12` the IID starts with 12, `@user` an assignee,
     reviewer or the author (`@none`: unassigned), `~label`, `%milestone`
@@ -2406,7 +2428,10 @@ Highlights                                                  *gg-ui-highlights*
     title) `GitlabCreateCountLong` (DiagnosticWarn: a subject past 50
     characters) `GitlabCreateCountTooLong` (DiagnosticError: past 72).
     Detail views: `GitlabDetail*` (breadcrumb, meta, labels, values),
-    `GitlabPill*` (state pills: the linked group's colour as background),
+    `GitlabPill*` (state pills: the linked group's colour as background;
+    the merge requests table has `GitlabPillApproved` `GitlabPillConflict`
+    `GitlabPillChanges` `GitlabPillThreads` `GitlabPillReview`
+    `GitlabPillBlocked` `GitlabPillOpen` of its own),
     `GitlabChip_<hex>` (label chips in the label's colour),
     `GitlabTimeline*` `GitlabComment*` `GitlabBadge*` (activity),
     `GitlabStrip*` (readiness and date strips), `GitlabCommit*` and

@@ -182,7 +182,8 @@ Keys: `/` filter (`~label %milestone @user #iid text`), `L`/`H` Open/Closed/All,
 `i`/`I` open the issue/milestone detail view, `R` reload, `q` close. `:help gg-ui` has the details and the highlight groups.
 
 `<Tab>` switches the same windows to the project's merge requests: one line each with branches, reviewers, assignee,
-the head pipeline's stages and the diff size. The rows show at once; pipeline and diff cells fill in afterwards
+the head pipeline's stages, the diff size and a badge with its state (approved, waiting for review, open threads,
+conflict, …). The rows show at once; pipeline, diff and state cells fill in afterwards
 (batched, cached while the picker is open). `i`/`<CR>` opens the merge request;
 `require("gg.ui").open({ view = "merge_requests" })` starts there. See `:help gg-ui-mrs`.
 

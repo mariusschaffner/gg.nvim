@@ -166,7 +166,7 @@ T["pure UI modules do not touch vim.api"] = function()
     "lua/gg/ui/components/tabs.lua", "lua/gg/ui/components/columns.lua", "lua/gg/ui/components/grid.lua",
     "lua/gg/ui/components/queue.lua", "lua/gg/ui/components/streams.lua", "lua/gg/ui/runtime/scope.lua",
     "lua/gg/ui/runtime/actions.lua", "lua/gg/ui/runtime/store.lua", "lua/gg/ui/merge_requests/filter.lua", "lua/gg/ui/merge_requests/model.lua",
-    "lua/gg/ui/merge_requests/columns.lua", "lua/gg/ui/merge_requests/cells.lua", "lua/gg/ui/merge_requests/render.lua",
+    "lua/gg/ui/merge_requests/columns.lua", "lua/gg/ui/merge_requests/cells.lua", "lua/gg/ui/merge_requests/state.lua", "lua/gg/ui/merge_requests/render.lua",
     "lua/gg/ui/pipelines/filter.lua", "lua/gg/ui/pipelines/model.lua", "lua/gg/ui/pipelines/columns.lua",
     "lua/gg/ui/pipelines/render.lua", "lua/gg/ui/create/layout.lua", "lua/gg/ui/create/model.lua",
     "lua/gg/ui/create/placeholders.lua", "lua/gg/ui/create/variables.lua", "lua/gg/ui/create/mr.lua",

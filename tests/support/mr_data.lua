@@ -80,6 +80,14 @@ local STAGES = {
 local DIFF = { [88] = { 120, 34 }, [87] = { 310, 12 }, [86] = { 482, 0 }, [85] = { 96, 8 }, [84] = { 14, 6 }, [83] = { 40, 40 }, [80] = { 5, 1 }, [79] = { 2, 2 }, [78] = { 0, 0 } }
 local PIPELINE_STATUS = { [87] = "RUNNING", [86] = "FAILED" }
 
+-- approvals and threads (the others: nothing asked for, nothing open)
+local CHECKS = {
+  [88] = { approved = true, by = 1 },
+  [86] = { discussions = false, threads = { 5, 3 } },
+  [85] = { approved = false },
+  [84] = { reviews = { "REQUESTED_CHANGES" } },
+}
+
 --- The MergeRequestSummaries node of one MR (78 has no pipeline).
 ---@param iid integer
 ---@param updated string
@@ -100,12 +108,25 @@ function D.summary_node(iid, updated)
     }
   end
   local d = DIFF[iid] or { 0, 0 }
+  local c = CHECKS[iid] or {}
+  local threads = c.threads or { 0, 0 }
   return {
     iid = tostring(iid),
     updatedAt = updated,
     diffHeadSha = "abc" .. iid,
     headPipeline = pipeline,
     diffStatsSummary = { additions = d[1], deletions = d[2], changes = d[1] + d[2], fileCount = 1 },
+    mergeableDiscussionsState = c.discussions ~= false,
+    resolvableDiscussionsCount = threads[1],
+    resolvedDiscussionsCount = threads[2],
+    approved = c.approved ~= false,
+    approvedBy = { nodes = c.by and { { id = "gid://gitlab/User/1" } } or {} },
+    reviewers = {
+      nodes = vim.tbl_map(function(s)
+        return { mergeRequestInteraction = { reviewState = s } }
+      end, c.reviews or {}),
+      pageInfo = { hasNextPage = false },
+    },
   }
 end
 

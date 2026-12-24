@@ -254,6 +254,14 @@ T["summaries: head pipeline stages and diff stats in one request"] = function()
     return s.name .. ":" .. s.status
   end, a.head_pipeline.stages), { "build:success", "test:running", "deploy:manual" })
   eq(a.diff_stats, { additions = 120, deletions = 34, changes = 154, file_count = 7 })
+  eq(a.checks, {
+    approved = false,
+    has_approvals = true,
+    changes_requested = true,
+    discussions_resolved = false,
+    resolvable_discussions = 5,
+    resolved_discussions = 3,
+  })
   eq(a.failed, nil)
   eq(items[2].head_pipeline, nil)
   eq(items[2].diff_stats.changes, 0)
@@ -269,6 +277,25 @@ T["summaries: partial data marks the failed field, keeps the rest"] = function()
   eq(items[1].head_pipeline.status, "success")
   eq(items[2].failed, nil)
   eq(items[2].diff_stats.additions, 5)
+end
+
+T["summaries: an error on the approvals leaves only the checks out"] = function()
+  H.fake({ "graphql/merge_requests/summaries.json" })
+  local items, err = H.await(mrs.summaries({ host = HOST, project = P, iids = { 4333 } }))
+  eq(err, nil)
+  eq(items[1].failed, { checks = true })
+  eq(items[1].checks, nil)
+  eq(items[1].diff_stats.additions, 5)
+end
+
+T["summaries: an older GitLab is asked the smaller query"] = function()
+  local fake = H.fake({ "graphql/merge_requests/summaries.json" })
+  local items, err = H.await(mrs.summaries({ host = HOST, project = P, iids = { 4332 } }))
+  eq(err, nil)
+  eq(#fake:requests(), 2)
+  eq(fake:last().operation, "MergeRequestSummariesBase")
+  eq(items[1].diff_stats.additions, 5)
+  eq(items[1].checks, { has_approvals = true, discussions_resolved = true })
 end
 
 T["summaries: other GraphQL errors fail the call"] = function()

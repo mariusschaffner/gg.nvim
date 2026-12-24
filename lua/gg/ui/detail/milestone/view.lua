@@ -389,7 +389,7 @@ function View:load(keep)
   self:render()
 end
 
--- head pipelines and diff stats for the merge requests table
+-- head pipelines, diff stats and approvals for the merge requests table
 ---@private
 function View:_load_summaries(mrs)
   local max = gg.merge_requests.SUMMARIES_MAX or 20

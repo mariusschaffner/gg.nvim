@@ -2,13 +2,14 @@
 --- Pure.
 ---
 --- One line per merge request. Static content only: the cursor mark and row highlight are overlays the
---- picker draws from `rows[*].mark_col`. Pipeline and diff cells show "·"
---- until their summary has loaded.
+--- picker draws from `rows[*].mark_col`. Pipeline, diff and state cells
+--- show "·" until their summary has loaded.
 local cells = require("gg.ui.merge_requests.cells")
 local columns = require("gg.ui.merge_requests.columns")
 local grid = require("gg.ui.components.grid")
 local line = require("gg.ui.lib.line")
 local pipeline_status = require("gg.ui.lib.pipeline_status")
+local state = require("gg.ui.merge_requests.state")
 local text = require("gg.ui.lib.text")
 local user_hl = require("gg.ui.lib.user_hl")
 
@@ -62,6 +63,7 @@ local function header_line(cols)
     { cols.assignee, "Assignee" },
     { cols.pipeline, "Pipeline" },
     { cols.diff, "Diff" },
+    { cols.state, "State" },
   })
 end
 
@@ -132,11 +134,15 @@ local function mr_line(mr, cols, input)
     loading = entry == nil,
     failed = (entry and entry.error) or failed.head_pipeline,
   }), cols.pipeline.width)
-  l:pad_to(cols.diff.col)
-  l:segments(cells.diff(entry and entry.diff or (summary and summary.diff_stats), {
-    loading = entry == nil or entry.diff_loading,
-    failed = (entry and (entry.error or entry.diff_error)) or failed.diff_stats or (entry ~= nil and summary == nil),
-  }, cols.diff.width >= columns.DIFF), cols.diff.width)
+  if cols.diff then
+    l:pad_to(cols.diff.col)
+    l:segments(cells.diff(entry and entry.diff or (summary and summary.diff_stats), {
+      loading = entry == nil or entry.diff_loading,
+      failed = (entry and (entry.error or entry.diff_error)) or failed.diff_stats or (entry ~= nil and summary == nil),
+    }), cols.diff.width)
+  end
+  l:pad_to(cols.state.col)
+  l:segments(cells.state(state.of(mr, summary)), cols.state.width)
   return l, mark_col
 end
 

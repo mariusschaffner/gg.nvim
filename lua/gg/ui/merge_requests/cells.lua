@@ -1,5 +1,5 @@
---- Cell contents of the merge requests table: the diff column (numbers +
---- bar). Pure; every function returns segments `{ text, hl }` the renderer
+--- Cell contents of the merge requests table: the diff numbers and the state
+--- badge. Pure; every function returns segments `{ text, hl }` the renderer
 --- appends. The pipeline stage icons are `gg.ui.lib.pipeline_status`.
 local text = require("gg.ui.lib.text")
 
@@ -7,8 +7,6 @@ local M = {}
 
 M.PLACEHOLDER = "·"
 M.MINUS = "−" -- U+2212
-M.BAR = "━" -- a thin line, like the issues' milestone progress bar
-M.BAR_CELLS = 8
 M.NUMBER_CELLS = 5
 
 --- A count in at most 4 characters: 9999, then 12k, 123k, 1M.
@@ -23,28 +21,6 @@ function M.compact(n)
     return math.floor(n / 1000) .. "k"
   end
   return math.min(999, math.floor(n / 1000000)) .. "M"
-end
-
---- Green cells of the bar: round(add / (add + del) * cells), at least one
---- per non-zero side.
----@param add integer
----@param del integer
----@param cells? integer default BAR_CELLS
----@return integer green
-function M.bar_split(add, del, cells)
-  cells = cells or M.BAR_CELLS
-  local total = add + del
-  if total <= 0 then
-    return 0
-  end
-  local green = math.floor(add / total * cells + 0.5)
-  if add > 0 then
-    green = math.max(1, green)
-  end
-  if del > 0 then
-    green = math.min(cells - 1, green)
-  end
-  return green
 end
 
 --- True for GitLab's "no stats" value: when it has no line counts for a
@@ -74,41 +50,31 @@ local function right(s, width)
   return w < width and string.rep(" ", width - w) .. s or s
 end
 
---- The diff cell: "+add" and "−del" right-aligned in fixed slots, then the
---- bar when `with_bar`. `·` placeholders while loading, on an error, and in
---- the bar when both counts are 0.
+--- The diff cell: "+add" and "−del" right-aligned in fixed slots; `·`
+--- placeholders while loading and on an error.
 ---@param stats gg.DiffStatsSummary|nil
 ---@param st? gg.ui.CellState
----@param with_bar boolean
 ---@return gg.ui.Segment[]
-function M.diff(stats, st, with_bar)
+function M.diff(stats, st)
   local n = M.NUMBER_CELLS
-  local out = {}
   if not stats or (st and (st.loading or st.failed)) then
-    table.insert(out, { right(M.PLACEHOLDER, n), "Comment" })
-    table.insert(out, { " ", nil })
-    table.insert(out, { right(M.PLACEHOLDER, n), "Comment" })
-    if with_bar then
-      table.insert(out, { " ", nil })
-      table.insert(out, { string.rep(M.PLACEHOLDER, M.BAR_CELLS), "Comment" })
-    end
-    return out
+    return { { right(M.PLACEHOLDER, n), "Comment" }, { " ", nil }, { right(M.PLACEHOLDER, n), "Comment" } }
   end
-  local add, del = stats.additions or 0, stats.deletions or 0
-  table.insert(out, { right("+" .. M.compact(add), n), "GitlabDiffAdd" })
-  table.insert(out, { " ", nil })
-  table.insert(out, { right(M.MINUS .. M.compact(del), n), "GitlabDiffDelete" })
-  if with_bar then
-    table.insert(out, { " ", nil })
-    if add + del == 0 then
-      table.insert(out, { string.rep(M.PLACEHOLDER, M.BAR_CELLS), "Comment" })
-    else
-      local green = M.bar_split(add, del)
-      table.insert(out, { string.rep(M.BAR, green), "GitlabDiffAdd" })
-      table.insert(out, { string.rep(M.BAR, M.BAR_CELLS - green), "GitlabDiffDelete" })
-    end
+  return {
+    { right("+" .. M.compact(stats.additions or 0), n), "GitlabDiffAdd" },
+    { " ", nil },
+    { right(M.MINUS .. M.compact(stats.deletions or 0), n), "GitlabDiffDelete" },
+  }
+end
+
+--- The state badge; `·` while the state is not known.
+---@param state gg.ui.MrState|nil
+---@return gg.ui.Segment[]
+function M.state(state)
+  if not state then
+    return { { M.PLACEHOLDER, "Comment" } }
   end
-  return out
+  return { { " " .. state.label .. " ", state.hl } }
 end
 
 return M

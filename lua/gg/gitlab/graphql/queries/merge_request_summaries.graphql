@@ -1,5 +1,7 @@
 #import "pipeline_stages"
-# Head pipeline stages and diff stats of several merge requests (by IID).
+# Head pipeline stages, diff stats, approvals and threads of several merge requests (by IID).
+# approvedBy only answers "did anyone approve": `approved` is also true when no
+# approval is required.
 # diffStatsSummary calls Gitaly (batch-loaded), so callers keep the IID list short.
 query MergeRequestSummaries($fullPath: ID!, $iids: [String!], $first: Int) {
   project(fullPath: $fullPath) {
@@ -16,6 +18,25 @@ query MergeRequestSummaries($fullPath: ID!, $iids: [String!], $first: Int) {
           deletions
           changes
           fileCount
+        }
+        mergeableDiscussionsState
+        resolvableDiscussionsCount
+        resolvedDiscussionsCount
+        approved
+        approvedBy(first: 1) {
+          nodes {
+            id
+          }
+        }
+        reviewers(first: 20) {
+          nodes {
+            mergeRequestInteraction {
+              reviewState
+            }
+          }
+          pageInfo {
+            hasNextPage
+          }
         }
       }
     }

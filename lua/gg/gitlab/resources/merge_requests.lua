@@ -5,7 +5,8 @@
 ---     review-requested), get, by_iids: GraphQL.
 ---   * list with scope = "all" (every MR visible to the token): REST
 ---     `GET /merge_requests` (GraphQL has no equivalent).
----   * summaries (head pipeline stages + diff stats, by IID): GraphQL.
+---   * summaries (head pipeline stages, diff stats, approvals and threads,
+---     by IID): GraphQL.
 ---   * related_to_issue: REST `/issues/:iid/related_merge_requests`.
 ---   * for_commit: REST `/repository/commits/:sha/merge_requests`.
 ---   * create, update, merge: REST. Draft status is not a REST parameter, so
@@ -323,7 +324,16 @@ end
 M.SUMMARIES_MAX = 20
 
 -- summary field -> GraphQL field name in merge_request_summaries.graphql
-local SUMMARY_FIELDS = { headPipeline = "head_pipeline", diffStatsSummary = "diff_stats" }
+local SUMMARY_FIELDS = {
+  headPipeline = "head_pipeline",
+  diffStatsSummary = "diff_stats",
+  mergeableDiscussionsState = "checks",
+  resolvableDiscussionsCount = "checks",
+  resolvedDiscussionsCount = "checks",
+  approved = "checks",
+  approvedBy = "checks",
+  reviewers = "checks",
+}
 
 -- For a GraphQL error with partial data: the failed summary fields per node
 -- index (0-based, as in the error paths), or nil when an error is not about
@@ -342,10 +352,11 @@ local function failed_fields(err)
   return out
 end
 
---- Head pipeline (stage statuses) and diff stats of merge requests, by IID,
---- in one request. Missing IIDs are absent. At most `M.SUMMARIES_MAX` IIDs
+--- Head pipeline (stage statuses), diff stats, approvals and threads of merge
+--- requests, by IID, in one request (a second, smaller one when GitLab is too
+--- old for the first: then some of `checks` is nil). Missing IIDs are absent. At most `M.SUMMARIES_MAX` IIDs
 --- per call (more is a validation error). When GitLab reports an error for
---- one MR's pipeline or diff stats, that summary lists the field in `failed`
+--- one MR's pipeline, diff stats or checks, that summary lists the field in `failed`
 --- and the others are returned normally; any other error fails the call.
 ---@param args { host: string, project: string|integer, iids: integer[] }
 ---@return gg.Task resolves with gg.MergeRequestSummary[]
@@ -363,6 +374,9 @@ function M.summaries(args)
     end
     local vars = { fullPath = path, iids = vim.tbl_map(tostring, args.iids), first = #args.iids }
     local data, err = graphql.query(args.host, "merge_request_summaries", vars):await()
+    if err and graphql.is_schema_error(err) then
+      data, err = graphql.query(args.host, "merge_request_summaries_base", vars):await()
+    end
     local failed = {}
     if err then
       local partial = err.kind == "graphql" and err.details and err.details.partial

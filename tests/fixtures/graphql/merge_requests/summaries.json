@@ -35,7 +35,19 @@
                       "pageInfo": { "hasNextPage": false }
                     }
                   },
-                  "diffStatsSummary": { "additions": 120, "deletions": 34, "changes": 154, "fileCount": 7 }
+                  "diffStatsSummary": { "additions": 120, "deletions": 34, "changes": 154, "fileCount": 7 },
+                  "mergeableDiscussionsState": false,
+                  "resolvableDiscussionsCount": 5,
+                  "resolvedDiscussionsCount": 3,
+                  "approved": false,
+                  "approvedBy": { "nodes": [ { "id": "gid://gitlab/User/1" } ] },
+                  "reviewers": {
+                    "nodes": [
+                      { "mergeRequestInteraction": { "reviewState": "APPROVED" } },
+                      { "mergeRequestInteraction": { "reviewState": "REQUESTED_CHANGES" } }
+                    ],
+                    "pageInfo": { "hasNextPage": false }
+                  }
                 },
                 {
                   "iid": "4336",
@@ -122,6 +134,86 @@
       "body": {
         "data": { "project": null },
         "errors": [ { "message": "Query has complexity of 300, which exceeds max complexity of 250" } ]
+      },
+      "headers": {},
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "hand-built: GraphQL partial data (an error on one MR's approvals), 2026-12-24"
+    },
+    "request": { "operation": "MergeRequestSummaries", "variables": { "fullPath": "gitlab-org/cli", "iids": ["4333"] } },
+    "response": {
+      "body": {
+        "data": {
+          "project": {
+            "mergeRequests": {
+              "nodes": [
+                {
+                  "iid": "4333",
+                  "updatedAt": "2026-11-03T10:00:00Z",
+                  "diffHeadSha": "cc00bb11cc22dd33ee44ff5566778899aabbccdd",
+                  "headPipeline": null,
+                  "diffStatsSummary": { "additions": 5, "deletions": 1, "changes": 6, "fileCount": 1 },
+                  "approvedBy": null
+                }
+              ]
+            }
+          }
+        },
+        "errors": [ { "message": "boom", "path": ["project", "mergeRequests", "nodes", 0, "approvedBy"] } ]
+      },
+      "headers": {},
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "hand-built: the schema error of a GitLab without the approval and thread count fields, 2026-12-24"
+    },
+    "request": { "operation": "MergeRequestSummaries", "variables": { "fullPath": "gitlab-org/cli", "iids": ["4332"] } },
+    "response": {
+      "body": {
+        "errors": [
+          {
+            "message": "Field 'approved' doesn't exist on type 'MergeRequest'",
+            "path": ["query MergeRequestSummaries", "project", "mergeRequests", "nodes", "approved"],
+            "extensions": { "code": "undefinedField", "typeName": "MergeRequest", "fieldName": "approved" }
+          }
+        ]
+      },
+      "headers": {},
+      "status": 200
+    }
+  },
+  {
+    "meta": {
+      "sanitized": true,
+      "source": "hand-built from the GitLab GraphQL schema (the smaller query), 2026-12-24"
+    },
+    "request": { "operation": "MergeRequestSummariesBase", "variables": { "fullPath": "gitlab-org/cli", "iids": ["4332"] } },
+    "response": {
+      "body": {
+        "data": {
+          "project": {
+            "mergeRequests": {
+              "nodes": [
+                {
+                  "iid": "4332",
+                  "updatedAt": "2026-11-03T10:00:00Z",
+                  "diffHeadSha": "dd00bb11cc22dd33ee44ff5566778899aabbccdd",
+                  "headPipeline": null,
+                  "diffStatsSummary": { "additions": 5, "deletions": 1, "changes": 6, "fileCount": 1 },
+                  "mergeableDiscussionsState": true,
+                  "approvedBy": { "nodes": [ { "id": "gid://gitlab/User/1" } ] }
+                }
+              ]
+            }
+          }
+        }
       },
       "headers": {},
       "status": 200

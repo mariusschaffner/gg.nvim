@@ -4,13 +4,15 @@
 --- Loading:
 ---   * The list loads in three parallel streams of pages (`gg.merge_requests.list`,
 ---     one per state, see `gg.ui.components.streams`); rows show at once.
----   * The Pipeline and Diff cells of the rows on the visible page then fill
+---   * The Pipeline, Diff and State cells of the rows on the visible page then fill
 ---     in asynchronously: after every draw `drawn` asks for what the page
 ---     still lacks (`gg.merge_requests.summaries` in batches of `BATCH` IIDs,
 ---     at most `CONCURRENCY` requests at a time).
 ---   * Summaries are cached per merge request for this picker, valid while
----     the MR's `updated_at` is unchanged. `R` also drops entries whose
----     pipeline was still active (running, pending, ...) and failed ones.
+---     the MR's `updated_at` is unchanged. Every load also asks again for
+---     what changes without it: open MRs (approvals, threads) and those with
+---     an active pipeline (running, pending, ...), which show what is cached
+---     until the answer is there, and failed ones.
 ---   * GitLab answers `diffStatsSummary` with 0 / 0 and 0 files when it has
 ---     no line counts for an MR. Those diff cells fall back to
 ---     `gg.mr_changes.diffstat` (counts from GitLab's stored diffs; one REST
@@ -53,6 +55,7 @@ local ACTIVE = {
 ---@field diff? { additions: integer, deletions: integer } from the diffstat fallback
 ---@field diff_loading? boolean the summary had no line counts; the fallback is pending
 ---@field diff_error? boolean the fallback failed
+---@field stale? boolean shown, but asked for again
 
 ---@class gg.ui.MrView : gg.ui.ListView
 ---@field items gg.MergeRequest[]|nil every loaded merge request (all states)
@@ -153,13 +156,19 @@ function View:_fetch_me()
   end)
 end
 
--- drop cache entries that may be stale even with the same updated_at
+-- ask again for the cells that may have changed with the same updated_at
 ---@private
 function View:_expire()
+  local open = {}
+  for _, mr in ipairs(self.items or {}) do
+    open[mr.iid] = model.state_of(mr) == "opened"
+  end
   for iid, e in pairs(self.cache) do
     local p = e.summary and e.summary.head_pipeline
-    if e.error or e.diff_error or (p and ACTIVE[p.status]) then
+    if e.error or e.diff_error then
       self.cache[iid] = nil
+    elseif open[iid] or (p and ACTIVE[p.status]) then
+      e.stale = true
     end
   end
 end
@@ -231,7 +240,7 @@ function View:drawn()
   local missing, fallbacks = {}, {}
   for _, mr in ipairs(page.rows) do
     local e = self:_cells(mr)
-    if not e and not self.inflight[mr.iid] then
+    if (not e or e.stale) and not self.inflight[mr.iid] then
       table.insert(missing, mr)
     elseif e and e.diff_loading and not self.inflight_diff[mr.iid] then
       table.insert(fallbacks, mr.iid)
@@ -262,14 +271,21 @@ function View:_push_summaries(mrs)
     end
     for _, mr in ipairs(mrs) do
       self.inflight[mr.iid] = nil
-      local s = by_iid[mr.iid]
-      -- keyed to the list version it was asked for, so a newer MR refetches
-      self.cache[mr.iid] = {
-        updated_at = mr.updated_at,
-        summary = s,
-        error = err ~= nil or nil,
-        diff_loading = s and cells.is_nil_stats(s.diff_stats) or nil,
-      }
+      local s, old = by_iid[mr.iid], self:_cells(mr)
+      if err and old then
+        old.stale = nil -- what is shown stays, until the next load
+      else
+        -- the counts of the stored diffs hold for the same head commit
+        local diff = s and old and old.summary and old.summary.sha == s.sha and old.diff or nil
+        -- keyed to the list version it was asked for, so a newer MR refetches
+        self.cache[mr.iid] = {
+          updated_at = mr.updated_at,
+          summary = s,
+          error = err ~= nil or nil,
+          diff = diff,
+          diff_loading = s and not diff and cells.is_nil_stats(s.diff_stats) or nil,
+        }
+      end
     end
     self.scope:invalidate()
   end)

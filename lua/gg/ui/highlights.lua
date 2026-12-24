@@ -46,8 +46,8 @@ M.LINKS = {
   { "GitlabPipelineManual", "Comment" },
   { "GitlabPipelineCanceled", "Comment" },
   { "GitlabPipelineSkipped", "NonText" },
-  -- the same green and red as the pipeline icons; foreground only, so the
-  -- bar's "━" cells are drawn in that colour (Diff* groups carry a background)
+  -- the same green and red as the pipeline icons; foreground only (Diff*
+  -- groups carry a background)
   { "GitlabDiffAdd", "GitlabPipelineSuccess" },
   { "GitlabDiffDelete", "GitlabPipelineFailed" },
   -- the review: whole-line tints of added and removed lines, the line numbers
@@ -258,6 +258,14 @@ M.PILLS = {
   { "GitlabPillFailed", "DiagnosticError" },
   { "GitlabPillCanceled", "Comment" },
   { "GitlabPillManual", "DiagnosticWarn" },
+  -- the state badge of the merge requests table
+  { "GitlabPillApproved", "DiagnosticOk" },
+  { "GitlabPillConflict", "DiagnosticError" },
+  { "GitlabPillChanges", "DiagnosticError" },
+  { "GitlabPillThreads", "DiagnosticWarn" },
+  { "GitlabPillReview", "Function" },
+  { "GitlabPillBlocked", "DiagnosticWarn" },
+  { "GitlabPillOpen", "Comment" },
   { "GitlabChipFeat", "DiagnosticOk" },
   { "GitlabChipFix", "DiagnosticWarn" },
   { "GitlabChipTest", "DiagnosticWarn" },

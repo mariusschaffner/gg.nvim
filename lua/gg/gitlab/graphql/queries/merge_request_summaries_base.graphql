@@ -1,0 +1,29 @@
+#import "pipeline_stages"
+# Fallback for GitLab versions that lack fields of MergeRequestSummaries.
+# diffStatsSummary calls Gitaly (batch-loaded), so callers keep the IID list short.
+query MergeRequestSummariesBase($fullPath: ID!, $iids: [String!], $first: Int) {
+  project(fullPath: $fullPath) {
+    mergeRequests(iids: $iids, first: $first) {
+      nodes {
+        iid
+        updatedAt
+        diffHeadSha
+        headPipeline {
+          ...PipelineStagesFields
+        }
+        diffStatsSummary {
+          additions
+          deletions
+          changes
+          fileCount
+        }
+        mergeableDiscussionsState
+        approvedBy(first: 1) {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+}

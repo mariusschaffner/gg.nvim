@@ -25,18 +25,18 @@ A full-editor floating view listing the project's merge requests (MRs), one line
 ╭ Table ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ [Open 6]  Merged 2  Closed 1  All 9                                                                                                    │
 │                                                                                                                                        │
-│     !    Title                           Source                   Target   Reviewers       Assignee     Pipeline  Diff                 │
+│     !    Title                           Source                   Target   Reviewers       Assignee     Pipeline  Diff        State    │
 │ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
-│ ▌ !88  Rotate Terraform state back…      feat/rotate-tf-creds     main     @sfrei          @marro       ✓ ✓ ✓ ▸    +120   −34 ██████░░ │
-│   !87  [Draft] WinRM over HTTPS lis…     feat/winrm-https         main     —               @marro       ✓ ◐ ○ ○    +310   −12 ███████░ │
-│   !86  OCI load balancer module for…     feat/oci-edge-lb         main     @lhuber @sfrei  @marro       ✓ ✗ ○ ○    +482    −0 ████████ │
-│   !85  DNS-01 wildcard renewal via …     feat/dns01-wildcard      main     @marro          @sfrei       ✓ ✓ ✓ ▸     +96    −8 ███████░ │
-│   !84  Fix flaky weekend backup sch…     fix/backup-weekend       main     @marro          @lhuber      ✓ ✓ ✓ ✓     +14    −6 ██████░░ │
-│   !83  Bump Ansible collections          chore/bump-collections   main     —               unassigned   ✓ ✓ ✓ ▸     +40   −40 ████░░░░ │
+│ ▌ !88  Rotate Terraform state back…      feat/rotate-tf-creds     main     @sfrei          @marro       ✓ ✓ ✓ ▸    +120   −34 Approved │
+│   !87  [Draft] WinRM over HTTPS lis…     feat/winrm-https         main     —               @marro       ✓ ◐ ○ ○    +310   −12 Draft    │
+│   !86  OCI load balancer module for…     feat/oci-edge-lb         main     @lhuber @sfrei  @marro       ✓ ✗ ○ ○    +482    −0 Conflict │
+│   !85  DNS-01 wildcard renewal via …     feat/dns01-wildcard      main     @marro          @sfrei       ✓ ✓ ✓ ▸     +96    −8 Review   │
+│   !84  Fix flaky weekend backup sch…     fix/backup-weekend       main     @marro          @lhuber      ✓ ✓ ✓ ✓     +14    −6 Threads  │
+│   !83  Bump Ansible collections          chore/bump-collections   main     —               unassigned   ✓ ✓ ✓ ▸     +40   −40 Ready    │
 ╰ [i] Merge Request ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-(The sketch is approximate — §3 has the exact column rules. In the bar, `█` stands for both colours: additions are green, deletions red.)
+(The sketch is approximate — §3 has the exact column rules.)
 
 ---
 
@@ -61,7 +61,7 @@ Table buffer lines:
 
 ## 3. Columns (cells)
 
-`<cursor mark><!iid><title><source><target><reviewers><assignee><pipeline><diff>`
+`<cursor mark><!iid><title><source><target><reviewers><assignee><pipeline><diff><state>`
 
 | Column | Width | Content | Highlight |
 |---|---|---|---|
@@ -73,12 +73,13 @@ Table buffer lines:
 | Reviewers | 17 | `@user` per reviewer, space separated, truncated with `…`; `—` if none | per-user colour (§4); `—` in `GitlabEmpty` |
 | Assignee | 13 | first assignee as `@user` (`+N` if more); `unassigned` if none | per-user colour (§4); `unassigned` in `GitlabUnassigned` |
 | Pipeline | 9 | one icon per stage of the head pipeline, in order, separated by one space. More than 4 stages: show the first 3 and then `…`. No pipeline: `—` | per-status (§5) |
-| Diff | 20 | additions right-aligned in 5 cells, 1 space, deletions right-aligned in 5 cells, 1 space, then an 8-cell bar | §6 |
+| Diff | 11 | additions right-aligned in 5 cells, 1 space, deletions right-aligned in 5 cells | §6 |
+| State | 12 | a badge with the one thing the merge request waits for (`gg.ui.merge_requests.state`, `:help gg-ui-mrs`) | `GitlabPill*` |
 
 Rules:
 
 - **2 cells gap** between columns.
-- **Narrow windows:** when the title would drop below 20 cells, hide columns in this order: Target → Reviewers → Diff bar (keep the numbers) → Source.
+- **Narrow windows:** when the title would drop below 20 cells, hide columns in this order: Target → Reviewers → Diff → Source. The state always shows.
 - Truncate by **display width**, never by bytes. The glyphs `✓ ✗ ◐ ○ ▸ ⊘ – █ ░ ▌ …` are multi-byte.
 - Target is usually `main`. It stays its own column because it isn't always `main`.
 
@@ -117,8 +118,7 @@ A stage's status is the stage status from the API. If the API only offers job st
 
 - `+<additions>` in `GitlabDiffAdd` (default link `DiffAdd` fg, or `Added` in Neovim ≥ 0.10).
 - `−<deletions>` (U+2212 minus) in `GitlabDiffDelete` (`Removed`).
-- Bar: 8 cells of `█`. The green share is `round(additions / (additions + deletions) * 8)`, at least 1 cell when additions > 0, and likewise for deletions. Green part `GitlabDiffAdd`, red part `GitlabDiffDelete`.
-- Both 0, or stats not loaded yet: `·` placeholders in `Comment` (don't block the row).
+- Stats not loaded yet: `·` placeholders in `Comment` (don't block the row).
 - Numbers above 9999 are shown as `9.9k`.
 
 ---
@@ -184,7 +184,7 @@ Shared groups (`GitlabIid`, `GitlabCursorMark`, `GitlabSeparator`, `GitlabEmpty`
 - [ ] Every column lines up on every row, including drafts and rows with missing data.
 - [ ] Reviewers/assignee coloured per user, consistently; the current user bold.
 - [ ] Pipeline shows only stage icons, correct per status; `—` without a pipeline.
-- [ ] The diff numbers right-align in fixed slots, so every bar starts in the same column.
+- [ ] The diff numbers right-align in fixed slots, so every badge starts in the same column.
 - [ ] Rows appear immediately; pipeline and diff fill in asynchronously without moving the cursor.
 - [ ] Open / Merged / Closed / All tabs with correct counts.
-- [ ] Headless tests for model and render: truncation with multi-byte glyphs, narrow-width hiding order, diff bar maths, stage status derivation, user colour hashing being stable.
+- [ ] Headless tests for model and render: truncation with multi-byte glyphs, narrow-width hiding order, the state badge, stage status derivation, user colour hashing being stable.

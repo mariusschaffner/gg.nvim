@@ -203,7 +203,7 @@ nothing outside gg.ui requires gg.ui
   screens; none requires what is after it (enforced by
   `test_architecture.lua`).
 - `ui/lib`, `scope`, `actions` and `store` under `ui/runtime`, the pure parts of the pickers (`filter`, `model`, `columns`,
-  `render`, and `paginate` / `cells`) under `ui/issues`,
+  `render`, and `paginate` / `cells` / `state`) under `ui/issues`,
   `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid`,
   `queue` and `streams` under `ui/components`, `model`, `render`, `intraline`, `files`,
   `conflict`, `align`, `track` and `live` under `ui/diff`, everything under `ui/detail` except `view.lua`,

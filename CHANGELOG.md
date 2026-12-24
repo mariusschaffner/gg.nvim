@@ -23,6 +23,11 @@
 
 ### Added
 
+- The merge requests table has a State badge in place of the diff bar:
+  approved, waiting for review, changes requested, open threads, conflict,
+  draft, … (`:help gg-ui-mrs`). `gg.gitlab.merge_requests.summaries()`
+  returns `checks` (approvals and threads) for it, and `R` asks again for
+  the cells of open merge requests.
 - gg lives in an ordinary window, its boxes drawn inside it (`:help
   gg-ui-windows`): put a file beside it, switch tabs, resize it, `:edit`
   over it and come back with `<C-o>`. New option `window` ("tab", the

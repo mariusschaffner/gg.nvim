@@ -148,7 +148,7 @@ T["at most four summary requests run at a time"] = function()
   eq(#summary_requests(fake), 6)
 end
 
-T["the cache avoids refetching; R refetches only active pipelines"] = function()
+T["the cache avoids refetching; R asks for the open merge requests again"] = function()
   local v, fake = open()
   filled(ready(v))
   eq(#summary_requests(fake), 1)
@@ -162,13 +162,38 @@ T["the cache avoids refetching; R refetches only active pipelines"] = function()
   v.prompt:set_text("")
   H.flush(30)
   eq(#summary_requests(fake), 2)
-  -- refresh: only !87 (pipeline running) is fetched again
+  -- refresh: approvals and threads change without the updated_at, so the
+  -- open ones are asked for again; what is cached stays until then
   keys("R")
   ready(v)
-  filled(v)
-  local reqs = summary_requests(fake)
-  eq(#reqs, 3)
-  eq(reqs[3].variables.iids, { "87" })
+  eq(lines(v)[6]:find(" Approved ", 1, true) ~= nil, true)
+  H.wait_for(function()
+    return #summary_requests(fake) == 3 and next(v.inflight) == nil
+  end)
+  local asked = summary_requests(fake)[3].variables.iids
+  eq(asked, { "88", "87", "86", "85", "84", "83" })
+  -- a merged one is not asked for again
+  keys("L")
+  H.flush(30)
+  eq(#summary_requests(fake), 3)
+end
+
+T["a refresh of the cells that fails keeps what is shown, and does not loop"] = function()
+  local v, fake = open()
+  filled(ready(v))
+  fake:reset()
+  fake:add(D.list_responses(nil, { ["repeat"] = true }))
+  fake:add({ ["repeat"] = true, request = { operation = "MergeRequestSummaries" }, response = { status = 500, body = { message = "boom" } } })
+  fake:add(D.me_response())
+  keys("R")
+  ready(v)
+  H.wait_for(function()
+    return #summary_requests(fake) > 0 and next(v.inflight) == nil
+  end)
+  H.flush(30)
+  eq(#summary_requests(fake), 1)
+  eq(lines(v)[6]:find("✓ ✓ ✓ ▸", 1, true) ~= nil, true)
+  eq(lines(v)[6]:find(" Approved ", 1, true) ~= nil, true)
 end
 
 T["a changed updated_at refetches that merge request"] = function()
@@ -183,13 +208,13 @@ T["a changed updated_at refetches that merge request"] = function()
   keys("R")
   ready(v)
   filled(v)
-  -- !84 (changed) and !87 (pipeline still running); nothing else
+  -- !84 changed: its old cells are not shown for the new version
+  eq(v.cache[84].updated_at, "2026-11-09T00:00:00Z")
   local asked = {}
   for _, rec in ipairs(summary_requests(fake)) do
     vim.list_extend(asked, rec.variables.iids)
   end
-  table.sort(asked)
-  eq(asked, { "84", "87" })
+  eq(vim.tbl_contains(asked, "84"), true)
   eq(vim.startswith(lines(v)[6], "  !84"), true)
 end
 

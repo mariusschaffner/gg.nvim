@@ -7,6 +7,7 @@ local filter = require("gg.ui.merge_requests.filter")
 local ps = require("gg.ui.lib.pipeline_status")
 local model = require("gg.ui.merge_requests.model")
 local render = require("gg.ui.merge_requests.render")
+local state = require("gg.ui.merge_requests.state")
 local user_hl = require("gg.ui.lib.user_hl")
 local eq = MiniTest.expect.equality
 
@@ -103,22 +104,22 @@ end
 
 T["columns: full width layout"] = function()
   local c = columns.layout(160)
-  eq({ c.mark.col, c.iid.col, c.title.col, c.title.width }, { 0, 2, 8, 49 })
-  eq({ c.source.col, c.target.col, c.reviewers.col, c.assignee.col, c.pipeline.col, c.diff.col }, { 59, 85, 95, 114, 129, 140 })
-  eq(c.diff.col + c.diff.width, 160)
+  eq({ c.mark.col, c.iid.col, c.title.col, c.title.width }, { 0, 2, 8, 44 })
+  eq({ c.source.col, c.target.col, c.reviewers.col, c.assignee.col, c.pipeline.col, c.diff.col, c.state.col }, { 54, 80, 90, 109, 124, 135, 148 })
+  eq(c.state.col + c.state.width, 160)
 end
 
-T["columns: narrow windows hide Target, Reviewers, the diff bar, then Source"] = function()
-  local c = columns.layout(131)
+T["columns: narrow windows hide Target, Reviewers, Diff, then Source; never the state"] = function()
+  local c = columns.layout(136)
   eq({ c.target ~= nil, c.title.width }, { true, 20 })
-  c = columns.layout(130)
+  c = columns.layout(135)
   eq({ c.target, c.reviewers ~= nil, c.title.width }, { nil, true, 29 })
-  c = columns.layout(120)
-  eq({ c.reviewers, c.diff.width, c.title.width }, { nil, 20, 38 })
-  c = columns.layout(101)
-  eq({ c.source ~= nil, c.diff.width, c.title.width }, { true, 11, 28 })
-  c = columns.layout(92)
-  eq({ c.source, c.diff.width, c.title.width }, { nil, 11, 45 })
+  c = columns.layout(125)
+  eq({ c.reviewers, c.diff.width, c.title.width }, { nil, 11, 38 })
+  c = columns.layout(106)
+  eq({ c.diff, c.source ~= nil, c.title.width }, { nil, true, 32 })
+  c = columns.layout(93)
+  eq({ c.source, c.diff, c.state.width, c.title.width }, { nil, nil, 12, 45 })
   c = columns.layout(40)
   eq(c.title.width, 20) -- never below 20
 end
@@ -168,27 +169,96 @@ T["pipeline_status (shared): stages cell"] = function()
   eq(txt(ps.stages({ status = "failed", stages = {} })), "✗")
 end
 
-T["cells: diff numbers, compact counts, bar maths"] = function()
+T["cells: diff numbers, compact counts"] = function()
   eq({ cells.compact(0), cells.compact(9999), cells.compact(10000), cells.compact(123456), cells.compact(1234567) }, { "0", "9999", "10k", "123k", "1M" })
-  eq(cells.bar_split(120, 34), 6)
-  eq(cells.bar_split(310, 12), 7) -- 7.7 rounds to 8, but deletions keep one cell
-  eq(cells.bar_split(482, 0), 8)
-  eq(cells.bar_split(40, 40), 4)
-  eq(cells.bar_split(1, 1000), 1) -- additions keep one cell
-  eq(cells.bar_split(0, 5), 0)
-  eq(cells.bar_split(0, 0), 0)
   local function txt(segs)
     return table.concat(vim.tbl_map(function(s)
       return s[1]
     end, segs))
   end
-  eq(txt(cells.diff({ additions = 120, deletions = 34 }, nil, true)), " +120   −34 ━━━━━━" .. "━━")
-  eq(txt(cells.diff({ additions = 12345, deletions = 0 }, nil, false)), " +12k    −0")
-  eq(txt(cells.diff({ additions = 0, deletions = 0 }, nil, true)), "   +0    −0 ········")
-  eq(txt(cells.diff(nil, { loading = true }, true)), "    ·     · ········")
-  for _, segs in ipairs({ cells.diff({ additions = 99999, deletions = 99999 }, nil, true), cells.diff(nil, { loading = true }, true) }) do
-    eq(vim.fn.strdisplaywidth(txt(segs)), 20)
+  eq(txt(cells.diff({ additions = 120, deletions = 34 })), " +120   −34")
+  eq(txt(cells.diff({ additions = 12345, deletions = 0 })), " +12k    −0")
+  eq(txt(cells.diff({ additions = 0, deletions = 0 })), "   +0    −0")
+  eq(txt(cells.diff(nil, { loading = true })), "    ·     ·")
+  for _, segs in ipairs({ cells.diff({ additions = 99999, deletions = 99999 }), cells.diff(nil, { loading = true }) }) do
+    eq(vim.fn.strdisplaywidth(txt(segs)), columns.DIFF)
   end
+end
+
+T["state: the one thing a merge request waits for"] = function()
+  local function of(mr, checks)
+    mr = vim.tbl_extend("keep", mr, { state = "opened", draft = false, reviewers = {}, detailed_merge_status = "unchecked" })
+    local s = state.of(mr, checks and { iid = 1, checks = checks })
+    return s and s.label
+  end
+  local asked = { { username = "ann" } }
+  -- not open any more: nothing else counts
+  eq(of({ state = "merged", has_conflicts = true }), "Merged")
+  eq(of({ state = "closed", draft = true }), "Closed")
+  -- the list alone tells a conflict; the rest needs the summary
+  eq(of({ has_conflicts = true }), "Conflict")
+  eq(of({ detailed_merge_status = "conflict" }, { has_approvals = true }), "Conflict")
+  eq(of({ detailed_merge_status = "mergeable" }), nil)
+  eq(of({ draft = true }), nil)
+  -- in order: changes, blocking threads, draft, GitLab's other reasons
+  local blocked = { changes_requested = true, discussions_resolved = false, resolvable_discussions = 3, resolved_discussions = 1, has_approvals = true }
+  eq(of({ draft = true }, blocked), "Changes")
+  eq(of({ detailed_merge_status = "requested_changes" }, { has_approvals = false }), "Changes")
+  blocked.changes_requested = false
+  eq(of({ draft = true }, blocked), "2 threads")
+  blocked.resolved_discussions = 2
+  eq(of({}, blocked), "1 thread")
+  blocked.resolvable_discussions = 500
+  eq(of({}, blocked), "Threads")
+  eq(of({ detailed_merge_status = "discussions_not_resolved" }, { has_approvals = true }), "Threads") -- no counts (older GitLab)
+  eq(of({ draft = true }, { has_approvals = true }), "Draft")
+  eq(of({ detailed_merge_status = "need_rebase" }, { has_approvals = true }), "Rebase")
+  eq(of({ detailed_merge_status = "blocked_status" }, { has_approvals = true }), "Blocked")
+  -- approved: by someone, with no required approval missing
+  eq(of({ reviewers = asked }, { approved = true, has_approvals = true }), "Approved")
+  eq(of({ reviewers = asked }, { has_approvals = true }), "Approved")
+  eq(of({ detailed_merge_status = "ci_must_pass" }, { approved = true, has_approvals = true }), "Approved")
+  eq(of({ reviewers = asked }, { approved = true, has_approvals = false }), "Review")
+  eq(of({}, { approved = false, has_approvals = true }), "Review")
+  eq(of({ detailed_merge_status = "not_approved" }, { has_approvals = true }), "Review")
+  -- threads that do not block: after an approval, before the review
+  local open = { approved = true, has_approvals = true, discussions_resolved = true, resolvable_discussions = 2, resolved_discussions = 0 }
+  eq(of({ reviewers = asked }, open), "Approved")
+  open.has_approvals = false
+  eq(of({ reviewers = asked }, open), "2 threads")
+  -- nobody was asked
+  eq(of({ detailed_merge_status = "ci_still_running" }, { approved = true, has_approvals = false }), "Pipeline")
+  eq(of({ detailed_merge_status = "mergeable" }, { approved = true, has_approvals = false }), "Ready")
+  eq(of({}, { approved = true, has_approvals = false }), "Open")
+end
+
+T["render: the state badge"] = function()
+  local mrs = D.mrs()
+  mrs[6].has_conflicts = true
+  local r = rendered({ mrs = mrs, summaries = D.summaries(), tab = "all" })
+  local c = r.columns
+  for i, want in ipairs({
+    { " Approved ", "GitlabPillApproved" },
+    { " Draft ", "GitlabPillDraft" },
+    { " 2 threads ", "GitlabPillThreads" },
+    { " Review ", "GitlabPillReview" },
+    { " Changes ", "GitlabPillChanges" },
+    { " Conflict ", "GitlabPillConflict" },
+    { " Merged ", "GitlabPillMerged" },
+    { " Merged ", "GitlabPillMerged" },
+    { " Closed ", "GitlabPillDeclined" },
+  }) do
+    local lnum = 5 + i
+    eq(hl_of(r, lnum, want[1]), { want[2] })
+    eq(col_of(r.lines[lnum], want[1]), c.state.col)
+  end
+  -- the longest badge fits
+  eq(vim.fn.strdisplaywidth((" %d threads "):format(state.THREADS_MAX)), columns.STATE)
+  -- before the summaries: only what the list tells
+  r = rendered({ mrs = mrs, tab = "all" })
+  eq(vim.endswith(r.lines[6], "·"), true)
+  eq(hl_of(r, 11, " Conflict "), { "GitlabPillConflict" })
+  eq(hl_of(r, 12, " Merged "), { "GitlabPillMerged" })
 end
 
 T["cells: GitLab's 'no stats' value and fallback sums"] = function()
@@ -205,7 +275,7 @@ T["render: fallback counts replace the summary's; pending fallback shows placeho
   summaries[87].diff_loading = true
   local r = rendered({ summaries = summaries })
   eq(r.lines[6]:find("   +7    −2 ", 1, true) ~= nil, true)
-  eq(r.lines[7]:find("    ·     · ········", 1, true) ~= nil, true)
+  eq(r.lines[7]:find("    ·     · ", 1, true) ~= nil, true)
   eq(r.lines[7]:find("✓ ◐ ○ ○", 1, true) ~= nil, true) -- the pipeline is still shown
 end
 
@@ -228,8 +298,8 @@ T["render: head lines, every column lined up, drafts, missing data"] = function(
   eq(r.lines[2], "    Open 6     Merged 2     Closed 1     All 9  ")
   eq(r.lines[3], "")
   local h = r.lines[4]
-  eq({ col_of(h, "!"), col_of(h, "Title"), col_of(h, "Source"), col_of(h, "Target") }, { 2, 8, 59, 85 })
-  eq({ col_of(h, "Reviewers"), col_of(h, "Assignee"), col_of(h, "Pipeline"), col_of(h, "Diff") }, { 95, 114, 129, 140 })
+  eq({ col_of(h, "!"), col_of(h, "Title"), col_of(h, "Source"), col_of(h, "Target") }, { 2, 8, 54, 80 })
+  eq({ col_of(h, "Reviewers"), col_of(h, "Assignee"), col_of(h, "Pipeline"), col_of(h, "Diff"), col_of(h, "State") }, { 90, 109, 124, 135, 148 })
   eq(#r.lines[5], #"─" * 160)
   eq(r.selectable, { 6, 7, 8, 9, 10, 11 })
   -- no rules between the rows
@@ -243,8 +313,6 @@ T["render: head lines, every column lined up, drafts, missing data"] = function(
     eq(col_of(s, mr.source_branch), c.source.col)
     eq(col_of(s, "main"), c.target.col)
     eq(col_of(s, "✓"), c.pipeline.col)
-    -- the bar starts in the same column on every row
-    eq(col_of(s, cells.BAR), c.diff.col + 12)
   end
   local draft = r.lines[7]
   eq(col_of(draft, "[Draft] WinRM"), c.title.col)
@@ -281,7 +349,7 @@ T["render: cells show placeholders until their summary loads"] = function()
     return table.concat(chars)
   end
   eq(cell(7, c.pipeline.col, c.pipeline.width), "·        ")
-  eq(cell(7, c.diff.col, c.diff.width), "    ·     · ········")
+  eq(cell(7, c.diff.col, c.diff.width), "    ·     ·")
   eq(cell(8, c.pipeline.col, 1), "·")
   eq(cell(9, c.pipeline.col, 7), "✓ ✓ ✓ ▸") -- the pipeline loaded
   eq(cell(9, c.diff.col, 11), "    ·     ·") -- its diff stats failed
@@ -322,15 +390,16 @@ T["render: user colours, current user bold, truncation with wide glyphs"] = func
   eq(col_of(row, "@user-ma"), c.assignee.col)
 end
 
-T["render: narrow width keeps the diff numbers, drops the bar"] = function()
+T["render: a narrow width drops the diff, keeps the state"] = function()
   local r = rendered({ width = 101, summaries = D.summaries() })
   local c = r.columns
-  eq({ c.target, c.reviewers, c.diff.width }, { nil, nil, 11 })
+  eq({ c.target, c.reviewers, c.diff }, { nil, nil, nil })
   local h = r.lines[4]
   eq(h:find("Target", 1, true), nil)
   eq(h:find("Reviewers", 1, true), nil)
-  eq(r.lines[6]:find(cells.BAR, 1, true), nil)
-  eq(vim.endswith(r.lines[6], " +120   −34"), true)
+  eq(h:find("Diff", 1, true), nil)
+  eq(r.lines[6]:find("+120", 1, true), nil)
+  eq(col_of(r.lines[6], " Approved "), c.state.col)
 end
 
 T["render: states"] = function()

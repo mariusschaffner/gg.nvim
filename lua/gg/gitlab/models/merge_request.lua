@@ -52,13 +52,24 @@ local M = {}
 ---@field subscribed boolean|nil only from `get`
 ---@field truncated gg.Truncated|nil
 
+--- What a merge request waits for. A field is nil when GitLab did not say
+--- (an older version, see `gg.gitlab.merge_requests.summaries`).
+---@class gg.MergeRequestSummaryChecks
+---@field approved boolean|nil no required approval is missing (true when none is required)
+---@field has_approvals boolean someone approved
+---@field changes_requested boolean|nil a reviewer requested changes
+---@field discussions_resolved boolean|nil false when unresolved threads block the merge
+---@field resolvable_discussions integer|nil
+---@field resolved_discussions integer|nil
+
 ---@class gg.MergeRequestSummary
 ---@field iid integer
 ---@field updated_at string|nil
 ---@field sha string|nil head commit of the source branch
 ---@field head_pipeline gg.Pipeline|nil id, iid, status, web_url and stages (name, status) only
 ---@field diff_stats gg.DiffStatsSummary|nil
----@field failed { head_pipeline?: true, diff_stats?: true }|nil fields GitLab reported an error for
+---@field checks gg.MergeRequestSummaryChecks|nil nil when GitLab reported an error for it
+---@field failed { head_pipeline?: true, diff_stats?: true, checks?: true }|nil fields GitLab reported an error for
 
 local function diff_refs_rest(r)
   r = util.value(r)
@@ -194,11 +205,32 @@ function M.from_graphql(node, ctx)
   }
 end
 
---- Map a GraphQL MergeRequest node selected by MergeRequestSummaries.
+local function summary_checks(node)
+  local changes = false
+  for _, r in ipairs(util.nodes(node.reviewers)) do
+    local i = util.value(r.mergeRequestInteraction)
+    changes = changes or (i ~= nil and util.lower(i.reviewState) == "requested_changes")
+  end
+  -- "nobody did" only when GitLab returned every reviewer
+  if not changes and (util.value(node.reviewers) == nil or util.has_more(node.reviewers)) then
+    changes = nil
+  end
+  return {
+    approved = util.value(node.approved),
+    has_approvals = #util.nodes(node.approvedBy) > 0,
+    changes_requested = changes,
+    discussions_resolved = util.value(node.mergeableDiscussionsState),
+    resolvable_discussions = tonumber(util.value(node.resolvableDiscussionsCount)),
+    resolved_discussions = tonumber(util.value(node.resolvedDiscussionsCount)),
+  }
+end
+
+--- Map a GraphQL MergeRequest node selected by MergeRequestSummaries (or
+--- MergeRequestSummariesBase).
 --- `failed` names the fields GitLab returned an error for (partial data).
 ---@param node table|nil
 ---@param ctx? { origin?: string, project?: string }
----@param failed? { head_pipeline?: true, diff_stats?: true }
+---@param failed? { head_pipeline?: true, diff_stats?: true, checks?: true }
 ---@return gg.MergeRequestSummary|nil
 function M.summary_from_graphql(node, ctx, failed)
   node = util.value(node)
@@ -215,6 +247,7 @@ function M.summary_from_graphql(node, ctx, failed)
     sha = util.value(node.diffHeadSha),
     head_pipeline = pipeline.from_graphql(node.headPipeline, ctx),
     diff_stats = diff.summary_from_graphql(node.diffStatsSummary),
+    checks = not (failed and failed.checks) and summary_checks(node) or nil,
     failed = failed and next(failed) and failed or nil,
   }
 end

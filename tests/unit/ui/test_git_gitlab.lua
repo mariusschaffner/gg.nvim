@@ -414,4 +414,152 @@ T["checkout: refused outside a clone of the project"] = function()
   eq(has_notice("is not a clone of other/project"), true)
 end
 
+-- ------------------------------------------ the conflicts of a merge request
+
+-- `root` is a clone of a GitLab project where feat/x and main both changed
+-- a.txt; main is checked out. Returns the merge request and the bare
+-- repository.
+local function conflicted_mr()
+  H.fake()
+  local up = H.git_repo({ bare = true })
+  table.insert(extra, up)
+  H.git(root, { "remote", "add", "lab", up })
+  H.git(root, { "switch", "-q", "main" })
+  H.write(root, "b.txt", { "b" })
+  H.commit_all(root, "b")
+  H.git(root, { "switch", "-q", "-c", "feat/x" })
+  H.write(root, "a.txt", { "feat" })
+  H.write(root, "b.txt", { "b feat" })
+  local sha = H.commit_all(root, "feat")
+  H.git(root, { "push", "-q", "lab", "feat/x", "feat/x:refs/merge-requests/88/head" })
+  H.git(root, { "switch", "-q", "main" })
+  H.git(root, { "branch", "-q", "-D", "feat/x" })
+  H.write(root, "a.txt", { "main" })
+  H.commit_all(root, "main")
+  H.git(root, { "push", "-q", "lab", "main" })
+  -- (`git remote -v` shows the path, not a GitLab URL)
+  local real = gitlab.remote_for
+  gitlab.remote_for = function()
+    return require("gg.git").task.resolved("lab")
+  end
+  return { iid = 88, sha = sha, source_branch = "feat/x", target_branch = "main", source_project_id = 1, target_project_id = 1 }, up, function()
+    gitlab.remote_for = real
+  end
+end
+
+local function with_conflicted_mr(fn)
+  local mr, up, undo = conflicted_mr()
+  local ok, err = pcall(fn, mr, up)
+  undo()
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(b):find(root, 1, true) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  assert(ok, err)
+end
+
+local function resolve(mr, path)
+  if not s then
+    open("gg.ui.git.log.view", {})
+  end
+  gitlab.resolve_conflicts(mr, X.HOST, X.PROJECT, { cwd = root, stack = s, cfg = config.get(), path = path })
+end
+
+local function resolve_open()
+  H.wait_for(function()
+    return s:depth() == 2 and (vim.api.nvim_buf_get_name(0):find("a.txt", 1, true) ~= nil or #vim.fn.win_findbuf(vim.fn.bufnr(root .. "/a.txt")) > 0)
+  end, 5000)
+end
+
+T["conflicts: the files, from a merge nobody sees"] = function()
+  with_conflicted_mr(function(mr)
+    eq(H.await(gitlab.conflicts(mr, X.HOST, X.PROJECT, { cwd = root })), { ["a.txt"] = "both_modified" })
+    eq(H.await(require("gg.git").refs.current(root)), "main")
+    eq(H.git(root, { "status", "--porcelain" }), "")
+  end)
+  local _, err = H.await(gitlab.conflicts({ iid = 1, sha = "a", target_branch = "main" }, X.HOST, "other/project", { cwd = root }))
+  eq(err.message:find("is not a clone of other/project", 1, true) ~= nil, true)
+end
+
+T["resolve: checks out, merges, opens the merge layout; commits and pushes at the end"] = function()
+  with_conflicted_mr(function(mr, up)
+    local asked = {}
+    local reply = "n"
+    vim.ui.input = function(o, cb)
+      table.insert(asked, o.prompt)
+      cb(reply)
+    end
+    -- no: nothing happens
+    resolve(mr, "a.txt")
+    H.wait_for(function()
+      return #asked == 1
+    end, 5000)
+    eq(asked[1], "Check out feat/x and merge lab/main into it to resolve the conflicts? [y/N]: ")
+    H.flush(30)
+    eq(H.await(require("gg.git").refs.current(root)), "main")
+    -- yes
+    reply = "y"
+    resolve(mr, "a.txt")
+    resolve_open()
+    eq(H.await(require("gg.git").refs.current(root)), "feat/x")
+    -- left and opened again: the merge goes on, nothing is asked
+    s:pop()
+    local n = #asked
+    resolve(mr, "a.txt")
+    resolve_open()
+    eq(#asked, n)
+    -- resolved: asked to commit and push, then back below
+    local heard = H.changes(s)
+    local reloaded = false
+    s.screens[1].reload = function()
+      reloaded = true
+    end
+    H.write(root, "a.txt", { "both" })
+    H.git(root, { "add", "a.txt" })
+    s:top():reload()
+    H.wait_for(function()
+      return has_notice("Pushed feat/x to lab")
+    end, 5000)
+    eq(asked[#asked], "All conflicts resolved. Commit the merge and push feat/x? [y/N]: ")
+    eq(s:depth(), 1)
+    eq(heard.merge_request, true)
+    eq(reloaded, true) -- the screen it was started from
+    eq(H.git(up, { "show", "feat/x:a.txt" }), "both\n")
+    eq(#vim.split(vim.trim((H.git(up, { "log", "-1", "--format=%P", "feat/x" }))), " "), 2)
+  end)
+end
+
+T["resolve: refused for a fork and during another operation"] = function()
+  with_conflicted_mr(function(mr)
+    resolve(vim.tbl_extend("force", mr, { source_project_id = 2 }))
+    H.wait_for(function()
+      return has_notice("comes from a fork")
+    end, 5000)
+    H.git(root, { "merge", "-q", "lab/feat/x" }, { ok = true })
+    resolve(mr)
+    H.wait_for(function()
+      return has_notice("A merge is in progress on main: finish or abort it first (:GG)")
+    end, 5000)
+    eq(s:depth(), 1)
+  end)
+end
+
+T["resolve: a local branch that went its own way is left alone"] = function()
+  with_conflicted_mr(function(mr)
+    H.git(root, { "switch", "-q", "-c", "feat/x", "main~1" })
+    H.write(root, "own.txt", "x")
+    local own = H.commit_all(root, "own")
+    vim.ui.input = function(_, cb)
+      cb("y")
+    end
+    resolve(mr)
+    H.wait_for(function()
+      return has_notice("Merge failed")
+    end, 5000)
+    eq(head_sha(), own)
+    eq(s:depth(), 1)
+  end)
+end
+
 return T

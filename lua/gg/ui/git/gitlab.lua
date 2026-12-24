@@ -7,7 +7,9 @@
 ---   * the merge requests that contain a commit (log and blame),
 ---   * a merge request offered after the first push of a branch,
 ---   * each commit's latest pipeline (log, opt-in),
----   * checking a merge request out locally (merge request view, `a`).
+---   * checking a merge request out locally (merge request view, `a`),
+---   * the files of a merge request that are in conflict, and resolving them
+---     (merge request view, Changes tab).
 ---
 --- Without a GitLab host for the repository everything here stays silent:
 --- the git screens work the same without GitLab.
@@ -307,6 +309,20 @@ function M.checkout_plan(mr, remote)
   return { remote = remote, refspec = ("+refs/heads/%s:refs/remotes/%s/%s"):format(b, remote, b), branch = b, track = remote .. "/" .. b }
 end
 
+-- the repository at `cwd` (default: the working directory) and its remote
+-- that points to the project, or `{ refuse = why }`; inside a task
+local function clone_of(host, project_path, cwd)
+  local root = git.repo.root(cwd or vim.fn.getcwd()):await()
+  if not root then
+    return { refuse = "The working directory is not a git repository" }
+  end
+  local remote = M.remote_for(root, host, project_path):await()
+  if not remote then
+    return { refuse = ("The working directory is not a clone of %s (no remote points to it)"):format(project_path) }
+  end
+  return { root = root, remote = remote }
+end
+
 ---@class gg.ui.git.CheckoutOpts
 ---@field cwd? string default: the working directory
 ---@field stack? gg.ui.Stack told `changed("git")` after a success
@@ -324,15 +340,7 @@ function M.checkout(mr, host, project_path, opts)
   opts = opts or {}
   task
     .run(function()
-      local root = git.repo.root(opts.cwd or vim.fn.getcwd()):await()
-      if not root then
-        return { refuse = "The working directory is not a git repository" }
-      end
-      local remote = M.remote_for(root, host, project_path):await()
-      if not remote then
-        return { refuse = ("The working directory is not a clone of %s (no remote points to it)"):format(project_path) }
-      end
-      return { root = root, remote = remote }
+      return clone_of(host, project_path, opts.cwd)
     end)
     :on_done(function(r, err)
       if opts.alive and not opts.alive() then
@@ -437,14 +445,11 @@ function M.rebase_locally(mr, host, project_path, opts)
   local target = mr.target_branch
   task
     .run(function()
-      local root = git.repo.root(opts.cwd or vim.fn.getcwd()):await()
-      if not root then
-        return { refuse = "The working directory is not a git repository" }
+      local r = clone_of(host, project_path, opts.cwd)
+      if r.refuse then
+        return r
       end
-      local remote = M.remote_for(root, host, project_path):await()
-      if not remote then
-        return { refuse = ("The working directory is not a clone of %s (no remote points to it)"):format(project_path) }
-      end
+      local root, remote = r.root, r.remote
       if not M.checkout_plan(mr, remote).track then
         return { refuse = "The merge request comes from a fork: rebase it there" }
       end
@@ -479,6 +484,212 @@ function M.rebase_locally(mr, host, project_path, opts)
             end
           end,
         })
+      end)
+    end)
+end
+
+-- fetch `branch` into its remote-tracking branch
+local function tracking(branch, remote)
+  return ("+refs/heads/%s:refs/remotes/%s/%s"):format(branch, remote, branch)
+end
+
+--- The files of merge request `mr` that are in conflict with its target
+--- branch. GitLab's API only says that there are conflicts, so the merge is
+--- tried in the local repository (`gg.git.merge.conflicts`): the target
+--- branch and the merge request's head are fetched, nothing is checked out.
+--- Fails when the working directory is not a clone of the project.
+---@param mr gg.MergeRequest with `sha`
+---@param host string
+---@param project_path string
+---@param opts? { cwd?: string }
+---@return gg.Task resolves with table<string, gg.git.ConflictKind> by path
+function M.conflicts(mr, host, project_path, opts)
+  return task.run(function()
+    local r = clone_of(host, project_path, opts and opts.cwd)
+    if r.refuse then
+      return nil, git.errors.new("not_a_repo", r.refuse)
+    end
+    local refspecs = { tracking(mr.target_branch, r.remote), ("refs/merge-requests/%d/head"):format(mr.iid) }
+    local _, ferr = git.remote.fetch(r.root, { remote = r.remote, refspecs = refspecs }):await()
+    if ferr then
+      return nil, ferr
+    end
+    local list, err = git.merge.conflicts(r.root, mr.sha, ("refs/remotes/%s/%s"):format(r.remote, mr.target_branch)):await()
+    if not list then
+      return nil, err
+    end
+    local out = {}
+    for _, c in ipairs(list) do
+      out[c.path] = c.kind
+    end
+    return out
+  end)
+end
+
+---@class gg.ui.git.ResolveMrOpts
+---@field path? string the file to open on
+---@field cwd? string default: the working directory
+---@field stack gg.ui.Stack the conflicts are pushed on it
+---@field cfg gg.ui.Config
+
+--- Resolve the conflicts of merge request `mr` with its target branch: the
+--- target is merged into the source branch in the local repository (asks
+--- first; checks the source branch out when it is not the current one) and
+--- the files in conflict open in the merge layout, on `opts.path`. A merge
+--- or rebase of the source branch that already stopped is gone on with.
+--- Once all are resolved, offers to commit the merge and push it.
+---@param mr gg.MergeRequest
+---@param host string
+---@param project_path string
+---@param opts gg.ui.git.ResolveMrOpts
+function M.resolve_conflicts(mr, host, project_path, opts)
+  local source, target, st = mr.source_branch, mr.target_branch, opts.stack
+  local function alive()
+    return not st:is_closed()
+  end
+  local root, remote, screen
+
+  local function push()
+    require("gg.ui.git.remote").push_to({ root = root, stack = st, alive = alive }, source, remote, false, function(ok)
+      if ok then
+        -- the screens below, and the merge request itself on top
+        st:changed("merge_request")
+        act.reload({ stack = st, alive = alive })
+      end
+    end)
+  end
+
+  -- everything is resolved and staged: commit the merge, push it
+  local function finish()
+    confirm.ask(("All conflicts resolved. Commit the merge and push %s?"):format(source), function()
+      act.run({
+        what = "Commit the merge",
+        stack = st,
+        alive = alive,
+        task = function()
+          return git.operation.continue(root)
+        end,
+        done = function(res, err)
+          if err then
+            return
+          end
+          if res.stopped then
+            return act.refuse(res.message or "The merge is not committed yet")
+          end
+          -- back to the merge request
+          if screen and st:top() == screen then
+            st:pop()
+          end
+          push()
+        end,
+      })
+    end, function()
+      act.notice("The merge is not committed yet · `:GG continue` commits it, `:GG abort` undoes it")
+    end)
+  end
+
+  -- `rebasing`: going on with it is up to the status, as for any rebase
+  local function open(rebasing)
+    screen = require("gg.ui.git.resolve").open({ stack = st, cfg = opts.cfg, root = root }, {
+      root = root,
+      path = opts.path,
+      on_resolved = not rebasing and finish or nil,
+    })
+  end
+
+  local function merge(current)
+    act.run({
+      what = "Merge",
+      busy = ("Fetching %s and %s…"):format(source, target),
+      stack = st,
+      alive = alive,
+      task = function()
+        return task.run(function()
+          local _, ferr = git.remote.fetch(root, { remote = remote, refspecs = { tracking(source, remote), tracking(target, remote) } }):await()
+          if ferr then
+            return nil, ferr
+          end
+          local upstream = remote .. "/" .. source
+          if current ~= source then
+            local exists = false
+            for _, b in ipairs(git.refs.list(root, { kinds = { "branch" } }):await() or {}) do
+              exists = exists or b.name == source
+            end
+            local _, serr = git.refs.switch(root, exists and source or upstream, { track = not exists or nil }):await()
+            if serr then
+              return nil, serr
+            end
+          end
+          -- the branch as it is on GitLab (or ahead of it), so that the
+          -- merge can be pushed
+          local _, uerr = git.merge.start(root, { rev = upstream, ff = "only" }):await()
+          if uerr then
+            return nil, uerr
+          end
+          return git.merge.start(root, { rev = remote .. "/" .. target }):await()
+        end)
+      end,
+      done = function(res, err)
+        if err then
+          return
+        end
+        if res.conflict then
+          return open(false)
+        elseif res.stopped then
+          return act.refuse(("The merge stopped: %s"):format(res.message or "see the status (:GG)"))
+        end
+        confirm.ask(("%s merges without conflicts. Push %s?"):format(target, source), push)
+      end,
+    })
+  end
+
+  task
+    .run(function()
+      local r = clone_of(host, project_path, opts.cwd)
+      if r.refuse then
+        return r
+      end
+      if not M.checkout_plan(mr, r.remote).track then
+        return { refuse = "The merge request comes from a fork: resolve its conflicts there" }
+      end
+      local op, oerr = git.operation.state(r.root):await()
+      if oerr then
+        return nil, oerr
+      end
+      local list, lerr = git.conflict.list(r.root):await()
+      if not list then
+        return nil, lerr
+      end
+      r.op, r.conflicts = op, #list
+      r.current = git.refs.current(r.root):await()
+      return r
+    end)
+    :on_done(function(r, err)
+      if not alive() then
+        return
+      end
+      if not r or r.refuse then
+        return act.refuse(r and r.refuse or act.failure("Resolve the conflicts", err))
+      end
+      root, remote = r.root, r.remote
+      local op = r.op
+      if op then
+        local noun = op.kind:gsub("_", "-")
+        if op.branch ~= source or (op.kind ~= "merge" and op.kind ~= "rebase") then
+          return act.refuse(("A %s is in progress on %s: finish or abort it first (:GG)"):format(noun, op.branch or "a detached HEAD"))
+        elseif r.conflicts > 0 then
+          return open(op.kind == "rebase")
+        elseif op.kind == "merge" then
+          return finish()
+        end
+        return act.refuse("The rebase has no conflicts left: go on with it in the status (:GG)")
+      elseif r.conflicts > 0 then
+        return act.refuse("The working directory has files in conflict already: resolve them first (:GG)")
+      end
+      local into = r.current == source and ("Merge %s/%s into %s"):format(remote, target, source)
+        or ("Check out %s and merge %s/%s into it"):format(source, remote, target)
+      confirm.ask(into .. " to resolve the conflicts?", function()
+        merge(r.current)
       end)
     end)
 end

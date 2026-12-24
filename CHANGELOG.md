@@ -23,6 +23,12 @@
 
 ### Added
 
+- The Changes tab of a merge request marks the files in conflict with a
+  badge, and `i` on one resolves them: the target branch is merged into the
+  source branch in your clone (asks first), the conflicts open in the merge
+  layout, and once they are resolved gg offers to commit and push (`:help
+  gg-ui-detail-mr-conflicts`). New in the git layer: `gg.git.merge.start()`
+  and `gg.git.merge.conflicts()`.
 - The merge requests table has a State badge in place of the diff bar:
   approved, waiting for review, changes requested, open threads, conflict,
   draft, … (`:help gg-ui-mrs`). `gg.gitlab.merge_requests.summaries()`

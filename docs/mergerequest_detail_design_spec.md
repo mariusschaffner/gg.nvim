@@ -41,10 +41,10 @@ Shared foundation: `docs/detail_views_design_spec.md`. The Activity tab has no f
 
 1. **Description:** markdown. Footer: `[i] Edit`. Every line that closes issues (`Closes #12`, `fixes group/x#3 and #4`, `resolves issue #5`, …) is followed by one card per issue: `● #22  Title  WF:…`, with a dot green for open, purple for closed, dim while loading. Fenced code is skipped. `i` / `<CR>` on a card opens the issue (`i` is the edit key in this tab).
 2. **Activity:** as in the issue view. Diff threads are shown, with `⎇ path:line`.
-3. **Changes:** footer `[i] File` (opening a file comes with the review view; until then the key says so).
+3. **Changes:** footer `[i] File`, on a file in conflict `[i] Resolve conflicts` (`:help gg-ui-detail-mr-conflicts`).
    - **Header:** `FILE  ADD  DEL  CHANGE`.
    - **One row per file:**
-     - the path, with the directory dim and shortened by whole directories (`…/tasks/main.yml`);
+     - the path, with the directory dim and shortened by whole directories (`…/tasks/main.yml`), then a `Conflict` badge when it is in conflict with the target branch;
      - `+N` green and `−N` red;
      - a 10-cell `■` bar scaled to the largest file, with at least one cell of each colour when the file has both kinds of change.
    - **Then:** a rule and `N files changed  +A  −D`.

@@ -60,7 +60,8 @@ lua/gg/
                       or a diff, with their line counts)
     patch.lua         pure: patches that stage/unstage/discard hunks and lines
     resources/        repo, status, diff, log, refs, stage, commit, remote,
-                      stash, blame, show, rebase, operation (whatever is in
+                      stash, blame, show, rebase, merge (start one; the
+                      paths it would leave in conflict), operation (whatever is in
                       progress: state, continue, skip, abort),
                       conflict (unmerged paths: versions, take a side,
                       restore)
@@ -110,7 +111,8 @@ lua/gg/
                       resolve (git as the source of the merge layout:
                       the files in conflict),
                       gitlab (the repository's GitLab project: branch MR and
-                      pipeline, MR of a commit, MR after a push, MR checkout),
+                      pipeline, MR of a commit, MR after a push, MR checkout,
+                      the files of an MR in conflict and resolving them),
                       upstream (the commits not pushed / not pulled),
                       status/, log/, branches/, blame/, commit/ (pure
                       model/render + view each; the commit popup is a

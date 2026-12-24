@@ -6,6 +6,8 @@
 ---      …/roles/webaccess/tasks/main.yml          +112     −0  ■■■■■■■■■■
 ---   ──────────────────────────────────────────────────────────────────
 ---      7 files changed                           +297    −41
+---
+--- A file in conflict with the target branch has a badge after its name.
 local doc = require("gg.ui.lib.doc")
 local line = require("gg.ui.lib.line")
 local text = require("gg.ui.lib.text")
@@ -15,6 +17,7 @@ local M = {}
 M.BAR = 10
 M.CELL = "■"
 M.NUM = 6
+M.CONFLICT = " Conflict "
 
 --- Cells of the bar for one file: scaled to the largest change; a changed
 --- file gets at least one cell, and one of each colour when it has both.
@@ -79,6 +82,22 @@ end
 ---@field status "loading"|"ready"|"error"
 ---@field files? gg.DiffFileStat[]
 ---@field error? string
+---@field conflicts? gg.ui.Loadable table<string, gg.git.ConflictKind> by path; nil: the merge request has none
+
+-- what the last line says about the conflicts
+local function conflicts_note(c)
+  if not c then
+    return nil
+  elseif c.status == "loading" then
+    return " · looking for the conflicts…", "GitlabDetailMuted"
+  elseif c.status == "error" then
+    return " · conflicts in unknown files: " .. text.clean(c.error or "?"), "GitlabDetailMuted"
+  end
+  local n = vim.tbl_count(c.value)
+  if n > 0 then
+    return (" · %d in conflict"):format(n), "GitlabMergeConflict"
+  end
+end
 
 --- Render the tab.
 ---@param input gg.ui.ChangesInput
@@ -93,6 +112,7 @@ function M.render(input)
     return d
   end
   local files = input.files or {}
+  local in_conflict = input.conflicts and input.conflicts.status == "ready" and input.conflicts.value or {}
   if #files == 0 then
     d:text(" No changes.", "GitlabDetailMuted")
     return d
@@ -118,9 +138,13 @@ function M.render(input)
   for _, f in ipairs(files) do
     local a, dl = f.additions or 0, f.deletions or 0
     local l = line.new():add("   ")
-    local dir, name = M.split_path(f.path, path_w)
+    local conflict = in_conflict[f.path]
+    local dir, name = M.split_path(f.path, conflict and path_w - text.width(M.CONFLICT) - 1 or path_w)
     local start = l.cells
     l:add(dir, "GitlabDetailMuted"):add(name, "GitlabDetailValue")
+    if conflict then
+      l:add(" "):add(M.CONFLICT, "GitlabPillConflict")
+    end
     l:pad_to(start + path_w)
     nums(l, a, dl, "GitlabDiffAdd", "GitlabDiffDelete")
     l:add("  ")
@@ -128,11 +152,17 @@ function M.render(input)
     l:add(string.rep(M.CELL, ca), "GitlabDiffAdd")
     l:add(string.rep(M.CELL, cd), "GitlabDiffDelete")
     l:add(string.rep(M.CELL, M.BAR - ca - cd), "GitlabProgressTodo")
-    d:line(l, { kind = "file", path = f.path })
+    d:line(l, { kind = "file", path = f.path, conflict = conflict })
   end
   d:line(line.new():add(" "):add(text.rep("─", width - 2), "GitlabSeparator"))
   local foot = line.new():add("   ")
-  foot:cell(("%d file%s changed"):format(#files, #files == 1 and "" or "s"), path_w, "GitlabDetailMuted")
+  local start = foot.cells
+  foot:add(("%d file%s changed"):format(#files, #files == 1 and "" or "s"), "GitlabDetailMuted")
+  local note, note_hl = conflicts_note(input.conflicts)
+  if note then
+    foot:add(text.truncate(note, start + path_w - foot.cells), note_hl)
+  end
+  foot:pad_to(start + path_w)
   nums(foot, add_total, del_total, "GitlabDiffAdd", "GitlabDiffDelete")
   d:line(foot)
   return d

@@ -1151,6 +1151,23 @@ gg.git.rebase.fixup({root}, {rev})                    *gg.git.rebase.fixup()*
     history or a merge is above it. Resolves like `start`.
 
 ------------------------------------------------------------------------------
+MERGING                                                        *gg-git-merge*
+
+gg.git.merge.start({root}, {opts})                     *gg.git.merge.start()*
+    Merge `opts.rev` into the current branch, with git's message.
+    `opts.ff`: "auto" (default: fast-forward when possible), "no" or
+    "only". Resolves with `{ done = true }`, or `{ stopped = true, conflict,
+    message, state }` when git stopped: the merge is then in progress
+    (|gg-git-operation|). Fails with `conflict` when an operation is in
+    progress already, local changes would be overwritten, or "only" cannot
+    fast-forward.
+gg.git.merge.conflicts({root}, {ours}, {theirs})   *gg.git.merge.conflicts()*
+    The paths that merging commit {theirs} into {ours} would leave in
+    conflict, as |gg.git.conflict.list()| gives them; empty when it merges
+    cleanly. Nothing is checked out and no branch moves. Needs git 2.38
+    (`gg.git.merge.CONFLICTS_MIN`), else fails with `git`.
+
+------------------------------------------------------------------------------
 OPERATIONS IN PROGRESS                                     *gg-git-operation*
 
 A rebase, a merge, a cherry-pick or a revert that stopped (on a conflict,
@@ -1732,6 +1749,24 @@ Detail views                                                    *gg-ui-detail*
     milestone, and what happens on merge. `gp` opens the newest pipeline.
     `gd` opens the review (|gg-ui-review|); `<CR>` on a file of the Changes
     tab opens it on that file.
+
+                                                  *gg-ui-detail-mr-conflicts*
+    When GitLab says that the merge request has conflicts, the files they
+    are in have a `Conflict` badge in the Changes tab. GitLab's API does not
+    name them, so the merge is tried in the working directory's repository,
+    which must be a clone of the project (git 2.38 or newer): the target
+    branch and the merge request's head are fetched when the tab is shown,
+    nothing is checked out. When that is not possible the last line says why.
+
+    `i` / `<CR>` on such a file resolves the conflicts: after asking, the
+    source branch is checked out (when it is not the current one), brought
+    up to date, and the target branch is merged into it; the files in
+    conflict open in the merge layout (|gg-ui-git-resolve|) on that file. A
+    merge of the branch that already stopped is gone on with. Once every
+    file is resolved it offers to commit the merge and push the branch; `n`
+    leaves the merge in progress (`:GG continue`, `:GG abort`). A fork's
+    merge request is refused: its branch cannot be pushed from here. `gd`
+    opens the review of such a file too (pick it in the files pane).
 
     Review                                                      *gg-ui-review*
     The diff of a merge request, one file at a time. On the left (hidden

@@ -25,6 +25,7 @@ local M = {}
 ---@class gg.ui.git.ResolveOpts
 ---@field root string
 ---@field path? string the file to open on
+---@field on_resolved? fun() the last conflict was resolved (instead of the notice)
 
 local function short(sha)
   return (sha or ""):sub(1, 7)
@@ -390,7 +391,9 @@ function M.spec(ctx, opts)
               end
             end
           end
-          if state.was_open and not open then
+          if state.was_open and not open and opts.on_resolved then
+            opts.on_resolved()
+          elseif state.was_open and not open then
             act.notice(state.op and "All conflicts resolved · continue in the status" or "All conflicts resolved")
           end
           state.was_open = open

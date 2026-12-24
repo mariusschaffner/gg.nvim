@@ -149,6 +149,26 @@ T["changes: bars, paths, table"] = function()
   eq(changes.render({ width = 60, status = "ready", files = {} }).lines, { " No changes." })
 end
 
+T["changes: the files in conflict"] = function()
+  local files = { { path = "roles/web/tasks/main.yml", additions = 3, deletions = 1 }, { path = "b.lua", additions = 1, deletions = 0 } }
+  local function render(conflicts, width)
+    return changes.render({ width = width or 80, status = "ready", files = files, conflicts = conflicts })
+  end
+  local d = render({ status = "ready", value = { ["roles/web/tasks/main.yml"] = "both_modified" } })
+  eq(vim.startswith(d.lines[2], "   roles/web/tasks/main.yml  Conflict  "), true)
+  eq({ d.rows[2].conflict, d.rows[3].conflict }, { "both_modified", nil })
+  eq(vim.startswith(d.lines[5], "   2 files changed · 1 in conflict "), true)
+  -- the numbers stay where they are, also when the path has to shrink
+  local plain = render(nil)
+  eq(text.width(d.lines[2]), text.width(plain.lines[2]))
+  eq(vim.startswith(plain.lines[5], "   2 files changed  "), true)
+  local narrow = render({ status = "ready", value = { ["roles/web/tasks/main.yml"] = "both_modified" } }, 60)
+  eq(narrow.lines[2]:find("main.yml  Conflict ", 1, true) ~= nil, true)
+  eq(text.width(narrow.lines[2]), text.width(narrow.lines[3]))
+  eq(render({ status = "loading" }).lines[5]:find("looking for the conflicts…", 1, true) ~= nil, true)
+  eq(render({ status = "error", error = "no clone" }, 120).lines[5]:find("conflicts in unknown files: no clone", 1, true) ~= nil, true)
+end
+
 T["commits: parse, render, separators"] = function()
   eq(commits.parse("feat(ui): add things"), { type = "feat", scope = "ui", breaking = false, subject = "add things" })
   eq(commits.parse("fix!: urgent"), { type = "fix", breaking = true, subject = "urgent" })
@@ -183,9 +203,9 @@ local function lines(buf)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 
-local function open()
+local function open(responses)
   local fake = H.fake()
-  fake:add(X.mr_responses())
+  fake:add(responses or X.mr_responses())
   s = stack.new()
   detail.merge_request({
     stack = s,
@@ -290,6 +310,52 @@ T["view: Changes, Commits, Activity tabs"] = function()
     return ch[1]
   end, vim.api.nvim_win_get_config(win).title))
   eq(title, " Description · Activity · Changes · Commits · Pipelines ") -- no counts
+end
+
+T["view: a file in conflict has a badge and opens the conflicts, the others the review"] = function()
+  local gitlab = require("gg.ui.git.gitlab")
+  local real = { conflicts = gitlab.conflicts, resolve = gitlab.resolve_conflicts, review = detail.review }
+  local asked, opened = {}, {}
+  gitlab.conflicts = function(m, host, project)
+    table.insert(asked, { m.iid, host, project })
+    return require("gg.git").task.resolved({ ["internal/commands/mr/view.go"] = "both_modified" })
+  end
+  gitlab.resolve_conflicts = function(m, _, _, o)
+    table.insert(opened, { "resolve", m.iid, o.path, o.stack == s })
+  end
+  detail.review = function(_, m, o)
+    table.insert(opened, { "review", m.iid, o.path })
+  end
+  local ok, err = pcall(function()
+    local responses = X.open_mr_responses()
+    responses[1] = X.mr_get({ state = "opened", mergedAt = vim.NIL, conflicts = true }, { ["repeat"] = true })
+    local g = open(responses)
+    local win = g.members.content.win
+    eq(#asked, 0) -- not before the tab is shown
+    keys("<Tab><Tab>")
+    H.wait_for(function()
+      return (lines(vim.api.nvim_win_get_buf(win))[3] or ""):find("view.go  Conflict ", 1, true) ~= nil
+    end)
+    eq(asked, { { 88, X.HOST, X.PROJECT } })
+    vim.api.nvim_win_set_cursor(win, { 3, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+    eq(footer_of(win):find("[i] Resolve conflicts", 1, true) ~= nil, true)
+    keys("<CR>")
+    vim.api.nvim_win_set_cursor(win, { 4, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+    eq(footer_of(win):find("[i] File", 1, true) ~= nil, true)
+    keys("i")
+    eq(opened, { { "resolve", 88, "internal/commands/mr/view.go", true }, { "review", 88, "docs/source/mr/view.md" } })
+    -- back on the tab: not asked again; a reload asks again
+    keys("<Tab><S-Tab>")
+    eq(#asked, 1)
+    keys("R")
+    H.wait_for(function()
+      return #asked == 2
+    end)
+  end)
+  gitlab.conflicts, gitlab.resolve_conflicts, detail.review = real.conflicts, real.resolve, real.review
+  assert(ok, err)
 end
 
 T["view: Pipelines tab is the pipelines table of this MR; i opens one; q stops it"] = function()

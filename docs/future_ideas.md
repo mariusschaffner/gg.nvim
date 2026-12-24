@@ -36,7 +36,8 @@ follows it and the merge layout resolves its conflicts.
 - **Merge requests:** "Merge target into source locally" as the opposite
   of "Rebase locally onto target", for teams that merge instead of rebase.
 
-**Git layer** (`gg.git.merge`)
+**Git layer** (`gg.git.merge`; `start` with `rev` and `ff` is there, used to
+resolve a merge request's conflicts)
 
 - `start(root, { rev, ff = "auto"|"no"|"only", squash?, message? })`:
   - Run with `GIT_EDITOR=true`, or `-m` / `-F <file>` when a message is

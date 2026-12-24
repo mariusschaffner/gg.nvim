@@ -197,7 +197,9 @@ Detail views open over the picker and over each other; `q` goes back, `Q` closes
 - **Milestone**: a date strip with the today marker, description, its issues and merge requests as tables, and
   progress by workflow label (`WF:Doing` / `WF:Done`).
 - **Merge request**: a readiness strip (pipeline, conflicts, review, threads, draft), description with cards for the
-  issues it closes, activity, changes, commits and its pipelines (live). `gp` opens the newest pipeline.
+  issues it closes, activity, changes, commits and its pipelines (live). `gp` opens the newest pipeline. Files in
+  conflict with the target branch have a badge in the changes (found in your local clone, git 2.38+); `i` on one merges
+  the target into the source branch, opens the conflicts, and offers to commit and push once they are resolved.
 - **Review** (`gd` in a merge request): the diff one file at a time with its threads under their lines. `i` comments
   on a line, a visual selection or (in the files pane) the whole file; comments are pending until `gs` submits the
   review (comment, approve or request changes). `za` / `zA` expand unchanged lines, `gx` marks a file viewed.
@@ -279,6 +281,7 @@ repository run one at a time.
 | `gg.git.refs` | `list`, `current`, `default`, `create`, `delete`, `rename`, `switch`, `set_upstream` |
 | `gg.git.stage` | `add`, `intent`, `reset`, `discard`, `clean`, `apply`, `hunks` (hunks and single lines) |
 | `gg.git.commit` | `create` (also amend), `message` |
+| `gg.git.merge` | `start` (a conflict is a result, not an error), `conflicts` (the paths a merge would leave in conflict, without doing it) |
 | `gg.git.operation` | `state` (a rebase, merge, cherry-pick or revert in progress), `continue`, `skip`, `abort` |
 | `gg.git.conflict` | `list` (the paths in conflict), `versions` (base, ours, theirs), `take` (one side whole), `remove`, `restore` (write the conflicts again), `style` |
 | `gg.git.rebase` | `range`, `start` (from a plan; no editor), `continue`, `skip`, `abort`, `state`, `undo_target`, `undo`, `fixup` |

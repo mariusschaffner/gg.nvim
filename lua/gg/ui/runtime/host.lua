@@ -390,13 +390,15 @@ function Host:actions(list, view, opts)
     end
   end
   if opts.where and opts.footer ~= false then
-    vim.api.nvim_create_autocmd("CursorMoved", {
-      group = self.augroup,
-      buffer = self:buf(self.active),
-      callback = function()
-        self:sync_hints()
-      end,
-    })
+    for _, t in ipairs(self.tabs) do
+      vim.api.nvim_create_autocmd("CursorMoved", {
+        group = self.augroup,
+        buffer = self:buf(t.key),
+        callback = function()
+          self:sync_hints()
+        end,
+      })
+    end
   end
 end
 

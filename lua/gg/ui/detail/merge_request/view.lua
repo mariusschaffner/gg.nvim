@@ -9,6 +9,11 @@
 --- task, `et` the title, `ea` / `er` assignees / reviewers, `el` labels, `em`
 --- milestone, `eb` target branch, `ex` delete the source branch on merge, `a`
 --- approve / merge / draft / close / check out locally.
+---
+--- When GitLab says the merge request has conflicts, the Changes tab asks
+--- the local repository which files they are in (`gg.ui.git.gitlab`, when the
+--- tab is shown); `i` on such a file resolves them instead of opening the
+--- review.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
 local edit = require("gg.ui.runtime.edit")
@@ -120,11 +125,17 @@ M.ACTIONS = {
   {
     key = "open_item",
     tab = "changes",
-    desc = "Open the file",
-    hint = "File",
+    desc = "Open the file, or resolve its conflicts",
+    hint = function(_, conflict)
+      return conflict and "Resolve conflicts" or "File"
+    end,
     run = function(v)
       local info = v.h:current()
-      v:review(info and info.kind == "file" and info.path or nil)
+      local path = info and info.kind == "file" and info.path or nil
+      if path and info.conflict then
+        return v:resolve(path)
+      end
+      v:review(path)
     end,
   },
   {
@@ -166,6 +177,7 @@ M.ACTIONS = {
 ---@field reviewers gg.ui.Loadable
 ---@field stats gg.ui.Loadable
 ---@field commits gg.ui.Loadable
+---@field conflicts gg.ui.Loadable|nil the files in conflict, by path (nil: none, or not asked yet)
 ---@field refs gg.ui.ClosingRef[]
 ---@field issues table<string, gg.Issue|false>
 ---@field pipelines gg.ui.PipelinesView
@@ -234,7 +246,13 @@ function M.open(ctx, item, opts)
   })
   self:_mount_pipelines()
   self.sources = fields.sources(ctx.host, self.project)
-  self.h:actions(M.ACTIONS, self)
+  self.h:actions(M.ACTIONS, self, {
+    -- is the cursor on a file in conflict?
+    where = function()
+      local info = self.h.active == "changes" and self.h:current()
+      return info and info.conflict ~= nil or false
+    end,
+  })
   editing.cursor_hint(self.h, "description", function(info)
     local key = keymap.first(self.h.keys.toggle_task)
     if key and info.kind == "task" and self:_open() then
@@ -298,7 +316,36 @@ end
 ---@private
 function View:_take(mr, from)
   mr.project = mr.project or self.mr.project or self.project
-  return self:_show(self.ctx.stack.store:put("merge_request", self.ctx.host, mr, from, self.h.scope))
+  local other_refs = self:_show(self.ctx.stack.store:put("merge_request", self.ctx.host, mr, from, self.h.scope))
+  self.fresh = true
+  self:_load_conflicts()
+  return other_refs
+end
+
+-- ask the local repository which files are in conflict, once per load and
+-- version of the merge request, while the Changes tab is shown
+---@private
+function View:_load_conflicts()
+  local mr = self.mr
+  if not self.fresh then
+    return
+  end
+  if not (self:_open() and mr.sha and mr.target_branch and (mr.has_conflicts or mr.detailed_merge_status == "conflict")) then
+    self.conflicts, self.conflicts_of = nil, nil
+    return
+  end
+  local version = mr.sha .. " " .. mr.target_branch
+  if self.h.active ~= "changes" or self.conflicts_of == version then
+    return
+  end
+  self.conflicts_of = version
+  self.conflicts = self.conflicts or loadable.loading()
+  self:_run("conflicts", require("gg.ui.git.gitlab").conflicts(mr, self.ctx.host, mr.project or self.project), function(res, err)
+    if self.conflicts_of == version then
+      self.conflicts = loadable.of(res, err)
+    end
+  end)
+  self.h.scope:invalidate()
 end
 
 -- take an update's answer
@@ -682,6 +729,8 @@ end
 function View:_on_tab(key)
   if key == "activity" and self.activity.status == "idle" then
     self.activity:load()
+  elseif key == "changes" then
+    self:_load_conflicts()
   elseif key == "pipelines" then
     self.pipelines:activate()
   end
@@ -728,6 +777,10 @@ function View:load(keep)
   scope:cancel()
   for _, name in ipairs({ "checks", "reviewers", "stats", "commits" }) do
     self[name] = keep and store:recall("merge_request", self.ctx.host, self:_args(), name) or loadable.loading()
+  end
+  self.fresh, self.conflicts_of = false, nil
+  if not keep then
+    self.conflicts = nil
   end
   self:_run("mr", gg.merge_requests.get(self:_args()), function(mr, err)
     if err then
@@ -853,7 +906,7 @@ function View:render()
     d = render.description(data, width - 1)
   end
   h:set_content("description", d)
-  h:set_content("changes", changes.render({ width = width, status = self.stats.status, files = self.stats.value, error = self.stats.error }))
+  h:set_content("changes", changes.render({ width = width, status = self.stats.status, files = self.stats.value, error = self.stats.error, conflicts = self.conflicts }))
   h:set_content("commits", commits.render({
     width = width,
     status = self.commits.status,
@@ -881,6 +934,18 @@ function View:open_card()
     local project = r.project or self.mr.project or self.project
     require("gg.ui.detail").issue(vim.tbl_extend("force", {}, self.ctx, { project = project }), info.issue or { iid = r.iid, project = project })
   end
+end
+
+--- `i` / `<CR>` on a file in conflict: resolve the conflicts in the local
+--- repository, on file `path`.
+---@param path string
+function View:resolve(path)
+  local mr = self.mr
+  require("gg.ui.git.gitlab").resolve_conflicts(mr, self.ctx.host, mr.project or self.project, {
+    path = path,
+    stack = self.ctx.stack,
+    cfg = self.ctx.cfg,
+  })
 end
 
 --- `gd`: open the review (the diff with its threads), on file `path`.

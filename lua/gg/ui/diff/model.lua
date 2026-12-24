@@ -12,6 +12,7 @@
 --- Sources (a merge request, the git index, a commit) describe their files
 --- with `gg.ui.diff.FileSpec`; `M.file` turns one into a `gg.ui.diff.File`.
 local gdiff = require("gg.diff")
+local intraline = require("gg.ui.diff.intraline")
 
 local M = {}
 
@@ -182,6 +183,50 @@ function M.rows(file, opts)
   return rows
 end
 
+--- Both sides of a file in full: the old one is `content` with the diff
+--- taken back. Nil when the diff was not made to `content` (the file
+--- changed since).
+---@param file gg.ui.diff.File
+---@param content string[] the lines of the file after the change
+---@return string[]|nil old
+---@return string[]|nil new
+function M.sides(file, content)
+  local old, new = {}, {}
+  for i, s in ipairs(content) do
+    new[i] = (s:gsub("\r", ""))
+  end
+  local at = 1 -- the next line of `new`
+  for _, h in ipairs(file.hunks) do
+    local old_first, new_first = span(h)
+    if new_first - 1 > #new then
+      return nil, nil
+    end
+    for n = at, new_first - 1 do
+      table.insert(old, new[n])
+    end
+    at = new_first
+    if #old ~= old_first - 1 then
+      return nil, nil
+    end
+    for _, l in ipairs(h.lines) do
+      local text = l.text:gsub("\r", "")
+      if l.kind ~= "delete" then
+        if new[at] ~= text then
+          return nil, nil
+        end
+        at = at + 1
+      end
+      if l.kind ~= "add" then
+        table.insert(old, text)
+      end
+    end
+  end
+  for n = at, #new do
+    table.insert(old, new[n])
+  end
+  return old, new
+end
+
 ---@class gg.ui.diff.Pair
 ---@field kind "pair"|"gap"|"hunk"
 ---@field index? integer the row of a gap or hunk
@@ -189,9 +234,10 @@ end
 ---@field right? integer the row on the new side
 
 --- The rows of a diff side by side: an unchanged line on both sides, in a
---- run of removed lines followed by added ones the first removed line
---- beside the first added one and so on, the rest beside nothing. Gaps and
---- hunk headers stay across both sides.
+--- run of removed lines followed by added ones each removed line beside the
+--- added one that replaced it (`intraline.pair`, the pairs whose changed
+--- words are marked), the rest beside nothing. Gaps and hunk headers stay
+--- across both sides.
 ---@param rows gg.ui.diff.Row[]
 ---@return gg.ui.diff.Pair[]
 function M.pairs(rows)
@@ -209,18 +255,18 @@ function M.pairs(rows)
       table.insert(out, { kind = "pair", left = i, right = i })
       i = i + 1
     else
-      local dels = {}
+      local dels, olds = i, {}
       while is(rows[i], "delete") do
-        table.insert(dels, i)
+        table.insert(olds, (rows[i].text:gsub("\r", "")))
         i = i + 1
       end
-      local adds = {}
+      local adds, news = i, {}
       while is(rows[i], "add") do
-        table.insert(adds, i)
+        table.insert(news, (rows[i].text:gsub("\r", "")))
         i = i + 1
       end
-      for k = 1, math.max(#dels, #adds) do
-        table.insert(out, { kind = "pair", left = dels[k], right = adds[k] })
+      for _, p in ipairs(intraline.pair(olds, news)) do
+        table.insert(out, { kind = "pair", left = p.left and dels + p.left - 1, right = p.right and adds + p.right - 1 })
       end
     end
   end

@@ -311,17 +311,36 @@ T["render: side by side, two docs of the same length"] = function()
   eq({ left.lines, right.lines }, { { " Loading the changes…" }, { "" } })
 end
 
-T["intraline: the characters that differ between a removed and an added line"] = function()
+T["intraline: the words that differ between a removed and an added line"] = function()
   local intraline = require("gg.ui.diff.intraline")
   eq({ intraline.ranges("foo(a)", "foo(a, b)") }, { {}, { { 5, 8 } } })
-  eq({ intraline.ranges("timeout = 10", "timeout = 30") }, { { { 10, 11 } }, { { 10, 11 } } })
+  eq({ intraline.ranges("timeout = 10", "timeout = 30") }, { { { 10, 12 } }, { { 10, 12 } } })
+  -- whole words and operators, however many letters they share; changed
+  -- ones with a single blank or punctuation between them are one mark
+  local function marked(s, ranges)
+    return vim.tbl_map(function(r)
+      return s:sub(r[1] + 1, r[2])
+    end, ranges)
+  end
+  local function words(old, new)
+    local a, b = intraline.ranges(old, new)
+    return { marked(old, a or {}), marked(new, b or {}) }
+  end
+  eq(words("function M.get_user(id)", "function M.fetch_member(id)"), { { "get_user" }, { "fetch_member" } })
+  eq(words("return config.timeout", "return options.deadline"), { { "config.timeout" }, { "options.deadline" } })
+  eq(words('if status == "a" then', 'if status ~= "a" then'), { { "==" }, { "~=" } })
+  -- an indent: only the blanks added
+  eq({ intraline.ranges("  foo(x)", "    foo(x)") }, { {}, { { 2, 4 } } })
+  -- the same brackets are not something in common
+  eq({ intraline.ranges("(alpha)", "(omega)") }, {})
   -- multi-byte characters: byte ranges
   eq({ intraline.ranges("naïve é", "naïve ü") }, { { { 7, 9 } }, { { 7, 9 } } })
+  eq({ intraline.ranges("naïve “a”", "naïve “b”") }, { { { 10, 11 } }, { { 10, 11 } } })
   -- equal, empty or nothing in common: no marks
   eq({ intraline.ranges("same", "same") }, {})
   eq({ intraline.ranges("", "x") }, {})
   eq({ intraline.ranges("abcdef", "uvwxyz") }, {})
-  -- pairs: the n-th removed line with the n-th added line of a run
+  -- a removed line with the added line of its run that replaced it
   local rows = {
     { kind = "line", type = "context", text = "a" },
     { kind = "line", type = "delete", text = "x = 1" },
@@ -342,6 +361,51 @@ T["intraline: the characters that differ between a removed and an added line"] =
     { row = 2, col = 15, end_col = 16, hl = "GitlabDiffAddText", priority = 110 },
   })
   eq(d.lines[2]:sub(16, 16), "1")
+end
+
+T["intraline: removed lines are paired with the added lines most like them"] = function()
+  local intraline = require("gg.ui.diff.intraline")
+  local olds = { "local a = compute(x)", "return a + offset" }
+  local news = { 'assert(x, "x is required")', "local a = compute(x, y)", "return a + offset * 2" }
+  eq(intraline.pair(olds, news), { { right = 1 }, { left = 1, right = 2 }, { left = 2, right = 3 } })
+  -- side by side the lines sit beside each other, and their words are marked
+  local diff = "@@ -1,2 +1,3 @@\n-" .. table.concat(olds, "\n-") .. "\n+" .. table.concat(news, "\n+") .. "\n"
+  local rows = model.rows(model.file(source.spec(raw_file("a.lua", diff)), 1))
+  eq(vim.list_slice(model.pairs(rows), 2, 4), {
+    { kind = "pair", right = 4 },
+    { kind = "pair", left = 2, right = 5 },
+    { kind = "pair", left = 3, right = 6 },
+  })
+  eq(intraline.rows(rows), { [2] = {}, [3] = {}, [5] = { { 19, 22 } }, [6] = { { 17, 21 } } })
+  -- nothing alike, and what is between two pairs: by position
+  eq(intraline.pair({ "alpha", "beta" }, { "one", "two", "three" }), { { left = 1, right = 1 }, { left = 2, right = 2 }, { right = 3 } })
+  eq(intraline.pair({ "same(1)", "alpha", "last(1)" }, { "same(2)", "beta", "gamma", "last(2)" }), {
+    { left = 1, right = 1 },
+    { left = 2, right = 2 },
+    { right = 3 },
+    { left = 3, right = 4 },
+  })
+  eq(intraline.pair({}, { "a" }), { { right = 1 } })
+  eq(intraline.pair({ "a", "b" }, {}), { { left = 1 }, { left = 2 } })
+  -- a very long run is paired by position
+  local max = intraline.MAX_COMPARED
+  intraline.MAX_COMPARED = 1
+  local pairs_ = intraline.pair(olds, news)
+  intraline.MAX_COMPARED = max
+  eq(pairs_, { { left = 1, right = 1 }, { left = 2, right = 2 }, { right = 3 } })
+end
+
+T["model: both sides of a file from its content and the diff"] = function()
+  local diff = "@@ -2,2 +2,3 @@\n b\n-c\n+C\n+C2\n@@ -6,0 +8 @@\n+new\n@@ -8 +9,0 @@\n-gone\n"
+  local f = model.file({ new_path = "a.txt", status = "M", diff = diff }, 1)
+  local new = { "a", "b", "C", "C2", "d", "e", "f", "new", "g", "h\r" }
+  eq({ model.sides(f, new) }, {
+    { "a", "b", "c", "d", "e", "f", "g", "gone", "h" },
+    { "a", "b", "C", "C2", "d", "e", "f", "new", "g", "h" },
+  })
+  -- the file is not the one the diff was made to
+  eq({ model.sides(f, { "a", "b", "X", "C2", "d", "e", "f", "new", "g", "h" }) }, {})
+  eq({ model.sides(f, { "a" }) }, {})
 end
 
 T["files pane: a tree with marks and counts; directories close"] = function()
@@ -756,13 +820,14 @@ T["view: za expands a gap from the file's content"] = function()
   for i = 1, 24 do
     body[i] = "L" .. i
   end
+  -- (read when the review opens, for the syntax colours, or by `za`)
+  os.remove(vim.fn.stdpath("cache") .. "/gg/files/" .. HEAD .. "/" .. vim.fn.sha256("src/a.lua"))
   local g, fake, win = open({
     {
       request = { method = "GET", path = "/api/v4/projects/45049979/repository/files/src%2Fa.lua/raw", query = { ref = HEAD } },
       response = { headers = { ["Content-Type"] = "text/plain" }, body = table.concat(body, "\n") .. "\n" },
     },
   })
-  os.remove(vim.fn.stdpath("cache") .. "/gg/files/" .. HEAD .. "/" .. vim.fn.sha256("src/a.lua"))
   vim.api.nvim_win_set_cursor(win, { 1, 0 })
   keys("za")
   H.wait_for(function()

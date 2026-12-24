@@ -73,31 +73,13 @@ local function rjust(n, w)
   return string.rep(" ", w - #s) .. s
 end
 
--- the characters that changed inside a replaced line, per line index
+-- the words that changed inside a replaced line, per line index
 local function changed(lines)
-  local out = {}
-  local i, n = 1, #lines
-  while i <= n do
-    if lines[i].kind == "delete" then
-      local dels = i
-      while i <= n and lines[i].kind == "delete" do
-        i = i + 1
-      end
-      local adds = i
-      while i <= n and lines[i].kind == "add" do
-        i = i + 1
-      end
-      for k = 0, math.min(adds - dels, i - adds) - 1 do
-        local a, b = intraline.ranges(text.clean(lines[dels + k].text), text.clean(lines[adds + k].text))
-        if a then
-          out[dels + k], out[adds + k] = a, b
-        end
-      end
-    else
-      i = i + 1
-    end
-  end
-  return out
+  return intraline.changed(lines, function(l)
+    return l.kind
+  end, function(l)
+    return text.clean(l.text)
+  end)
 end
 
 --- A hunk's header line: its range, the function it is in, a rule to

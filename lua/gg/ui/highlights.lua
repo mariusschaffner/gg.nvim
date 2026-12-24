@@ -1,4 +1,5 @@
 --- Highlight groups of the UI. Every group is defined with `default = true`
+--- (the tints of a diff: only where the user has none, `define_tints`)
 --- and linked to a standard group, so colourschemes and users can override it.
 --- Label groups (`GitlabLabel_<hex>`) are created on demand from GitLab's
 --- label colours.
@@ -50,12 +51,7 @@ M.LINKS = {
   -- groups carry a background)
   { "GitlabDiffAdd", "GitlabPipelineSuccess" },
   { "GitlabDiffDelete", "GitlabPipelineFailed" },
-  -- the review: whole-line tints of added and removed lines, the line numbers
-  { "GitlabDiffAddLine", "DiffAdd" },
-  { "GitlabDiffDeleteLine", "DiffDelete" },
-  -- the characters that differ inside a replaced line
-  { "GitlabDiffAddText", "DiffText" },
-  { "GitlabDiffDeleteText", "DiffText" },
+  -- the review: the line numbers (the tints: `DIFF_TINTS`)
   { "GitlabDiffLineNr", "LineNr" },
   { "GitlabDiffHunk", "GitlabDetailDim" },
   { "GitlabDiffGap", "GitlabDetailDim" },
@@ -348,6 +344,78 @@ function M.blend(fg, bg, share)
   return out
 end
 
+--- A background in the hue of `color`: `share` (0..1) of it on `bg`. Text
+--- colours are pale on a dark background and dark on a light one, and as
+--- they are they would hardly show their hue: the colour is taken at half
+--- lightness, on a light background a little darker (green would get lost).
+---@param color integer
+---@param bg integer
+---@param share number
+---@return integer
+function M.tint(color, bg, share)
+  local function channels(c)
+    return { math.floor(c / 65536) % 256, math.floor(c / 256) % 256, c % 256 }
+  end
+  local c, b = channels(color), channels(bg)
+  local max, min = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
+  if max == min then
+    return M.blend(bg, color, share)
+  end
+  local lightness = 0.299 * b[1] + 0.587 * b[2] + 0.114 * b[3] > 127 and 0.36 or 0.5
+  local saturation = (max - min) / (255 - math.abs(max + min - 255))
+  local chroma = saturation * (1 - math.abs(2 * lightness - 1))
+  local full = 0
+  for i = 1, 3 do
+    local v = lightness + chroma * ((c[i] - min) / (max - min) - 0.5)
+    full = full * 256 + math.floor(255 * v + 0.5)
+  end
+  return M.blend(bg, full, share)
+end
+
+--- The backgrounds of a diff: { name, the group whose text colour it is a
+--- tint of, how much of it, the group that gives its colours in a terminal
+--- without `termguicolors` }. Backgrounds only, so the code keeps its
+--- syntax colours.
+M.DIFF_TINTS = {
+  { "GitlabDiffAddLine", "GitlabDiffAdd", 0.17, "DiffAdd" },
+  { "GitlabDiffDeleteLine", "GitlabDiffDelete", 0.17, "DiffDelete" },
+  -- the words that differ inside a replaced line
+  { "GitlabDiffAddText", "GitlabDiffAdd", 0.35, "DiffText" },
+  { "GitlabDiffDeleteText", "GitlabDiffDelete", 0.35, "DiffText" },
+}
+
+-- what `define_tints` gave each group, to tell its own from a user's
+-- (Neovim forgets a group's `default` when Normal changes)
+local tints = {}
+
+local function current(name)
+  local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name })
+  hl = ok and hl or {}
+  hl.default = nil
+  return hl
+end
+
+-- the tints of a diff; those defined here before are made again (their
+-- colours are computed, not linked: they do not follow a new background)
+local function define_tints()
+  local bg = resolved("Normal").bg or (vim.o.background == "light" and 0xffffff or 0x000000)
+  for _, t in ipairs(M.DIFF_TINTS) do
+    local name, terminal = t[1], resolved(t[4])
+    local now = current(name)
+    local ours = next(now) == nil or vim.deep_equal(now, tints[name])
+    if ours then
+      local fg = resolved(t[2]).fg
+      vim.api.nvim_set_hl(0, name, fg and {
+        bg = M.tint(fg, bg, t[3]),
+        ctermfg = terminal.ctermfg,
+        ctermbg = terminal.ctermbg,
+        cterm = terminal.cterm,
+      } or { link = t[4] })
+      tints[name] = current(name)
+    end
+  end
+end
+
 local function distance(a, b)
   local sum = 0
   for shift = 0, 16, 8 do
@@ -394,6 +462,7 @@ function M.define()
   for _, pair in ipairs(M.LINKS) do
     vim.api.nvim_set_hl(0, pair[1], { link = pair[2], default = true })
   end
+  define_tints()
   -- Normal's text colour only: its background would cover the row highlight
   local normal_fg = resolved("Normal").fg
   vim.api.nvim_set_hl(0, "GitlabIssueTitle", { fg = normal_fg, default = true })
@@ -464,7 +533,9 @@ function M.define()
   end
 end
 
---- Define the groups now and again on every `ColorScheme`.
+--- Define the groups now and again on every `ColorScheme`; the tints of a
+--- diff also when 'background' changes (Neovim's own colours have no
+--- `ColorScheme` event then).
 function M.setup()
   M.define()
   local group = vim.api.nvim_create_augroup("gg.ui.highlights", { clear = true })
@@ -473,6 +544,11 @@ function M.setup()
     callback = function()
       M.define()
     end,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "background",
+    callback = define_tints,
   })
 end
 

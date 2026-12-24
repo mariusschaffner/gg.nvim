@@ -169,6 +169,49 @@ T["highlights: default links, label groups, re-defined on ColorScheme"] = functi
   eq(vim.api.nvim_get_hl(0, { name = "GitlabIid" }).link, "Comment")
 end
 
+T["highlights: the tints of a diff come from the colourscheme"] = function()
+  local names = { "GitlabDiffAddLine", "GitlabDiffDeleteLine", "GitlabDiffAddText", "GitlabDiffDeleteText" }
+  local function get(name)
+    return vim.api.nvim_get_hl(0, { name = name })
+  end
+  local function rgb(c)
+    return { math.floor(c / 65536), math.floor(c / 256) % 256, c % 256 }
+  end
+  local background = vim.o.background
+  vim.o.background = "dark"
+  vim.cmd("highlight clear")
+  -- pale text colours still give a red and a green
+  vim.api.nvim_set_hl(0, "Normal", { fg = "#eeeeee", bg = "#101010" })
+  vim.api.nvim_set_hl(0, "DiagnosticOk", { fg = "#c0f0c8" })
+  vim.api.nvim_set_hl(0, "DiagnosticError", { fg = "#ffc8c0" })
+  vim.api.nvim_set_hl(0, "DiffDelete", { ctermfg = 9, ctermbg = 52, fg = "#ff0000", bold = true })
+  highlights.setup()
+  for i, name in ipairs(names) do
+    local hl = get(name)
+    -- a background and nothing else: the code keeps its own colours
+    eq({ hl.fg, hl.bold, hl.link }, {})
+    local c, main = rgb(hl.bg), i % 2 == 1 and 2 or 1
+    for k = 1, 3 do
+      eq(k == main or c[main] > c[k] + 20, true)
+    end
+  end
+  -- the changed words stand out from their line
+  eq(rgb(get(names[3]).bg)[2] > rgb(get(names[1]).bg)[2] + 20, true)
+  eq(rgb(get(names[4]).bg)[1] > rgb(get(names[2]).bg)[1] + 20, true)
+  -- without `termguicolors`: the colourscheme's own
+  eq({ get(names[2]).ctermfg, get(names[2]).ctermbg }, { 9, 52 })
+  -- they follow the background, a user's own group does not change
+  vim.api.nvim_set_hl(0, "GitlabDiffAddText", { bg = "#010203" })
+  local dark = get(names[2]).bg
+  vim.api.nvim_set_hl(0, "Normal", { fg = "#111111", bg = "#f0f0f0" })
+  vim.api.nvim_exec_autocmds("OptionSet", { pattern = "background" })
+  eq(get(names[2]).bg ~= dark and rgb(get(names[2]).bg)[1] > 180, true)
+  eq(get(names[3]).bg, 0x010203)
+  vim.o.background = background
+  vim.cmd("highlight clear")
+  vim.api.nvim_exec_autocmds("ColorScheme", {})
+end
+
 T[":Gitlab is registered by plugin/gg.lua"] = function()
   vim.g.loaded_gg_ui = nil
   vim.cmd("source " .. H.path("plugin/gg.lua"))

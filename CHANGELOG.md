@@ -214,6 +214,18 @@
 
 ### Changed
 
+- Diffs are easier to read (the review, `:GG diff`, the diffs in the
+  status). The marks inside a changed line are whole words instead of
+  single characters. A removed line is compared with the added line most
+  like it, not the one at the same position, and sits beside it side by
+  side. Added and removed lines have a soft green and red background made
+  from the colourscheme, the changed words a stronger one: the groups
+  `GitlabDiffAddLine`, `GitlabDiffDeleteLine`, `GitlabDiffAddText` and
+  `GitlabDiffDeleteText` no longer link to `DiffAdd`, `DiffDelete` and
+  `DiffText` (link them yourself to have those back). Syntax colours come
+  from the whole file, so a hunk inside a comment or a string looks like
+  one; a review reads the file shown for that, from the local repository
+  or once from GitLab.
 - A lighter commit graph in the git log and the status: commits are
   small dots (`•`, merges `◦`) in their lane's colour, every line is
   muted (new highlight group `GitlabGitGraphLine`, linked to `NonText`),

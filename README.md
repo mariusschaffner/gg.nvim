@@ -125,7 +125,7 @@ beside it, `:edit` over it and come back with `<C-o>`. Keys that belong together
 (rebase), `b` (branches), `Z` (stash), `m` (merge request) and so on open a small menu, the second key runs the action.
 `?` lists every key of a screen. See `:help gg-ui-windows` and `:help gg-ui-menus`.
 
-- `<Tab>` (or `=`) shows a file's diff under its row, with line numbers and the changed characters marked; on a
+- `<Tab>` (or `=`) shows a file's diff under its row, with line numbers and the changed words marked; on a
   section's title it folds the section.
 - `s` / `u` / `x` stage, unstage or discard the file under the cursor, every file of a section (on its header), a hunk
   of a file's inline diff, or the lines selected in visual mode. `S` / `U` stage or unstage everything.

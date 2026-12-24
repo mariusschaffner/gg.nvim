@@ -1776,8 +1776,9 @@ Detail views                                                    *gg-ui-detail*
     line (`●` unresolved, `✓` resolved, `◷` pending), `<CR>` goes to it.
     On the right the diff of the selected file. Every line of the diff is a line of the
     buffer with its old and new line number, removed lines included.
-    Where a removed line was replaced by an added one, the characters that
-    differ are marked on both lines.
+    Where a removed line was replaced by an added one, the words that
+    differ are marked on both lines. Which line replaced which is told by
+    how alike they are, so a line added above others does not shift them.
     Unchanged lines are collapsed into `⋯ N unchanged lines` rows: `za` (or
     `<CR>`) expands one, `zA` the whole file; the file's content comes from
     the repository of the working directory when it has the merge request's
@@ -1786,7 +1787,8 @@ Detail views                                                    *gg-ui-detail*
     cached under `stdpath("cache")`. A diff
     GitLab did not send (too large, collapsed) is loaded with `za` and
     computed from both sides. Code is coloured with treesitter when a
-    parser for the file type is installed.
+    parser for the file type is installed, as the whole file it is part of:
+    for that the content of the file shown is read as for `za`.
     Threads sit under the line they are on, drawn as on the Activity tab;
     comments on the file sit above the diff, and a thread whose line is not
     shown says which line it means. Outdated threads are marked.
@@ -1796,8 +1798,8 @@ Detail views                                                    *gg-ui-detail*
     `gx` marks a file viewed and goes to the next one that is not; the marks
     are kept per merge request and head commit under `stdpath("state")`.
     `gV` shows the diff side by side: the old file in the left box, the new
-    one in a box on its right, line beside line (an empty row where one
-    side has nothing), scrolling together. The files and threads panes are
+    one in a box on its right, each line beside the one it replaced (an
+    empty row where one side has nothing), scrolling together. The files and threads panes are
     hidden for the room (`gV` again brings them back). A thread sits in the
     box of its line; the key hints are in the box with the focus. `<Tab>`
     switches between the boxes, on the same line. Comments and the other
@@ -2037,7 +2039,7 @@ Git screens                                                      *gg-ui-git*
     the lines added and removed on the right: `+3 −1`). The diff under it
     has a header per hunk (its range, the function it is in, a rule), the
     old and new line numbers, tinted added and removed lines and the
-    changed characters marked. The recent commits are drawn exactly
+    changed words marked. The recent commits are drawn exactly
     like the log (|gg-ui-git-log|).
     The screen reloads after each change, when a buffer is written, when
     Neovim gets the focus back and whenever it is on top again. The cursor
@@ -2405,9 +2407,13 @@ Highlights                                                  *gg-ui-highlights*
     `GitlabPipelinePending` `GitlabPipelineManual` `GitlabPipelineCanceled`
     `GitlabPipelineSkipped` `GitlabDiffAdd` (links `GitlabPipelineSuccess`)
     `GitlabDiffDelete` (links `GitlabPipelineFailed`).
-    Review: `GitlabDiffAddLine` (DiffAdd) `GitlabDiffDeleteLine`
-    (DiffDelete) `GitlabDiffAddText` `GitlabDiffDeleteText` (DiffText: the
-    characters that changed inside a line) `GitlabDiffLineNr` (LineNr) `GitlabDiffHunk`
+    Diffs: `GitlabDiffAddLine` `GitlabDiffDeleteLine` `GitlabDiffAddText`
+    `GitlabDiffDeleteText` (the words that changed inside a line):
+    backgrounds, tints of `GitlabDiffAdd` and `GitlabDiffDelete` on
+    Normal's; without 'termguicolors' the colours of DiffAdd, DiffDelete
+    and DiffText. For the colourscheme's own diff colours: >lua
+      vim.api.nvim_set_hl(0, "GitlabDiffAddLine", { link = "DiffAdd" })
+<    Review: `GitlabDiffLineNr` (LineNr) `GitlabDiffHunk`
     `GitlabDiffGap` `GitlabDiffViewed` `GitlabDiffCurrent`
     `GitlabBadgePending` `GitlabBadgeOutdated`.
     Resolving conflicts (|gg-ui-git-resolve|): `GitlabMergeOurs`

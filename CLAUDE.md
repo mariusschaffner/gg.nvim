@@ -88,7 +88,8 @@ lua/gg/
     diff/             the diff viewer for any source: model, render, intraline,
                       files (tree), conflict (markers), align (the merge
                       layout's rows), track (line numbers across two
-                      versions), live (the diff laid out over a buffer)
+                      versions), live (the diff laid out over a buffer),
+                      syntax (treesitter's colours of a text)
                       pure; merge (the merge layout: a conflicted file's
                       sides and its own buffer); editor (the edit mode:
                       the file's own buffer in the diff box); viewed =
@@ -208,7 +209,7 @@ nothing outside gg.ui requires gg.ui
   `render`, and `paginate` / `cells` / `state`) under `ui/issues`,
   `ui/merge_requests` and `ui/pipelines`, `tabs`, `columns`, `grid`,
   `queue` and `streams` under `ui/components`, `model`, `render`, `intraline`, `files`,
-  `conflict`, `align`, `track` and `live` under `ui/diff`, everything under `ui/detail` except `view.lua`,
+  `conflict`, `align`, `track`, `live` and `syntax` under `ui/diff`, everything under `ui/detail` except `view.lua`,
   `init.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,

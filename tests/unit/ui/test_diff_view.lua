@@ -89,6 +89,80 @@ local function open(extra)
   return dv, g, calls
 end
 
+T["code is coloured as the whole file, on both sides"] = function()
+  -- the hunk is inside a block comment the diff does not show the start of
+  local content = { "--[[", "a", "b", "c", "return new", "]]", "local x = 1" }
+  local later, fail
+  local extra = {
+    load = function(v)
+      v:run("files", task.resolved({ { new_path = "one.lua", status = "M", diff = "@@ -4,2 +4,2 @@\n c\n-return old\n+return new\n" } }), function(specs)
+        v:set_files(specs)
+      end)
+    end,
+    content = function(_, _, done)
+      later = function()
+        done(not fail and content or nil, fail and { message = "boom" } or nil)
+      end
+    end,
+  }
+  local ns = vim.api.nvim_create_namespace("gg.ui.diff.syntax")
+  local function groups(buf, text)
+    local out = {}
+    for i, l in ipairs(lines(buf)) do
+      if l:find(text, 1, true) then
+        for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { i - 1, 0 }, { i - 1, -1 }, { details = true })) do
+          out[m[4].hl_group] = true
+        end
+      end
+    end
+    out = vim.tbl_keys(out)
+    table.sort(out)
+    return out
+  end
+  local function start()
+    s = stack.new()
+    local dv
+    s:push(function(st)
+      dv = diff.open({ stack = st, cfg = config.get() }, vim.tbl_extend("force", { name = "static" }, extra))
+      return dv.screen
+    end)
+    local g = s:top().group
+    H.wait_for(function()
+      return later ~= nil and #lines(g.members.content.buf) > 4
+    end)
+    return dv, g
+  end
+  local dv, g = start()
+  local buf = g.members.content.buf
+  -- until the file is there: the lines of the diff alone
+  eq({ groups(buf, "- return old"), groups(buf, "+ return new") }, { { "@keyword.return.lua", "@variable.lua" }, { "@keyword.return.lua", "@variable.lua" } })
+  local before = lines(buf)
+  later()
+  eq({ groups(buf, "- return old"), groups(buf, "+ return new") }, { { "@comment.lua" }, { "@comment.lua" } })
+  -- nothing else is redrawn, and the unchanged lines need no second read
+  eq(lines(buf), before)
+  later = nil
+  keys("zA")
+  eq({ later, lines(buf)[#lines(buf)] }, { nil, "   7   7   local x = 1" })
+  eq(vim.tbl_contains(groups(buf, "local x = 1"), "@keyword.lua"), true)
+  -- side by side
+  keys("gV")
+  eq(groups(g.members.content.buf, "- return old"), { "@comment.lua" })
+  eq(groups(g.members.right.buf, "+ return new"), { "@comment.lua" })
+  eq(dv.status, "ready")
+  s:close()
+  -- without the file: no message, the colours stay as they are
+  local notify, said = vim.notify, 0
+  vim.notify = function()
+    said = said + 1
+  end
+  fail, later = true, nil
+  dv, g = start()
+  later()
+  vim.notify = notify
+  eq({ said, #groups(g.members.content.buf, "+ return new") }, { 0, 2 })
+end
+
 T["a static source: files, rows, chrome"] = function()
   local dv, g, calls = open()
   eq(calls.load, 1)

@@ -615,7 +615,7 @@ function State:draw()
   for name, buf in pairs(boxes) do
     local d = docs[name] or doc.new()
     h:write(buf, d)
-    dv:_syntax(buf, d, file, true)
+    dv:_syntax(buf, d, file, "whole")
   end
   self:_current()
   self:chrome()

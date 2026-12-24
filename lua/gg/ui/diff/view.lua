@@ -34,12 +34,12 @@ local merge = require("gg.ui.diff.merge")
 local model = require("gg.ui.diff.model")
 local keymap = require("gg.ui.lib.keymap")
 local render = require("gg.ui.diff.render")
+local syntax = require("gg.ui.diff.syntax")
 local viewed = require("gg.ui.diff.viewed")
 
 local M = {}
 
 M.TAB = "main"
-M.SYNTAX_MAX_LINES = 5000
 M.CONTEXT_LINES = 3
 --- The longest reason the border shows when a file is not edited in edit mode.
 M.NOTE_MAX = 40
@@ -150,6 +150,7 @@ function M.open(ctx, spec)
     collapsed = {}, -- directory path -> closed in the files pane
     expanded = {}, -- path -> gap index -> true
     content = {}, -- path -> { status, lines }
+    whole = {}, -- path -> { status, lines }: loaded for the syntax colours
     syn_ns = vim.api.nvim_create_namespace("gg.ui.diff.syntax"),
   }, View)
   self.mg = merge.new(self)
@@ -544,6 +545,7 @@ function View:set_files(specs, opts)
   self.list = files_pane.sorted(model.files(specs))
   self.truncated = opts and opts.truncated == true
   self.content, self.expanded = {}, {}
+  self.whole, self.coloured = {}, nil
   self.idx = 1
   for _, f in ipairs(self.list) do
     if f.path == keep or f.old_path == keep then
@@ -591,6 +593,11 @@ function View:_need_content(file, quiet)
   end
   if not self.spec.content then
     return false, "The file's content cannot be loaded"
+  end
+  local w = self.whole[file.path]
+  if w and w.lines then
+    self.content[file.path] = { status = "ready", lines = w.lines }
+    return true
   end
   self.content[file.path] = { status = "loading" }
   local ok, why = self.spec.content(self, file, function(lines, err)
@@ -905,6 +912,7 @@ function View:render()
     end
     self:_side()
     self:_pane_box()
+    self.drawn = nil
     self.mg:draw()
     self:_draw_hints()
     return
@@ -959,10 +967,12 @@ function View:render()
   local buf = h:buf(M.TAB)
   h:write(buf, d)
   -- side by side each box is one file: the old one, the new one
-  self:_syntax(buf, d, file, box ~= nil)
   if box then
     h:write(box.buf, right)
-    self:_syntax(box.buf, right, file, true)
+  end
+  self.drawn = { buf = buf, doc = d, right_buf = box and box.buf, right = box and right, file = file }
+  self:_colours()
+  if box then
     self:_follow(self:pane())
   end
   -- edit mode: the file's own buffer in the box, when it can be
@@ -978,59 +988,139 @@ function View:render()
   self:_draw_hints()
 end
 
--- treesitter colours for the code: the new side and the removed lines are
--- parsed as two texts (`whole`: every line as one, a side-by-side box),
--- their captures laid over the buffer lines
+-- the file after the change, for its syntax colours alone (`_need_content`
+-- is for what the user asked to see): nil while it loads, or when the
+-- source cannot tell. `_need_content` takes it over.
 ---@private
-function View:_syntax(buf, d, file, whole)
-  vim.api.nvim_buf_clear_namespace(buf, self.syn_ns, 0, -1)
-  if not file then
-    return
+---@param file gg.ui.diff.File
+---@return string[]|nil
+function View:_whole(file)
+  local c = self.content[file.path]
+  if c then
+    return c.lines
   end
-  pcall(function()
-    local ft = vim.filetype.match({ filename = file.new_path })
-    local lang = ft and vim.treesitter.language.get_lang(ft) or nil
-    if not lang then
+  local w = self.whole[file.path]
+  if w or not self.spec.content then
+    return w and w.lines or nil
+  end
+  w = { status = "loading" }
+  self.whole[file.path] = w
+  local ok = self.spec.content(self, file, function(lines)
+    if self.h.closed or self.whole[file.path] ~= w then
       return
     end
-    local query = vim.treesitter.query.get(lang, "highlights")
-    if not query then
-      return
-    end
-    for _, old_side in ipairs(whole and { "all" } or { false, true }) do
-      local text, map = {}, {}
-      for lnum = 1, #d.lines do
-        local info = d.rows[lnum]
-        if info and info.kind == "line" and (old_side == "all" or (info.type == "delete") == old_side) then
-          table.insert(text, d.lines[lnum]:sub(info.col + 1))
-          table.insert(map, { lnum - 1, info.col })
-        end
-      end
-      if #text > 0 and #text <= M.SYNTAX_MAX_LINES then
-        local src = table.concat(text, "\n")
-        local tree = vim.treesitter.get_string_parser(src, lang):parse()[1]
-        for id, node in query:iter_captures(tree:root(), src, 0, -1) do
-          local name = query.captures[id]
-          if name:sub(1, 1) ~= "_" and name ~= "spell" and name ~= "nospell" and name ~= "conceal" then
-            local sr, sc, er, ec = node:range()
-            for r = sr, er do
-              local at = map[r + 1]
-              local from = r == sr and sc or 0
-              local to = r == er and ec or #text[r + 1]
-              if at and to > from then
-                vim.api.nvim_buf_set_extmark(buf, self.syn_ns, at[1], at[2] + from, {
-                  end_col = at[2] + to,
-                  hl_group = "@" .. name .. "." .. lang,
-                  priority = 90,
-                  strict = false,
-                })
-              end
-            end
-          end
-        end
-      end
+    -- (without it the colours stay as they are)
+    w.status, w.lines = lines and "ready" or "error", lines
+    if lines and w.asked and self:file() == file then
+      self:_colours()
     end
   end)
+  w.asked = true
+  if ok == false then
+    self.whole[file.path] = nil -- not now: asked again with the next redraw
+  end
+  return w.lines
+end
+
+-- both sides of `file` parsed for their syntax colours, each as the whole
+-- file; nil when only the lines of the diff are there
+---@private
+---@param file gg.ui.diff.File
+---@param lang string
+---@return { old: gg.ui.diff.Syntax, new: gg.ui.diff.Syntax }|nil
+function View:_parsed(file, lang)
+  -- the diff of an added or deleted file is the whole file
+  if file.status == "A" or file.status == "D" then
+    return nil
+  end
+  local lines = self:_whole(file)
+  if not lines then
+    return nil
+  end
+  local cached = self.coloured
+  if not (cached and cached.lines == lines and cached.hunks == file.hunks) then
+    cached = { lines = lines, hunks = file.hunks }
+    local old, new = model.sides(file, lines)
+    if old and new then
+      local a, b = syntax.parse(old, lang), syntax.parse(new, lang)
+      cached.sides = a and b and { old = a, new = b } or nil
+    end
+    self.coloured = cached
+  end
+  return cached.sides
+end
+
+-- treesitter colours for the code, laid over the buffer lines. Each side is
+-- parsed as the whole file, so a hunk that starts inside a comment or a
+-- string is coloured as one. Until the file is there, or without it, the
+-- lines of the diff are parsed: the new side and the removed lines as two
+-- texts. `side`: the one side the box shows ("whole": a text of its own)
+---@private
+---@param buf integer
+---@param d gg.ui.Doc
+---@param file gg.ui.diff.File|nil
+---@param side "old"|"new"|"whole"|nil nil: unified
+function View:_syntax(buf, d, file, side)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return -- (the box closed while the file was loading)
+  end
+  vim.api.nvim_buf_clear_namespace(buf, self.syn_ns, 0, -1)
+  local lang = file and syntax.lang(file.new_path)
+  if not (file and lang) then
+    return
+  end
+  local whole = side ~= "whole" and self:_parsed(file, lang) or nil
+  -- the lines of each side: the buffer line, the line of the text
+  local shown = { old = { at = {}, nums = {}, lines = {} }, new = { at = {}, nums = {}, lines = {} } }
+  for lnum = 1, #d.lines do
+    local info = d.rows[lnum]
+    if info and info.kind == "line" then
+      local name = side == "old" and "old" or (side == nil and info.type == "delete" and "old") or "new"
+      local t = shown[name]
+      table.insert(t.at, lnum)
+      if whole then
+        table.insert(t.nums, name == "old" and info.old_line or info.new_line)
+      else
+        table.insert(t.lines, d.lines[lnum]:sub(info.col + 1))
+        table.insert(t.nums, #t.lines)
+      end
+    end
+  end
+  for name, t in pairs(shown) do
+    local text
+    if whole then
+      text = whole[name]
+    else
+      text = syntax.parse(t.lines, lang)
+    end
+    local captures = text and syntax.captures(text, t.nums) or {}
+    for i, lnum in ipairs(t.at) do
+      local col = d.rows[lnum].col
+      for _, c in ipairs(captures[t.nums[i]] or {}) do
+        vim.api.nvim_buf_set_extmark(buf, self.syn_ns, lnum - 1, col + c[1], {
+          end_col = col + c[2],
+          hl_group = c[3],
+          priority = 90,
+          strict = false,
+        })
+      end
+    end
+  end
+end
+
+-- the syntax colours of what the diff's boxes show
+---@private
+function View:_colours()
+  local s = self.drawn
+  if not s then
+    return
+  end
+  if s.right then
+    self:_syntax(s.buf, s.doc, s.file, "old")
+    self:_syntax(s.right_buf, s.right, s.file, "new")
+  else
+    self:_syntax(s.buf, s.doc, s.file)
+  end
 end
 
 -- ---------------------------------------------------------------- moving

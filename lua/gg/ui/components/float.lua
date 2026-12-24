@@ -51,6 +51,105 @@ local function border_text(left, right, width, hl)
   return #chunks > 0 and chunks or ""
 end
 
+-- the window options that make a window look like a float of ours
+local STYLE = {
+  "colorcolumn", "cursorcolumn", "cursorline", "fillchars", "foldcolumn", "foldenable", "foldmethod", "foldtext", "linebreak",
+  "list", "number", "relativenumber", "scrolloff", "signcolumn", "spell", "statuscolumn", "winhighlight", "wrap",
+}
+
+-- what `style = "minimal"` sets again on every buffer that enters the float
+local MINIMAL = {
+  colorcolumn = "",
+  cursorcolumn = false,
+  cursorline = false,
+  foldcolumn = "0",
+  list = false,
+  number = false,
+  relativenumber = false,
+  signcolumn = "auto",
+  spell = false,
+  statuscolumn = "",
+}
+
+-- remember what the window is meant to show, and how it looks
+local function mark(win, buf)
+  local style = {}
+  for _, name in ipairs(STYLE) do
+    style[name] = vim.api.nvim_get_option_value(name, { win = win })
+  end
+  vim.w[win].gg_float = { buf = buf, style = style }
+end
+
+--- The float's buffer is about to be left: remember how the window looks now,
+--- with the options its screen set since.
+---@param win integer
+function M.leaving(win)
+  local own = vim.w[win].gg_float
+  if own and vim.api.nvim_win_get_buf(win) == own.buf then
+    mark(win, own.buf)
+  end
+end
+
+--- Show `buf` in a float, with `opts` as its window options. Every buffer a
+--- screen puts into its floats goes through here: any other one was brought
+--- in by the user (`foreign`).
+---@param win integer
+---@param buf integer
+---@param opts? table<string, any>
+function M.show(win, buf, opts)
+  vim.w[win].gg_float = { buf = buf, style = {} }
+  vim.api.nvim_win_set_buf(win, buf)
+  for name, value in pairs(opts or {}) do
+    pcall(vim.api.nvim_set_option_value, name, value, { win = win })
+  end
+  mark(win, buf)
+end
+
+--- The buffer in a float that the screen did not put there (`:edit`,
+--- `:buffer`, `gf`, `<C-o>`, …), or nil.
+---@param win integer
+---@return integer|nil
+function M.foreign(win)
+  local own = vim.api.nvim_win_is_valid(win) and vim.w[win].gg_float
+  local buf = own and vim.api.nvim_win_get_buf(win)
+  return own and buf ~= own.buf and buf or nil
+end
+
+---@class gg.ui.Guest a buffer on its way out of a float
+---@field buf integer
+---@field view table
+---@field style table<string, any> how the float looked before it came
+
+--- What `settle` needs to show the user's buffer elsewhere (before the float
+--- closes).
+---@param win integer
+---@return gg.ui.Guest
+function M.guest(win)
+  local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+  return { buf = vim.api.nvim_win_get_buf(win), view = view, style = vim.w[win].gg_float.style }
+end
+
+--- Show a buffer that came out of a float in the current window, looking
+--- like any other: Neovim gives a buffer the window options it had last, so
+--- those of the float are taken off again (one a filetype plugin set stays).
+---@param guest gg.ui.Guest
+function M.settle(guest)
+  if not vim.api.nvim_buf_is_valid(guest.buf) then
+    return
+  end
+  if not pcall(vim.api.nvim_win_set_buf, 0, guest.buf) then
+    vim.cmd.sbuffer(guest.buf) -- the window keeps a changed buffer ('nohidden')
+  end
+  for name, value in pairs(guest.style) do
+    local now = vim.api.nvim_get_option_value(name, { win = 0 })
+    -- (these two are only ever the float's: its colours, and "minimal" again)
+    if name == "winhighlight" or name == "fillchars" or now == value or now == MINIMAL[name] then
+      vim.api.nvim_set_option_value(name, vim.go[name], { win = 0, scope = "local" })
+    end
+  end
+  vim.fn.winrestview(guest.view)
+end
+
 local function win_config(spec)
   local cfg = {
     relative = "editor",
@@ -84,6 +183,7 @@ function M.open(spec)
   for k, v in pairs(spec.win_opts or {}) do
     vim.api.nvim_set_option_value(k, v, { win = win })
   end
+  mark(win, buf)
   return { win = win, buf = buf }
 end
 

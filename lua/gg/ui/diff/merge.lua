@@ -23,6 +23,7 @@ local align = require("gg.ui.diff.align")
 local conflict = require("gg.ui.diff.conflict")
 local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.runtime.edit")
+local float = require("gg.ui.components.float")
 local hint = require("gg.ui.lib.hint")
 local line = require("gg.ui.lib.line")
 local modified = require("gg.ui.components.modified")
@@ -438,10 +439,7 @@ function State:_result_box(buf)
     return true
   end
   if vim.api.nvim_win_get_buf(f.win) ~= buf then
-    vim.api.nvim_win_set_buf(f.win, buf)
-    for o, v in pairs(M.RESULT_WIN_OPTS) do
-      vim.api.nvim_set_option_value(o, v, { win = f.win })
-    end
+    float.show(f.win, buf, M.RESULT_WIN_OPTS)
     f.buf = buf
   end
   return false

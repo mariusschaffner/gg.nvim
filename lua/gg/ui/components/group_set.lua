@@ -16,6 +16,7 @@ local M = {}
 ---@field private _hidden boolean
 ---@field private _removing table<gg.ui.FloatGroup, true>
 ---@field private _on_close fun()[]
+---@field private _on_foreign fun(guest: gg.ui.Guest)[]
 ---@field private _focus gg.ui.FloatGroup|nil the group that had the focus when hidden
 local Set = {}
 Set.__index = Set
@@ -31,6 +32,7 @@ function M.new(main)
     _hidden = false,
     _removing = {},
     _on_close = {},
+    _on_foreign = {},
   }, Set)
   self:add(main)
   return self
@@ -53,11 +55,23 @@ function Set:add(group)
   if self._hidden then
     group:hide()
   end
+  group:on_foreign(function(guest)
+    for _, fn in ipairs(self._on_foreign) do
+      fn(guest)
+    end
+  end)
   group:on_close(function()
     if not self._removing[group] then
       self:close({ restore = false })
     end
   end)
+end
+
+--- Run `fn(guest)` when the user opened a buffer of their own in one of the
+--- groups (`FloatGroup:on_foreign`).
+---@param fn fun(guest: gg.ui.Guest)
+function Set:on_foreign(fn)
+  table.insert(self._on_foreign, fn)
 end
 
 --- Close `group` and take it out of the set; the others stay.

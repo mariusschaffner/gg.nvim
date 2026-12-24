@@ -11,8 +11,12 @@
 --- in an ordinary window (`gg.ui.components.window_group`) is not part of
 --- that: only the screens over it close.
 ---
+--- A file opened in a screen (`:edit`, `gf`, `<C-o>`) closes the screens the
+--- same way and is shown in the window under them.
+---
 --- The screens share what they know through the stack's `store`
 --- (`gg.ui.runtime.store`): a change made in one reaches the others.
+local float = require("gg.ui.components.float")
 local store = require("gg.ui.runtime.store")
 
 local M = {}
@@ -107,6 +111,13 @@ end
 ---@param screen gg.ui.Screen
 function Stack:adopt(screen)
   table.insert(self.screens, screen)
+  if screen.group.on_foreign then
+    -- `:edit` in a screen: out of the floats, into the window under them
+    screen.group:on_foreign(function(guest)
+      self:close()
+      float.settle(guest)
+    end)
+  end
   screen.group:on_close(function()
     if self._popping == screen then
       return

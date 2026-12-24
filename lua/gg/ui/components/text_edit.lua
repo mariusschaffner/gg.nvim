@@ -5,6 +5,7 @@
 ---
 --- Only these two keys are mapped in the edit buffer, so the view's own keys
 --- (`i`, `x`, `q`, the tab keys) cannot fire while editing.
+local float = require("gg.ui.components.float")
 local keymap = require("gg.ui.lib.keymap")
 
 local M = {}
@@ -58,10 +59,7 @@ function M.open(opts)
   for o in pairs(WIN_OPTS) do
     self.saved_opts[o] = vim.api.nvim_get_option_value(o, { win = opts.win })
   end
-  vim.api.nvim_win_set_buf(opts.win, buf)
-  for o, v in pairs(WIN_OPTS) do
-    vim.api.nvim_set_option_value(o, v, { win = opts.win })
-  end
+  float.show(opts.win, buf, WIN_OPTS)
   pcall(vim.api.nvim_win_set_cursor, opts.win, { math.max(1, math.min(#lines, opts.cursor or 1)), 0 })
   map(buf, { "n", "i" }, opts.keys.submit, function()
     self:save()
@@ -89,10 +87,7 @@ function Edit:_finish(saved)
   self.closed = true
   vim.cmd("stopinsert")
   if vim.api.nvim_win_is_valid(self.win) and vim.api.nvim_buf_is_valid(self.prev) then
-    vim.api.nvim_win_set_buf(self.win, self.prev)
-    for o, v in pairs(self.saved_opts) do
-      vim.api.nvim_set_option_value(o, v, { win = self.win })
-    end
+    float.show(self.win, self.prev, self.saved_opts)
   end
   if vim.api.nvim_buf_is_valid(self.buf) then
     pcall(vim.api.nvim_buf_delete, self.buf, { force = true })

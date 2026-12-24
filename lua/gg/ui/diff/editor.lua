@@ -17,6 +17,7 @@
 --- keys come back when the mode ends.
 ---
 --- Like the rest of the viewer it knows nothing about git or GitLab.
+local float = require("gg.ui.components.float")
 local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.runtime.edit")
 local live = require("gg.ui.diff.live")
@@ -301,10 +302,7 @@ function Editor:_show_buf(e)
   if vim.api.nvim_win_get_buf(win) == e.buf then
     return false
   end
-  vim.api.nvim_win_set_buf(win, e.buf)
-  for o, v in pairs(M.WIN_OPTS) do
-    pcall(vim.api.nvim_set_option_value, o, v, { win = win })
-  end
+  float.show(win, e.buf, M.WIN_OPTS)
   return true
 end
 

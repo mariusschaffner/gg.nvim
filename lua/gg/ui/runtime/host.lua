@@ -593,10 +593,7 @@ function Host:show_tab(key)
   self.active = key
   local win = self.content_float.win
   if vim.api.nvim_win_is_valid(win) then
-    vim.api.nvim_win_set_buf(win, self:buf(key))
-    for o, v in pairs(CONTENT_WIN_OPTS) do
-      vim.api.nvim_set_option_value(o, v, { win = win })
-    end
+    float.show(win, self:buf(key), CONTENT_WIN_OPTS)
   end
   self:_sync_dock()
   self:_chrome()

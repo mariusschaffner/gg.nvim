@@ -231,6 +231,11 @@
 
 ### Fixed
 
+- A file opened while a screen has the focus (`:edit`, `:buffer`, `gf`,
+  `<C-o>`) no longer ends up inside the screen's boxes: the screens close
+  and it opens in the window under them, with that window's own options
+  (line numbers, signs). Over the log in a window, `<C-o>` then goes back
+  to the log.
 - Editing in the diff (`gL`) and the merge layout work again on Neovim's
   development version, which removed the event `BufModifiedSet`
   (`OptionSet` is used there).

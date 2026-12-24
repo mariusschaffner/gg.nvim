@@ -2,6 +2,9 @@
 ---
 --- * Closing any member (or leaving to a window outside the group) closes
 ---   them all and returns to the window that was current before.
+--- * A file the user opens in a member (`:edit`, `gf`, `<C-o>`) does not
+---   belong there: `on_foreign` tells the stack, which closes the screens and
+---   shows it in the window under them.
 --- * `VimResized` recomputes the layout.
 --- * The focused member's border uses the active highlight.
 --- * A member with a right border label (`title_right`, `footer_right`) gets
@@ -35,6 +38,7 @@ local live = setmetatable({}, { __mode = "k" })
 ---@field private _closed boolean
 ---@field private _on_close fun()[]
 ---@field private _on_resize fun()[]
+---@field private _on_foreign fun(guest: gg.ui.Guest)[]
 ---@field private _border { active: string, inactive: string }
 ---@field private _borders table<integer, { active: string, inactive: string }> per member window
 ---@field private _hidden boolean
@@ -61,6 +65,7 @@ function M.new(opts)
     _closed = false,
     _on_close = {},
     _on_resize = {},
+    _on_foreign = {},
     _border = { active = opts.border_active_hl or "GitlabPickerBorderActive", inactive = opts.border_hl or "GitlabPickerBorder" },
     _hidden = false,
     _specs = {},
@@ -138,6 +143,26 @@ function Group:_watch(name, f)
         self:relayout()
       end,
     })
+    vim.api.nvim_create_autocmd("BufLeave", {
+      group = self._augroup,
+      callback = function()
+        local win = vim.api.nvim_get_current_win()
+        if self:name_of(win) then
+          float.leaving(win)
+        end
+      end,
+    })
+    vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter" }, {
+      group = self._augroup,
+      callback = function()
+        local win = vim.api.nvim_get_current_win()
+        if self:name_of(win) and float.foreign(win) then
+          vim.schedule(function()
+            self:_check_foreign(win)
+          end)
+        end
+      end,
+    })
     vim.api.nvim_create_autocmd("WinEnter", {
       group = self._augroup,
       callback = function()
@@ -157,6 +182,25 @@ function Group:_watch(name, f)
       end,
     })
   end
+end
+
+-- a buffer the user brought into member window `win`: hand it on, once
+---@private
+function Group:_check_foreign(win)
+  if self._closed or not self:name_of(win) or not float.foreign(win) then
+    return
+  end
+  local guest = float.guest(win)
+  for _, fn in ipairs(self._on_foreign) do
+    fn(guest)
+  end
+end
+
+--- Run `fn(guest)` when the user opened a buffer of their own in a member
+--- (see `gg.ui.components.float`: `settle` shows it elsewhere).
+---@param fn fun(guest: gg.ui.Guest)
+function Group:on_foreign(fn)
+  table.insert(self._on_foreign, fn)
 end
 
 --- The member name of window `win`, or nil.

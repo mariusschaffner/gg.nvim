@@ -23,6 +23,19 @@
 
 ### Added
 
+- A dashboard of the projects you work on (`:help gg-ui-dashboard`,
+  `docs/dashboard_design_spec.md`): one tile per clone below a folder with
+  its branch, changes, commit activity and pipeline, and what waits for you
+  there (failed pipelines, reviews, mentions, assignments, your merge
+  requests); a filter for the names; `i` opens the project's tables, `s` its
+  git status, `<Tab>` the tile's items, `x` marks a to-do as done. `:Gitlab`
+  opens it outside a repository (in one it shows the project, as before),
+  `:GG dashboard` anywhere, with the new option `projects` for the folders.
+  New: `require("gg.ui").dashboard()`, keymaps `tile_*` and `todo_done`,
+  highlight groups `GitlabInbox*`, `GitlabDashboardActivity` and
+  `GitlabDashboardMatch`.
+- `:Gitlab` in a directory that is not in a repository takes the project of
+  the current file.
 - A diff of one file has no files pane, in every diff view (git diffs, the
   review, the merge layout): the diff gets the room, and `<Tab>` opens the
   pane when it is needed.
@@ -284,6 +297,11 @@
 
 ### Fixed
 
+- `:Gitlab group/project` opened from the repository of another project no
+  longer takes that repository's branch for a new merge request or pipeline,
+  nor pushes from it: it uses the project's own clone, or says that there is
+  none. From a git screen (`:GG`) the merge request's local actions use that
+  screen's repository, wherever Neovim was started.
 - A file opened while a screen has the focus (`:edit`, `:buffer`, `gf`,
   `<C-o>`) no longer ends up inside the screen's boxes: the screens close
   and it opens in the window under them, with that window's own options

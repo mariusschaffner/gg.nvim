@@ -10,7 +10,8 @@
 --- editor over the status; `:GG rebase continue|skip|abort|undo` follow or
 --- undo a rebase. `:GG resolve [path]` opens the files in conflict in the
 --- diff viewer's merge layout. `:GG gitlab [project]` opens the GitLab
---- picker (as `:Gitlab`).
+--- picker (as `:Gitlab`), `:GG dashboard` the projects of a folder
+--- (`gg.ui.dashboard`).
 local act = require("gg.ui.git.act")
 local frame = require("gg.ui.components.frame")
 local git = require("gg.git")
@@ -19,7 +20,7 @@ local stacks = require("gg.ui.runtime.stack")
 local M = {}
 
 --- The subcommands of `:GG`, in completion order.
-M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "resolve", "continue", "skip", "abort", "fetch", "pull", "push", "stash", "gitlab" }
+M.SUBCOMMANDS = { "status", "log", "branches", "blame", "diff", "commit", "rebase", "resolve", "continue", "skip", "abort", "fetch", "pull", "push", "stash", "gitlab", "dashboard" }
 
 --- The words after `:GG rebase` besides a ref.
 M.REBASE_WORDS = { "continue", "skip", "abort", "undo", "-i" }
@@ -144,6 +145,15 @@ function M.status(opts)
   end)
 end
 
+--- Push the status screen of `ctx.root` on `ctx.stack` (the dashboard's).
+---@param ctx gg.ui.git.Ctx
+---@return gg.ui.Screen|nil
+function M.push_status(ctx)
+  return push(ctx, function(c)
+    return require("gg.ui.git.status.view").open(c)
+  end)
+end
+
 --- Push the log screen on `ctx.stack`.
 ---@param ctx gg.ui.git.Ctx
 ---@param opts? gg.ui.git.LogOpts
@@ -255,6 +265,9 @@ function M.command(args, mods)
   local rest = { unpack(args, 2) }
   if sub == "gitlab" then
     return require("gg.ui").open({ project = rest[1], place = place })
+  end
+  if sub == "dashboard" then
+    return require("gg.ui.dashboard").open({ place = place })
   end
   if sub == "status" then
     return M.status({ place = place })

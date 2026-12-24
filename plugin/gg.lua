@@ -1,9 +1,11 @@
 -- The UI's entry points (gg.ui); the client layers define no commands.
 --   :GG [subcommand]   the local repository: status (default), log, branches,
 --                      blame, diff, commit, fetch, pull, push, stash; and
---                      `gitlab [project]` for the GitLab picker
+--                      `gitlab [project]` for the GitLab picker, `dashboard`
+--                      for the projects of a folder
 --   :Gitlab [project]  the GitLab picker: issues, <Tab> for merge requests,
---                      pipelines and artifacts
+--                      pipelines and artifacts; outside a repository the
+--                      dashboard
 --   git signs          in the sign column of every file in a repository
 --                      (`signs` in `require("gg.ui").setup()`)
 -- Both open in a tab page of their own (option `window`), or where a modifier
@@ -22,14 +24,14 @@ end, {
   complete = function(arglead, cmdline)
     return require("gg.ui.git").complete(arglead, cmdline)
   end,
-  desc = "gg: git status of the current repository; :GG log|branches|blame|diff|commit|fetch|pull|push|stash|gitlab",
+  desc = "gg: git status of the current repository; :GG log|branches|blame|diff|commit|fetch|pull|push|stash|gitlab|dashboard",
 })
 
 vim.api.nvim_create_user_command("Gitlab", function(cmd)
   require("gg.ui").open({ project = cmd.args ~= "" and cmd.args or nil, place = require("gg.ui.components.frame").place_of(cmd.smods) })
 end, {
   nargs = "?",
-  desc = "GitLab issues, merge requests, pipelines and artifacts picker: [host/]group/project, default: the git remote",
+  desc = "GitLab issues, merge requests, pipelines and artifacts picker: [host/]group/project, default: the git remote; outside a repository the dashboard",
 })
 
 -- git signs: attach every file when it is read, written (a new file) or renamed

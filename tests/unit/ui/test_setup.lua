@@ -70,6 +70,9 @@ T["config: validation keeps the previous options"] = function()
     { { artifacts = { show_expired = "yes" } }, "ui.artifacts.show_expired" },
     { { artifacts = { download_dir = "" } }, "ui.artifacts.download_dir" },
     { { keymaps = { download = 1 } }, "ui.keymaps.download" },
+    { { projects = "~/work" }, "ui.projects" },
+    { { projects = { "" } }, "ui.projects[1]" },
+    { { keymaps = { todo_done = 1 } }, "ui.keymaps.todo_done" },
     { "string", "ui.opts" },
   }
   for _, case in ipairs(bad) do
@@ -79,6 +82,14 @@ T["config: validation keeps the previous options"] = function()
     eq(vim.startswith(err.message, case[2]), true)
   end
   eq(config.get().page_size, 7)
+end
+
+T["config: the folders of the dashboard are replaced, not merged"] = function()
+  eq(config.get().projects, {})
+  config.setup({ projects = { "~/a", "~/b" } })
+  eq(config.get().projects, { "~/a", "~/b" })
+  config.setup({ projects = { "~/c" } })
+  eq(config.get().projects, { "~/c" })
 end
 
 T["project.parse: group/project, host/group/project, URLs"] = function()
@@ -126,6 +137,21 @@ T["project.resolve: from the git remote of a directory (async)"] = function()
   eq(H.await(project.resolve({ arg = "a/b", cwd = empty })), { host = "gitlab.example.com", project = "a/b" })
   vim.fn.delete(dir, "rf")
   vim.fn.delete(empty, "rf")
+end
+
+T["project.locate: the project with its clone, or false when it is another one's"] = function()
+  H.fake()
+  local root = H.git_repo()
+  H.git(root, { "remote", "add", "origin", "git@gitlab.example.com:infra/ops.git" })
+  eq(H.await(project.locate({ cwd = root }), 5000), { host = "gitlab.example.com", project = "infra/ops", root = root })
+  eq(H.await(project.locate({ arg = "infra/ops", cwd = root }), 5000).root, root)
+  eq(H.await(project.locate({ arg = "web/api", cwd = root }), 5000), { host = "gitlab.example.com", project = "web/api", root = false })
+  -- what is not cloned here has no branch and is not pushed from elsewhere
+  eq(H.await(project.current_branch(false)), false)
+  eq(select(2, H.await(project.push("main", false))).message:find("not cloned here", 1, true) ~= nil, true)
+  eq(H.await(project.clone(false)), false)
+  eq(H.await(project.clone(root)), root)
+  H.rmrf(root)
 end
 
 T["highlights: default links, label groups, re-defined on ColorScheme"] = function()

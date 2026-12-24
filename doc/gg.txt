@@ -1293,6 +1293,8 @@ repository (|gg-ui-git-signs|), on by default.
       `:GG rebase continue`, `skip`, `abort`, `undo`
                             the same three; undo the last rebase
       `:GG gitlab [project]` the GitLab picker, as |:Gitlab|
+      `:GG dashboard`       the projects cloned below a folder
+                            (|gg-ui-dashboard|)
     Subcommands complete with `<Tab>`. The screens open in a tab page of
     their own (|gg-ui-windows|), or where a modifier says:
     `:vertical GG log`, `:botright GG`, `:tab GG diff`.
@@ -1304,8 +1306,9 @@ repository (|gg-ui-git-signs|), on by default.
     |gg-ui-pipelines| and |gg-ui-artifacts|). [project] is
     `group/project`, `host/group/project` or a remote URL. Without it, the
     `origin` remote of the current directory is used (read through
-    |gg-git|, asynchronously). With several configured hosts, name the
-    host.
+    |gg-git|, asynchronously); outside a repository, that of the current
+    file's; without either the dashboard opens (|gg-ui-dashboard|). With
+    several configured hosts, name the host.
 
 gg.ui.open({opts})                                              *gg.ui.open()*
     Open the picker from Lua. `{ project?, host?, cwd?, view?, place? }`:
@@ -1313,7 +1316,14 @@ gg.ui.open({opts})                                              *gg.ui.open()*
     where to look for the git remote; `view` is "issues" (default),
     "merge_requests", "pipelines" or "artifacts"; `place` is
     where it opens (default: the option `window`). Returns the view
-    (`:close()` closes it).
+    (`:close()` closes it): the dashboard's when there is no project.
+
+gg.ui.dashboard({opts})                                    *gg.ui.dashboard()*
+    Open the dashboard (|gg-ui-dashboard|). `{ dirs?, cwd?, view?, place? }`:
+    `dirs` are the folders to look for projects in (default: `cwd`, the
+    current directory, when it is not in a repository, else the option
+    `projects`); `view` is the table a project opens on. Returns the view,
+    or nil when there is no folder to look in.
 
 gg.ui.setup({opts})                                            *gg.ui.setup()*
     Returns `true`, or `false, err` (the previous options stay). Defaults:
@@ -1373,6 +1383,11 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         fold_open = "zo", fold_close = "zc",
         fold_close_all = "zM", fold_open_all = "zR",
         download = "d", open_file = "o", yank_path = "y", yank_url = "Y",
+        -- the dashboard (|gg-ui-dashboard|); `i` is open_item
+        tile_left = { "h", "<Left>" }, tile_right = { "l", "<Right>" },
+        tile_down = { "j", "<Down>" }, tile_up = { "k", "<Up>" },
+        tile_items = "<Tab>", tile_leave = "<Esc>",
+        tile_git = "s", todo_done = "x",
         -- the git screens (|gg-ui-git|); `o` is open_file, `<CR>` open_item
         git_stage = "s", git_unstage = "u", git_discard = "x",
         git_stage_all = "S", git_unstage_all = "U",
@@ -1418,6 +1433,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
       window = "tab",        -- where `:GG` and `:Gitlab` open: "tab" (their
                              -- own), "current", "split", "vsplit", or
                              -- "float": over the editor (|gg-ui-windows|)
+      projects = {},         -- folders with your clones ("~/work/gitlab"),
+                             -- for the dashboard when Neovim was not
+                             -- opened in one (|gg-ui-dashboard|)
       confirm_close = false, -- true: ask "Close gg?" before `q` on the
                              -- last screen or `Q` closes it
       artifacts = {          -- the artifacts view (|gg-ui-artifacts|)
@@ -1478,6 +1496,42 @@ Windows                                                        *gg-ui-windows*
     over the window; `:edit` in a popup loses what was typed in it.
     With `window = "float"` the screens cover the editor and close when the
     focus leaves them.
+
+Dashboard                                                    *gg-ui-dashboard*
+    The projects you work on, one tile each: |:Gitlab| opens it when the
+    current directory and the current file are not in a repository, so
+    Neovim opened in the folder you clone to (`~/work/gitlab`) starts with
+    all of them. In a repository `:Gitlab` shows that project as ever;
+    `:GG dashboard` opens the dashboard there too, on the folders of the
+    option `projects`.
+
+    It shows what is cloned, not every project you are a member of. A
+    clone's project is what its remote points to; folders are searched 5
+    levels deep. A repository that is not on GitLab only has git's part.
+    - A tile has the branch, the changed files and the commits ahead and
+      behind (as of the last fetch); the commits per day of the last two
+      weeks, the age of the last one and the stages of the branch's latest
+      pipeline; then what waits for you: `failed`, `conflict`, `changes`
+      (requested), `review`, `mention`, `approved`, `reviewed`,
+      `assigned`, `to-do`, and `yours` for your open merge requests. The number in its border counts them all.
+    - Projects with a failed pipeline come first, then those where
+      something waits, then by the last commit. What waits in projects that
+      are not cloned here is in the last tile, "Other projects".
+    - It comes from your GitLab to-do list and your open merge requests.
+      GitLab takes a to-do away when you act on it, and any comment, label
+      or assignee change of yours counts.
+
+    Keys: `h` `j` `k` `l` move, `gg` / `G` first / last, `i` (`<CR>`) opens
+    the project's tables, `s` its git status, `<Tab>` goes into the tile's
+    items (`j` / `k`, `i` opens one, `<Tab>` or `<Esc>` back), `x` marks the
+    item's to-dos as done, `/` filters by name (`<CR>` to the tiles,
+    `<Esc><Esc>` clears), `R` searches and asks again. `q` in what was
+    opened comes back here.
+
+    A project opened here, or as `:Gitlab group/project`, uses its own
+    clone and never the repository Neovim happens to be in: the branch of a
+    new merge request, checking out, the review's files. One that is not
+    cloned says so.
 
 Menus and help                                                   *gg-ui-menus*
     Keys that belong together start with the same letter. The first one
@@ -2395,8 +2449,9 @@ Git screens                                                      *gg-ui-git*
       current branch for a log of HEAD, of the project for another
       revision, in one request.
     - In a merge request's actions (`a`), "Check out locally" fetches it
-      from the remote of the working directory's repository that points
-      to the project and switches to it: a branch of the same project
+      from the remote of the project's clone (the working directory's
+      repository, or the one the dashboard opened) that points to the
+      project and switches to it: a branch of the same project
       under its own name (created to track the remote branch when new), a
       fork's merge request as `mr-<iid>` (GitLab's
       `refs/merge-requests/<iid>/head`; a branch that would not
@@ -2423,6 +2478,10 @@ Highlights                                                  *gg-ui-highlights*
     `GitlabPipelinePending` `GitlabPipelineManual` `GitlabPipelineCanceled`
     `GitlabPipelineSkipped` `GitlabDiffAdd` (links `GitlabPipelineSuccess`)
     `GitlabDiffDelete` (links `GitlabPipelineFailed`).
+    The dashboard: `GitlabInboxFailed` `GitlabInboxReview`
+    `GitlabInboxMention` `GitlabInboxAssigned` `GitlabInboxTodo`
+    `GitlabInboxApproved`
+    `GitlabInboxYours` `GitlabDashboardActivity` `GitlabDashboardMatch`.
     Diffs: `GitlabDiffAddLine` `GitlabDiffDeleteLine` `GitlabDiffAddText`
     `GitlabDiffDeleteText` (the words that changed inside a line):
     backgrounds, tints of `GitlabDiffAdd` and `GitlabDiffDelete` on

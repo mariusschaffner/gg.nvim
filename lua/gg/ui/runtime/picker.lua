@@ -9,6 +9,7 @@
 ---
 --- The picker is the bottom screen of a `gg.ui.runtime.stack`; detail
 --- views are pushed on top of it with `push` and `q` comes back to it.
+local cursor = require("gg.ui.components.cursor")
 local float = require("gg.ui.components.float")
 local float_group = require("gg.ui.components.float_group")
 local hint = require("gg.ui.lib.hint")
@@ -103,6 +104,7 @@ function M.new(opts)
     target_opts = opts.target_opts,
     views = {},
     closed = false,
+    cursor = cursor.new(),
     _view_maps = {},
     ns = vim.api.nvim_create_namespace("gg.ui.picker.overlay"),
   }, Picker)
@@ -380,18 +382,9 @@ function Picker:valid()
   return not self.closed and vim.api.nvim_win_is_valid(self.table_float.win)
 end
 
--- Hide the cursor in Normal/Visual mode (guicursor with a blend = 100
--- group), or restore the user's 'guicursor'.
 ---@private
 function Picker:_hide_cursor(hide)
-  if hide and not self.saved_guicursor then
-    self.saved_guicursor = vim.o.guicursor
-    local base = self.saved_guicursor ~= "" and (self.saved_guicursor .. ",") or ""
-    vim.o.guicursor = base .. "n-v-ve:GitlabHiddenCursor"
-  elseif not hide and self.saved_guicursor then
-    vim.o.guicursor = self.saved_guicursor
-    self.saved_guicursor = nil
-  end
+  self.cursor:hide(hide)
 end
 
 --- Focus the filter in insert mode, at the end of the text.

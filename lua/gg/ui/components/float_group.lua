@@ -48,7 +48,7 @@ local live = setmetatable({}, { __mode = "k" })
 ---@field private _borders table<integer, { active: string, inactive: string }> per member window
 ---@field private _hidden boolean
 ---@field private _focus string|nil member focused when the group was hidden
----@field private _specs table<string, { focusable: boolean }>
+---@field private _specs table<string, { focusable: boolean, winhl?: string, border?: string|string[] }>
 ---@field private _closed_au table<string, integer> WinClosed autocmd per member
 local Group = {}
 Group.__index = Group
@@ -110,7 +110,7 @@ function Group:add(spec)
   end
   self.members[spec.name] = f
   self._labels[spec.name] = { title = spec.title, title_right = spec.title_right, footer = spec.footer, footer_right = spec.footer_right }
-  self._specs[spec.name] = { focusable = spec.focusable ~= false, winhl = spec.winhighlight }
+  self._specs[spec.name] = { focusable = spec.focusable ~= false, winhl = spec.winhighlight, border = spec.border }
   table.insert(self._order, spec.name)
   self._borders = self._borders or {}
   self._borders[f.win] = {
@@ -473,7 +473,7 @@ function Group:relayout()
   local rects = self._layout()
   for name, f in pairs(self.members) do
     if rects[name] then
-      float.update(f.win, rects[name], { hide = self._hidden, focusable = self._specs[name].focusable })
+      float.update(f.win, rects[name], { hide = self._hidden, focusable = self._specs[name].focusable, border = self._specs[name].border })
       self:_relabel(name)
     end
   end

@@ -149,7 +149,7 @@ or both for the conflict under the cursor, `]h` / `[h` move between conflicts, `
 resolved, `cO` / `cT` take a whole side, `gR` writes the conflicts again. See `:help gg-ui-git-resolve`.
 
 The log draws the commit graph, each branch in its own colour with its label beside it (`va` or `:GG log --all` for every branch, `vo` by date). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame` (a gitsigns-like blame column beside the file; again to close it), `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
-directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
+directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`, `:GG dashboard` the projects of a folder.
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
 When a remote of the repository is a project on a configured GitLab host, the screens use it
@@ -164,11 +164,29 @@ When a remote of the repository is a project on a configured GitLab host, the sc
   target (first in the menu when it needs a rebase), and its review reads the files from the local repository when it
   has the commit.
 
+## Dashboard
+
+Open Neovim in the folder you clone your projects to and run `:Gitlab`: every project below it is a tile with its
+branch, changes, recent commits and pipeline, and with what waits for you there (failed pipelines, review requests,
+mentions, assignments, your open merge requests). Only what is cloned is shown, not every project you are a member of;
+what waits elsewhere is in one last tile.
+
+`h` `j` `k` `l` move, `i` opens the project's tables, `s` its git status, `<Tab>` goes into a tile's items (`i` opens
+one, `x` marks its to-dos as done), `/` filters by name, `q` in what you opened comes back. Inside a repository
+`:Gitlab` shows that project directly; `:GG dashboard` opens the dashboard from there with
+
+```lua
+require("gg.ui").setup({ projects = { "~/work/gitlab" } })
+```
+
+See `:help gg-ui-dashboard`.
+
 ## Issues picker (`:Gitlab`)
 
 `:Gitlab` opens a picker (in a tab of its own) with a live filter and the project's issues, grouped by milestone (top-level
 issues first, then each milestone with its due date and real progress). `:Gitlab group/project` (or
-`host/group/project`) picks the project; without an argument it uses the `origin` remote of the current directory.
+`host/group/project`) picks the project; without an argument it uses the `origin` remote of the current directory (or of
+the current file's repository). Outside a repository it opens the [dashboard](#dashboard).
 
 ```lua
 require("gg.ui").setup({

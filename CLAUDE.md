@@ -104,6 +104,10 @@ lua/gg/
                       the GitLab adapter: comments, drafts, threads pane);
                       editing: fields.lua (glue), edits.lua (pure payloads);
                       components text_edit, field_edit, composer, confirm
+    dashboard/        the projects cloned below a folder, a tile each (`:Gitlab`
+                      outside a repository, `:GG dashboard`): scan (async, the
+                      repositories on disk), model (the inbox, order, filter,
+                      places) and render (pure), view
     git/              the local repository screens (:GG): init (entry points,
                       :GG subcommands), act (run a change, notices), remote
                       (fetch/pull/push), source (git as a gg.ui.diff source),
@@ -133,7 +137,8 @@ lua/gg/
     init.lua          setup, open (the picker; `:Gitlab`)
     config.lua        the UI options (`require("gg.ui").setup()`)
     highlights.lua    every highlight group (`default = true` links)
-    project.lua       which GitLab project a picker shows; current branch, push
+    project.lua       which GitLab project a picker shows, its local clone;
+                      current branch, push
 plugin/gg.lua         registers :GG and :Gitlab (lazy; loads gg.ui only when run)
                       and the git signs' autocmds (they load gg.ui.git.signs
                       with the first file read)
@@ -213,7 +218,8 @@ nothing outside gg.ui requires gg.ui
   `init.lua` and `fields.lua`,
   `layout`, `model`, `placeholders`, `variables` and `mr` under
   `ui/create`, the pure parts of `ui/artifacts` (zip, expires, model,
-  filter, columns, render, paths), and `format`, `graph`, `hunks`, the
+  filter, columns, render, paths), `model` and `render` of `ui/dashboard`,
+  and `format`, `graph`, `hunks`, the
   `model` / `render` modules under `ui/git`, `ui/git/rebase/effect` and
   `ui/git/operation/progress`
   do not touch `vim.api` (the list is enforced by
@@ -257,7 +263,12 @@ nothing outside gg.ui requires gg.ui
   the remote that points to a configured host; without one the git screens
   stay silent about GitLab. The review reads files from the local
   repository when it has the commit (`git show`), else from GitLab.
-- Screens stack: the picker is the bottom of a `ui/runtime/stack`; detail
+- A screen's context (`gg.ui.DetailCtx`) carries the project's local
+  repository as `root`: a path, `false` (not cloned here) or nil (not known:
+  the working directory's). Local work goes through it
+  (`project.clone(ctx.root)`, `cwd = ctx.root`), never through `getcwd()`.
+- Screens stack: the picker is the bottom of a `ui/runtime/stack` (or on the
+  dashboard's); detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all; keys call `stack:back` / `stack:quit`,
   code calls `pop` / `close`). A covered screen is hidden and its

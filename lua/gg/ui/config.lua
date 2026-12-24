@@ -114,6 +114,14 @@ M.WINDOW = "tab"
 ---@field open_file gg.ui.Keymap Artifacts: open the file in a read-only buffer (default "o")
 ---@field yank_path gg.ui.Keymap Artifacts: copy the path inside the artifact (default "y")
 ---@field yank_url gg.ui.Keymap Artifacts: copy the GitLab web URL (default "Y")
+---@field tile_left gg.ui.Keymap Dashboard: the tile to the left (default { "h", "<Left>" })
+---@field tile_right gg.ui.Keymap Dashboard: the tile to the right (default { "l", "<Right>" })
+---@field tile_down gg.ui.Keymap Dashboard: the tile below; among a tile's items, the next one (default { "j", "<Down>" })
+---@field tile_up gg.ui.Keymap Dashboard: the tile above; among a tile's items, the one before (default { "k", "<Up>" })
+---@field tile_items gg.ui.Keymap Dashboard: into the tile's items, and back out (default "<Tab>")
+---@field tile_leave gg.ui.Keymap Dashboard: out of the tile's items (default "<Esc>")
+---@field tile_git gg.ui.Keymap Dashboard: the git status of the project (default "s")
+---@field todo_done gg.ui.Keymap Dashboard: mark the item's to-dos as done (default "x")
 ---@field git_stage gg.ui.Keymap Git status: stage the file, section, hunk or selected lines (default "s")
 ---@field git_unstage gg.ui.Keymap Git status: unstage the file, section, hunk or selected lines (default "u")
 ---@field git_discard gg.ui.Keymap Git status: discard the change (asks first); drop a stash (default "x")
@@ -230,6 +238,7 @@ M.WINDOW = "tab"
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
 ---@field detail_split boolean an issue's detail view opens split with its merge request, a merge request's with its issue
 ---@field window "tab"|"current"|"split"|"vsplit"|"float" where `:GG` and `:Gitlab` open: a tab page of their own, the current window, a split, or over the whole editor
+---@field projects string[] folders the dashboard looks for projects in when Neovim was not opened in one ("~/work/gitlab")
 ---@field confirm_close boolean ask "Close gg?" before `q` on the last screen or `Q` closes the UI
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
 ---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
@@ -343,6 +352,14 @@ local function defaults()
       open_file = "o",
       yank_path = "y",
       yank_url = "Y",
+      tile_left = { "h", "<Left>" },
+      tile_right = { "l", "<Right>" },
+      tile_down = { "j", "<Down>" },
+      tile_up = { "k", "<Up>" },
+      tile_items = "<Tab>",
+      tile_leave = "<Esc>",
+      tile_git = "s",
+      todo_done = "x",
       git_stage = "s",
       git_unstage = "u",
       git_discard = "x",
@@ -417,6 +434,7 @@ local function defaults()
     detail_split = true,
     confirm_close = false,
     window = M.WINDOW,
+    projects = {},
     user_colors = {},
     artifacts = {
       show_expired = false,
@@ -495,6 +513,7 @@ local TOP = {
   detail_split = true,
   confirm_close = true,
   window = true,
+  projects = true,
   artifacts = true,
   git = true,
   signs = true,
@@ -618,6 +637,20 @@ local function check_signs(s)
   return nil
 end
 
+local function check_projects(p)
+  if p == nil then
+    return nil
+  end
+  if type(p) ~= "table" or not vim.islist(p) then
+    return fail("projects", "must be a list of folders")
+  end
+  for i, dir in ipairs(p) do
+    if not is_key(dir) then
+      return fail(("projects[%d]"):format(i), "must be a folder's path")
+    end
+  end
+end
+
 --- Validate UI options without applying them.
 ---@param opts any
 ---@return gg.Error|nil
@@ -644,6 +677,7 @@ function M.validate(opts)
     or (opts.detail_split ~= nil and type(opts.detail_split) ~= "boolean" and fail("detail_split", "must be true or false") or nil)
     or (opts.confirm_close ~= nil and type(opts.confirm_close) ~= "boolean" and fail("confirm_close", "must be true or false") or nil)
     or (opts.window ~= nil and not WINDOWS[opts.window] and fail("window", 'must be "tab", "current", "split", "vsplit" or "float"') or nil)
+    or check_projects(opts.projects)
     or check_artifacts(opts.artifacts)
     or check_git(opts.git)
     or check_signs(opts.signs)
@@ -706,6 +740,8 @@ function M.setup(opts)
   for k, v in pairs(opts and opts.keymaps or {}) do
     merged.keymaps[k] = v
   end
+  -- (nor are the folders merged by index)
+  merged.projects = opts and opts.projects or merged.projects
   current = merged
   return true, nil
 end

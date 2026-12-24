@@ -77,6 +77,17 @@ M.LINKS = {
   { "GitlabBlameSummary", "Comment" },
   { "GitlabBlameCurrent", "CursorLine" },
   { "GitlabMergeConflict", "DiagnosticError" },
+  -- the dashboard: why something is in the inbox, the bars of the commits
+  -- per day, what the filter found in a project's name
+  { "GitlabInboxFailed", "DiagnosticError" },
+  { "GitlabInboxReview", "Function" },
+  { "GitlabInboxMention", "Special" },
+  { "GitlabInboxApproved", "DiagnosticOk" },
+  { "GitlabInboxAssigned", "Statement" },
+  { "GitlabInboxTodo", "DiagnosticWarn" },
+  { "GitlabInboxYours", "Comment" },
+  { "GitlabDashboardActivity", "DiagnosticOk" },
+  { "GitlabDashboardMatch", "Search" },
   -- pipelines
   { "GitlabRefDefault", "Special" },
   { "GitlabRefTag", "Constant" },

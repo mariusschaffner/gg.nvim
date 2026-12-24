@@ -39,6 +39,11 @@
   many files may conflict. New `gg.git.log.files` and
   `gg.git.diff.files` (the files changed with their line counts, without
   the diffs).
+- Closing the UI asks first: `q` on the last screen (the picker, the git
+  status), `Q`, and `<Esc><Esc>` in a popup opened on its own ask
+  "Close gg?" before every screen closes. New option `confirm_close`
+  (default true) turns it off. Going back to the screen below never asks,
+  nor do the log in an ordinary window and what is open over it.
 - Editing in the review's diff (`:help gg-ui-review-edit`): `gL` (new
   keymap `toggle_edit`) shows the file's own buffer in the diff box, the
   diff and the threads drawn around it, so a comment is fixed where it

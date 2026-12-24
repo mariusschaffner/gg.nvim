@@ -255,7 +255,8 @@ nothing outside gg.ui requires gg.ui
   repository when it has the commit (`git show`), else from GitLab.
 - Screens stack: the picker is the bottom of a `ui/runtime/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
-  through it (`q` back, `Q` close all). A covered screen is hidden and its
+  through it (`q` back, `Q` close all; keys call `stack:back` / `stack:quit`,
+  which ask "Close gg?" first, code calls `pop` / `close`). A covered screen is hidden and its
   scope is suspended. An issue or merge request is pushed as a split
   screen (`ui/detail/split/view.lua`): one or two detail views, each in
   its own area (`host` `area`), their float groups linked

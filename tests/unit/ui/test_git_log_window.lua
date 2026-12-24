@@ -168,6 +168,25 @@ T["the diff opens over it and closes without it"] = function()
   eq({ vim.api.nvim_get_current_win(), v.h.closed, v.ctx.stack:depth(), v.h.scope.suspended }, { other, false, 1, false })
 end
 
+T["q and Q do not ask \"Close gg?\": it is the user's window"] = function()
+  local asked = 0
+  local real = vim.ui.input
+  vim.ui.input = function(_, cb)
+    asked = asked + 1
+    cb("n")
+  end
+  local v = open({ vertical = true })
+  keys("<CR>")
+  H.wait_for(function()
+    return floats() > 0 and v.ctx.stack:depth() == 2
+  end)
+  keys("Q")
+  eq({ floats(), v.h.closed }, { 0, false })
+  keys("q")
+  vim.ui.input = real
+  eq({ v.h.closed, asked }, { true, 0 })
+end
+
 T["split by the user: both show it; the width follows the window"] = function()
   local v = open({ tab = 1 })
   local wide = v.h:content_width()

@@ -486,7 +486,7 @@ function View:close()
     return act.refuse("The rebase is running")
   end
   if not model.changed(self.data.plan) then
-    return self.ctx.stack:pop()
+    return self.ctx.stack:back()
   end
   confirm.ask("Discard the plan?", function()
     if not self.h.closed then

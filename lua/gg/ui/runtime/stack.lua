@@ -11,11 +11,19 @@
 --- in an ordinary window (`gg.ui.components.window_group`) is not part of
 --- that: only the screens over it close.
 ---
+--- The keys that leave the UI (`q` on the last screen, `Q`) go through
+--- `back` and `quit`, which ask first (the `confirm_close` option); `close`
+--- and `pop` never ask: they are for code that has decided already. Nor is
+--- there a question while the first screen is in an ordinary window: `q`
+--- gives back one window, `Q` closes what is over it.
+---
 --- A file opened in a screen (`:edit`, `gf`, `<C-o>`) closes the screens the
 --- same way and is shown in the window under them.
 ---
 --- The screens share what they know through the stack's `store`
 --- (`gg.ui.runtime.store`): a change made in one reaches the others.
+local config = require("gg.ui.config")
+local confirm = require("gg.ui.components.confirm")
 local float = require("gg.ui.components.float")
 local store = require("gg.ui.runtime.store")
 
@@ -34,6 +42,7 @@ local M = {}
 ---@field store gg.ui.Store what the screens know, shared
 ---@field private _popping gg.ui.Screen|nil
 ---@field private _closing boolean
+---@field private _asking boolean a quit confirmation is open
 ---@field private _on_close fun()[]
 local Stack = {}
 Stack.__index = Stack
@@ -41,7 +50,7 @@ Stack.__index = Stack
 --- An empty stack.
 ---@return gg.ui.Stack
 function M.new()
-  return setmetatable({ screens = {}, store = store.new(), _closing = false, _on_close = {} }, Stack)
+  return setmetatable({ screens = {}, store = store.new(), _closing = false, _asking = false, _on_close = {} }, Stack)
 end
 
 -- a hook of the screen, then the same of its scope
@@ -145,6 +154,37 @@ function Stack:pop()
   local below = self:top()
   below.group:show()
   call(below, "resume")
+end
+
+--- `q`: back to the screen below; on the last screen, `quit`.
+function Stack:back()
+  if self._closing then
+    return
+  end
+  if #self.screens <= 1 then
+    return self:quit()
+  end
+  self:pop()
+end
+
+--- `Q` (or `q` on the last screen): close every screen, after asking
+--- "Close gg?" (not with the `confirm_close` option off, nor when the
+--- first screen is in an ordinary window).
+function Stack:quit()
+  if self._closing or self._asking then
+    return
+  end
+  local first = self.screens[1]
+  if not config.get().confirm_close or (first and first.group.persistent) then
+    return self:close()
+  end
+  self._asking = true
+  confirm.ask("Close gg?", function()
+    self._asking = false
+    self:close()
+  end, function()
+    self._asking = false
+  end)
 end
 
 --- Something of `kind` ("issue", "milestone", "merge_request", "pipeline",

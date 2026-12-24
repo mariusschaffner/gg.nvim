@@ -964,7 +964,7 @@ function Popup:cancel()
     return
   end
   if not self:dirty() then
-    return self.ctx.stack:pop()
+    return self.ctx.stack:back()
   end
   confirm.ask("Discard changes?", function()
     if not self.closed then

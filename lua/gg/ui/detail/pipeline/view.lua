@@ -635,7 +635,7 @@ function View:render_header()
       now = now,
       start = self.graph_start,
       -- the header also holds two padding lines, the title and a blank line
-      max_rows = layout.header_max() - 4,
+      max_rows = layout.header_max(h:area()) - 4,
     })
     self.graph_start = start
     extra = g

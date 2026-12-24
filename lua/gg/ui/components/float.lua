@@ -27,13 +27,15 @@ local M = {}
 ---@class gg.ui.Float
 ---@field win integer
 ---@field buf integer
+---@field scratch? boolean the buffer was made for it
 
---- A new scratch buffer (not listed, wiped when hidden).
+--- A new scratch buffer (not listed). It stays when something else is shown in
+--- its window; `close` deletes it with the window.
 ---@param filetype? string
 ---@return integer
 function M.scratch(filetype)
   local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].buftype = "nofile"
   if filetype then
@@ -107,6 +109,27 @@ function M.show(win, buf, opts)
     pcall(vim.api.nvim_set_option_value, name, value, { win = win })
   end
   mark(win, buf)
+end
+
+--- Is `buf` what the screen shows in float `win`?
+---@param win integer
+---@param buf integer
+---@return boolean
+function M.owns(win, buf)
+  local own = vim.w[win].gg_float
+  return own ~= nil and own.buf == buf
+end
+
+--- Put the screen's own buffer back into a float the user opened a file in.
+---@param win integer
+---@return boolean ok false when that buffer is gone
+function M.restore(win)
+  local own = vim.w[win].gg_float
+  if not own or not vim.api.nvim_buf_is_valid(own.buf) then
+    return false
+  end
+  M.show(win, own.buf, own.style)
+  return true
 end
 
 --- The buffer in a float that the screen did not put there (`:edit`,
@@ -200,7 +223,7 @@ function M.open(spec)
     vim.api.nvim_set_option_value(k, v, { win = win })
   end
   mark(win, buf)
-  return { win = win, buf = buf }
+  return { win = win, buf = buf, scratch = spec.buf == nil }
 end
 
 --- Write a document into a buffer: lines, highlights, whole-line backgrounds.
@@ -228,6 +251,17 @@ function M.write(buf, d, ns)
       priority = m.priority or 100,
       strict = false,
     })
+  end
+end
+
+--- Close a float `open` made, and delete its buffer when that was new.
+---@param f gg.ui.Float
+function M.close(f)
+  if vim.api.nvim_win_is_valid(f.win) then
+    pcall(vim.api.nvim_win_close, f.win, true)
+  end
+  if f.scratch and vim.api.nvim_buf_is_valid(f.buf) then
+    pcall(vim.api.nvim_buf_delete, f.buf, { force = true })
   end
 end
 

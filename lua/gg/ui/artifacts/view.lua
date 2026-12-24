@@ -710,26 +710,26 @@ end
 function View:_show(node, lines)
   local name = paths.buffer_name(node)
   local where = self:_acfg().open or "tab"
-  -- the picker closes when the focus leaves it (as for every view), and a
-  -- float cannot be split: close it first, then open from the window below
-  self.shell:close()
-  vim.cmd(where == "tab" and "tabnew" or where)
-  local existing = vim.fn.bufnr(name)
-  local buf = existing ~= -1 and existing or vim.api.nvim_create_buf(true, true)
-  vim.api.nvim_win_set_buf(0, buf)
-  if existing == -1 then
-    vim.api.nvim_buf_set_name(buf, name)
-  end
-  local bo = vim.bo[buf]
-  bo.modifiable = true
-  bo.readonly = false
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  bo.buftype, bo.bufhidden, bo.swapfile = "nofile", "hide", false
-  bo.modifiable, bo.readonly, bo.modified = false, true, false
-  local ft = vim.filetype.match({ filename = node.kind == "file" and node.path or node.name, buf = buf })
-  if ft then
-    bo.filetype = ft
-  end
+  -- (a float cannot be split: from the window the table is in)
+  self.shell.stack:leave(function()
+    vim.cmd(where == "tab" and "tabnew" or where)
+    local existing = vim.fn.bufnr(name)
+    local buf = existing ~= -1 and existing or vim.api.nvim_create_buf(true, true)
+    vim.api.nvim_win_set_buf(0, buf)
+    if existing == -1 then
+      vim.api.nvim_buf_set_name(buf, name)
+    end
+    local bo = vim.bo[buf]
+    bo.modifiable = true
+    bo.readonly = false
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    bo.buftype, bo.bufhidden, bo.swapfile = "nofile", "hide", false
+    bo.modifiable, bo.readonly, bo.modified = false, true, false
+    local ft = vim.filetype.match({ filename = node.kind == "file" and node.path or node.name, buf = buf })
+    if ft then
+      bo.filetype = ft
+    end
+  end)
 end
 
 ---@private

@@ -121,7 +121,8 @@ local function answering(answers)
   return asked
 end
 
-T["Q and q on the picker ask before closing; no keeps everything open"] = function()
+T["confirm_close: Q and q on the picker ask before closing; no keeps everything open"] = function()
+  config.setup({ confirm_close = true })
   local v = open_picker()
   local h = push(v, {})
   local asked = answering({ "n", "" })
@@ -144,8 +145,7 @@ T["Q and q on the picker ask before closing; no keeps everything open"] = functi
   eq(v.closed, true)
 end
 
-T["confirm_close = false closes at once"] = function()
-  config.setup({ confirm_close = false })
+T["closing does not ask by default"] = function()
   local v = open_picker()
   push(v, {})
   local asked = {}

@@ -6,6 +6,9 @@ local gg = require("gg.gitlab")
 
 local M = {}
 
+--- The default of `window`.
+M.WINDOW = "tab"
+
 ---@alias gg.ui.Keymap string|string[]|false a key (lhs), several keys, or false to disable the mapping
 
 ---@class gg.ui.Keymaps
@@ -26,6 +29,7 @@ local M = {}
 ---@field inspect_mr gg.ui.Keymap Table: inspect the merge request under the cursor (default { "i", "<CR>" })
 ---@field inspect_pipeline gg.ui.Keymap Table: inspect the pipeline under the cursor (default "i")
 ---@field help gg.ui.Keymap Every screen: its keys (default { "?", "g?" }; in a buffer that can be edited only the longer ones)
+---@field jump_back gg.ui.Keymap Every screen: the screen below; on the first one, what the window showed before (default "<C-o>")
 ---@field close_all gg.ui.Keymap Detail: close every view, back to where `:Gitlab` started (default "Q")
 ---@field detail_next_tab gg.ui.Keymap Detail: next tab (default "<Tab>")
 ---@field detail_prev_tab gg.ui.Keymap Detail: previous tab (default "<S-Tab>")
@@ -186,7 +190,7 @@ local M = {}
 
 ---@class gg.ui.GitConfig
 ---@field offer_merge_request boolean after the first push of a branch without a merge request, offer to create one
----@field log_window "float"|"current"|"split"|"vsplit"|"tab" where `:GG log` opens: over the editor, or in an ordinary window
+---@field log_window "tab"|"current"|"split"|"vsplit"|"float"|nil where `:GG log` opens, when not where `window` says
 ---@field log_pipelines boolean the log shows each commit's latest pipeline (asks GitLab once per log)
 ---@field fetch_prune boolean a fetch also removes the remote branches deleted on the remote (`--prune`; the branches view's `f` always does)
 
@@ -225,6 +229,7 @@ local M = {}
 ---@field merge_squash boolean|nil squash when merging; nil: the merge request's own setting
 ---@field merge_delete_source_branch boolean|nil delete the source branch when merging; nil: the merge request's own setting
 ---@field detail_split boolean an issue's detail view opens split with its merge request, a merge request's with its issue
+---@field window "tab"|"current"|"split"|"vsplit"|"float" where `:GG` and `:Gitlab` open: a tab page of their own, the current window, a split, or over the whole editor
 ---@field confirm_close boolean ask "Close gg?" before `q` on the last screen or `Q` closes the UI
 ---@field artifacts gg.ui.ArtifactsConfig the artifacts view
 ---@field git gg.ui.GitConfig the local repository screens (`:GG`) and GitLab
@@ -253,6 +258,7 @@ local function defaults()
       inspect_mr = { "i", "<CR>" },
       inspect_pipeline = "i",
       close_all = "Q",
+      jump_back = "<C-o>",
       help = { "?", "g?" },
       detail_next_tab = "<Tab>",
       detail_prev_tab = "<S-Tab>",
@@ -409,7 +415,8 @@ local function defaults()
     pipeline_detail_poll_ms = 4000,
     job_log_poll_ms = 1500,
     detail_split = true,
-    confirm_close = true,
+    confirm_close = false,
+    window = M.WINDOW,
     user_colors = {},
     artifacts = {
       show_expired = false,
@@ -421,7 +428,6 @@ local function defaults()
     git = {
       offer_merge_request = true,
       log_pipelines = false,
-      log_window = "float",
       fetch_prune = false,
     },
     signs = {
@@ -488,6 +494,7 @@ local TOP = {
   merge_delete_source_branch = true,
   detail_split = true,
   confirm_close = true,
+  window = true,
   artifacts = true,
   git = true,
   signs = true,
@@ -542,7 +549,7 @@ local function check_artifacts(a)
   return check_int(a.confirm_size, "artifacts.confirm_size", 0)
 end
 
-local LOG_WINDOWS = { float = true, current = true, split = true, vsplit = true, tab = true }
+local WINDOWS = { float = true, current = true, split = true, vsplit = true, tab = true }
 
 local function check_git(g)
   if g == nil then
@@ -557,7 +564,7 @@ local function check_git(g)
       return fail("git." .. tostring(k), "unknown option")
     end
     if k == "log_window" then
-      if not LOG_WINDOWS[v] then
+      if not WINDOWS[v] then
         return fail("git.log_window", 'must be "float", "current", "split", "vsplit" or "tab"')
       end
     elseif type(v) ~= "boolean" then
@@ -636,6 +643,7 @@ function M.validate(opts)
     or check_bool(opts.merge_delete_source_branch, "merge_delete_source_branch")
     or (opts.detail_split ~= nil and type(opts.detail_split) ~= "boolean" and fail("detail_split", "must be true or false") or nil)
     or (opts.confirm_close ~= nil and type(opts.confirm_close) ~= "boolean" and fail("confirm_close", "must be true or false") or nil)
+    or (opts.window ~= nil and not WINDOWS[opts.window] and fail("window", 'must be "tab", "current", "split", "vsplit" or "float"') or nil)
     or check_artifacts(opts.artifacts)
     or check_git(opts.git)
     or check_signs(opts.signs)

@@ -12,13 +12,7 @@ vim.o.shadafile = "NONE"
 
 require("mini.test").setup()
 
--- Closing the UI asks "Close gg?" (`confirm_close`); headless, nobody
--- answers, so the tests that close it answer yes. A test that stubs
--- `vim.ui.input` itself sees the question too.
-local input = vim.ui.input
-vim.ui.input = function(opts, on_confirm)
-  if opts and opts.prompt == "Close gg? [y/N]: " then
-    return on_confirm("y")
-  end
-  return input(opts, on_confirm)
-end
+-- Most UI tests look at the boxes over the whole editor; where the screens
+-- open by default (`window = "tab"`) has its own tests (test_frame.lua).
+require("gg.ui.config").WINDOW = "float"
+require("gg.ui.config").setup()

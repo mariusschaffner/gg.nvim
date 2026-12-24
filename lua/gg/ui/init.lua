@@ -31,16 +31,18 @@ end
 --- `origin` remote of the current directory. `opts.host` with
 --- `opts.project` opens that target directly. `opts.view` picks the view
 --- shown first: "issues" (default), "merge_requests", "pipelines" or "artifacts".
----@param opts? { project?: string, host?: string, cwd?: string, view?: "issues"|"merge_requests"|"pipelines"|"artifacts" }
+--- `opts.place`: where it opens (default: the option `window`), or the
+--- modifiers of a command.
+---@param opts? { project?: string, host?: string, cwd?: string, view?: "issues"|"merge_requests"|"pipelines"|"artifacts", place?: gg.ui.Place|"float" }
 ---@return gg.ui.IssuesView|gg.ui.MrView|gg.ui.PipelinesView
 function M.open(opts)
   opts = opts or {}
   local modules = require("gg.ui.runtime.picker").MODULES
   local view = require(modules[opts.view or "issues"] or modules.issues)
   if opts.host and opts.project then
-    return view.open({ host = opts.host, project = opts.project })
+    return view.open({ host = opts.host, project = opts.project, place = opts.place })
   end
-  return view.open({ arg = opts.project, cwd = opts.cwd })
+  return view.open({ arg = opts.project, cwd = opts.cwd, place = opts.place })
 end
 
 return M

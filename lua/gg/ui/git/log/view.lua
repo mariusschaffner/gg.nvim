@@ -10,11 +10,8 @@
 --- last rebase. With `git.log_pipelines` each commit shows its
 --- latest GitLab pipeline (see `docs/git_log_design_spec.md`).
 ---
---- `:GG log` can also show it in an ordinary window (option `git.log_window`,
---- or `:tab GG log`, `:vertical GG log`): one buffer per log, named after
---- what it shows, that can be split, left with `:edit` and come back to
---- with `<C-o>`. It reads the branch again whenever it is entered, and
---- everything when HEAD has moved.
+--- It reads the branch again whenever its window is entered, and everything
+--- when HEAD has moved.
 local act = require("gg.ui.git.act")
 local git = require("gg.git")
 local gitlab = require("gg.ui.git.gitlab")
@@ -32,35 +29,11 @@ M.TAB = "main"
 M.PER_PAGE = 100
 M.ENTER_MS = 100 -- wait this long after entering the window before looking at the branch
 
--- the logs in ordinary windows, by buffer name
-local windows = {}
-
---- The name of the buffer that shows the log `opts` in an ordinary window.
----@param root string
----@param opts gg.ui.git.LogOpts
----@return string
-function M.buffer_name(root, opts)
-  local parts = { "gg://" .. root .. "//log" }
-  table.insert(parts, opts.all and "--all" or opts.rev or "HEAD")
-  vim.list_extend(parts, opts.paths or {})
-  return table.concat(parts, "/")
-end
-
---- The log that is in an ordinary window already, or nil.
----@param root string
----@param opts gg.ui.git.LogOpts
----@return gg.ui.git.LogView|nil
-function M.find_window(root, opts)
-  local v = windows[M.buffer_name(root, opts)]
-  return v and not v.h.closed and v or nil
-end
-
 ---@class gg.ui.git.LogOpts
 ---@field rev? string default HEAD
 ---@field paths? string[]
 ---@field all? boolean every branch, tag and remote branch
 ---@field follow? boolean the history of one file across renames (default: when `paths` holds one file)
----@field window? gg.ui.Place in an ordinary window instead of over the editor
 
 ---@class gg.ui.git.LogView
 ---@field ctx gg.ui.git.Ctx
@@ -268,7 +241,6 @@ function M.open(ctx, opts)
     stack = ctx.stack,
     cfg = ctx.cfg,
     name = "git_log",
-    window = opts.window and { name = M.buffer_name(ctx.root, opts), place = opts.window } or nil,
     on_render = function()
       self:render()
     end,
@@ -282,26 +254,19 @@ function M.open(ctx, opts)
       return self:_where()
     end,
   })
-  if opts.window then
-    self:_keep_window(M.buffer_name(ctx.root, opts))
-  end
+  self:_keep_up()
   self:render()
   self:load()
   return self
 end
 
--- in an ordinary window the log stays while the user works elsewhere: look
--- at the repository again when they come back
+-- the window stays while the user works elsewhere: look at the repository
+-- again when they come back
 ---@private
-function View:_keep_window(name)
-  windows[name] = self
-  self.h.scope:defer(function()
-    if windows[name] == self then
-      windows[name] = nil
-    end
-  end)
-  -- `:GG` in this window is about the log's repository
-  vim.b[self.h:buf(M.TAB)].gg_root = self.root
+function View:_keep_up()
+  if not self.ctx.stack.frame then
+    return
+  end
   local function look()
     self.h.scope:after("enter", M.ENTER_MS, function()
       if self.data.status == "ready" and not self.h.scope:busy("branch") then

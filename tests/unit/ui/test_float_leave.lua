@@ -5,7 +5,6 @@ local D = require("tests.support.mr_data")
 local H = require("tests.helpers")
 local config = require("gg.ui.config")
 local gitui = require("gg.ui.git")
-local log = require("gg.ui.git.log.view")
 local eq = MiniTest.expect.equality
 
 local root
@@ -99,29 +98,6 @@ T["a filetype's own window options stay"] = function()
   end)
   eq({ vim.wo.spell, vim.wo.number }, { true, true })
   vim.api.nvim_del_autocmd(id)
-end
-
-T["a diff over the log in a window: the file takes the log's place, <C-o> brings it back"] = function()
-  gitui.command({ "log" }, { vertical = true })
-  local v
-  H.wait_for(function()
-    v = log.find_window(root, {})
-    return v ~= nil and v.data.status == "ready" and v.placed
-  end)
-  local win = vim.api.nvim_get_current_win()
-  keys("<CR>")
-  H.wait_for(function()
-    return floats() > 1 and v.ctx.stack:depth() == 2
-  end)
-  H.flush(50)
-  edit("b.txt")
-  shown("b.txt", win)
-  eq({ v.h.closed, v.ctx.stack:depth() }, { false, 1 })
-  keys("<C-o>")
-  H.wait_for(function()
-    return vim.api.nvim_get_current_buf() == v.h.group.buf
-  end)
-  eq(vim.wo.winbar ~= "", true)
 end
 
 T["the picker"] = function()

@@ -1,7 +1,10 @@
 --- A set of floats that live and die together.
 ---
---- * Closing any member (or leaving to a window outside the group) closes
----   them all and returns to the window that was current before.
+--- * Closing any member closes them all.
+--- * In a frame (`opts.frame`, `gg.ui.components.frame`) the members are part of
+---   an ordinary window: the user comes and goes as with any other. Without
+---   one they cover the editor: leaving to a window outside the group closes
+---   them too, and the window that was current before gets the focus back.
 --- * A file the user opens in a member (`:edit`, `gf`, `<C-o>`) does not
 ---   belong there: `on_foreign` tells the stack, which closes the screens and
 ---   shows it in the window under them.
@@ -31,6 +34,8 @@ local live = setmetatable({}, { __mode = "k" })
 
 ---@class gg.ui.FloatGroup
 ---@field members table<string, gg.ui.Float>
+---@field entered integer|nil when a member got the focus last
+---@field frame gg.ui.Frame|nil the window the members belong to
 ---@field private _order string[]
 ---@field private _layout fun(): table<string, gg.ui.Rect>
 ---@field private _augroup integer
@@ -38,7 +43,7 @@ local live = setmetatable({}, { __mode = "k" })
 ---@field private _closed boolean
 ---@field private _on_close fun()[]
 ---@field private _on_resize fun()[]
----@field private _on_foreign fun(guest: gg.ui.Guest)[]
+---@field private _on_foreign fun(guest: gg.ui.Guest, win: integer)[]
 ---@field private _border { active: string, inactive: string }
 ---@field private _borders table<integer, { active: string, inactive: string }> per member window
 ---@field private _hidden boolean
@@ -54,13 +59,14 @@ local function winhighlight(border, extra)
 end
 
 --- Create a group. `layout()` returns a rect per member name.
----@param opts { layout: fun(): table<string, gg.ui.Rect>, border_hl?: string, border_active_hl?: string }
+---@param opts { layout: fun(): table<string, gg.ui.Rect>, border_hl?: string, border_active_hl?: string, frame?: gg.ui.Frame }
 ---@return gg.ui.FloatGroup
 function M.new(opts)
   local self = setmetatable({
     members = {},
     _order = {},
     _layout = opts.layout,
+    frame = opts.frame,
     _prev_win = vim.api.nvim_get_current_win(),
     _closed = false,
     _on_close = {},
@@ -85,7 +91,23 @@ function Group:add(spec)
   spec.rect = spec.rect or self._layout()[spec.name]
   spec.hide = self._hidden or nil
   spec.label_hl = spec.border_hl or self._border.inactive
-  local f = float.open(spec)
+  local f
+  local frame = self.frame
+  if frame and not frame:here() and vim.api.nvim_win_is_valid(frame.win) then
+    -- a float opens in the tab page the user is in: go there for a moment
+    spec.enter = false
+    vim.api.nvim_win_call(frame.win, function()
+      f = float.open(spec)
+    end)
+  else
+    f = float.open(spec)
+  end
+  if frame then
+    vim.w[f.win].gg_frame = frame.name
+    if vim.bo[f.buf].buftype == "nofile" then
+      frame:map(f.buf)
+    end
+  end
   self.members[spec.name] = f
   self._labels[spec.name] = { title = spec.title, title_right = spec.title_right, footer = spec.footer, footer_right = spec.footer_right }
   self._specs[spec.name] = { focusable = spec.focusable ~= false, winhl = spec.winhighlight }
@@ -119,9 +141,7 @@ function Group:remove(name)
       break
     end
   end
-  if vim.api.nvim_win_is_valid(f.win) then
-    pcall(vim.api.nvim_win_close, f.win, true)
-  end
+  float.close(f)
 end
 
 ---@private
@@ -137,12 +157,15 @@ function Group:_watch(name, f)
   })
   if not self._watching then
     self._watching = true
-    vim.api.nvim_create_autocmd("VimResized", {
-      group = self._augroup,
-      callback = function()
-        self:relayout()
-      end,
-    })
+    if not self.frame then
+      -- (a frame says itself when its window moves or changes its size)
+      vim.api.nvim_create_autocmd("VimResized", {
+        group = self._augroup,
+        callback = function()
+          self:relayout()
+        end,
+      })
+    end
     vim.api.nvim_create_autocmd("BufLeave", {
       group = self._augroup,
       callback = function()
@@ -173,7 +196,11 @@ function Group:_watch(name, f)
           end
           local cur = vim.api.nvim_get_current_win()
           if self:_owns(cur) then
+            self._focus = self:name_of(cur) or self._focus
+            self.entered = vim.uv.hrtime()
             self:_paint()
+          elseif self.frame then
+            self:_paint() -- the user is elsewhere: they come back
           else
             -- focus moved outside the group: close, but stay where the user went
             self:close({ restore = false })
@@ -192,13 +219,13 @@ function Group:_check_foreign(win)
   end
   local guest = float.guest(win)
   for _, fn in ipairs(self._on_foreign) do
-    fn(guest)
+    fn(guest, win)
   end
 end
 
---- Run `fn(guest)` when the user opened a buffer of their own in a member
+--- Run `fn(guest, win)` when the user opened a buffer of their own in a member
 --- (see `gg.ui.components.float`: `settle` shows it elsewhere).
----@param fn fun(guest: gg.ui.Guest)
+---@param fn fun(guest: gg.ui.Guest, win: integer)
 function Group:on_foreign(fn)
   table.insert(self._on_foreign, fn)
 end
@@ -410,6 +437,24 @@ function Group:_paint()
   end
 end
 
+--- Focus the member that had the focus last.
+function Group:enter()
+  if not self._closed and not self._hidden then
+    self:focus(self.members[self._focus] and self._focus or self:_first())
+  end
+end
+
+-- the first member that takes the focus
+---@private
+function Group:_first()
+  for _, name in ipairs(self._order) do
+    if self._specs[name].focusable then
+      return name
+    end
+  end
+  return self._order[1]
+end
+
 --- Focus a member window.
 ---@param name string
 function Group:focus(name)
@@ -484,7 +529,8 @@ function Group:show(focus)
     float.set_hidden(self.members[name].win, false)
   end
   self:relayout()
-  self:focus(focus or self._focus or self._order[1])
+  focus = focus or self._focus
+  self:focus(self.members[focus] and focus or self:_first())
 end
 
 --- Close every member, restore the previous window (unless
@@ -499,11 +545,11 @@ function Group:close(opts)
   pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
   for _, name in ipairs(self._order) do
     local f = self.members[name]
-    if f and vim.api.nvim_win_is_valid(f.win) then
-      pcall(vim.api.nvim_win_close, f.win, true)
+    if f then
+      float.close(f)
     end
   end
-  if not (opts and opts.restore == false) and vim.api.nvim_win_is_valid(self._prev_win) then
+  if not self.frame and not (opts and opts.restore == false) and vim.api.nvim_win_is_valid(self._prev_win) then
     pcall(vim.api.nvim_set_current_win, self._prev_win)
   end
   for _, fn in ipairs(self._on_close) do

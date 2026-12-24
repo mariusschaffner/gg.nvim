@@ -390,7 +390,7 @@ end
 ---@param mode? "onto"|"above" "above": `ref` is a commit of the branch
 function M.start_stack(root, ref, mode)
   require("gg.ui.highlights").setup()
-  local stack = require("gg.ui.runtime.stack").new()
+  local stack = require("gg.ui.git").stack(root, "rebase")
   local ctx = { stack = stack, cfg = require("gg.ui.config").get(), root = root }
   stack:push(function(s)
     ctx.stack = s

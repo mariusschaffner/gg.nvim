@@ -274,7 +274,7 @@ end
 ---@private
 function View:_start(open)
   local root = self.root
-  local stack = require("gg.ui.runtime.stack").new()
+  local stack = require("gg.ui.git").stack(root, "commit")
   local ctx = { stack = stack, cfg = self.cfg, root = root }
   return stack:push(function(s)
     ctx.stack = s
@@ -326,7 +326,7 @@ end
 function View:merge_request(browse)
   local c = self:commit()
   if c then
-    local stack = require("gg.ui.runtime.stack").new()
+    local stack = require("gg.ui.git").stack(self.root, "commit")
     require("gg.ui.git.gitlab").commit_mr({ stack = stack, cfg = self.cfg, root = self.root }, c.sha, browse, function()
       return not self.closed
     end)

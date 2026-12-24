@@ -425,11 +425,11 @@ end
 ---@private
 function Picker:_close_windows()
   for _, f in ipairs({ self.prompt_float, self.list_float }) do
-    if f and vim.api.nvim_win_is_valid(f.win) then
+    if f then
       if self.opts.group then
         self.opts.group:allow(f.win, false)
       end
-      pcall(vim.api.nvim_win_close, f.win, true)
+      float.close(f)
     end
   end
 end

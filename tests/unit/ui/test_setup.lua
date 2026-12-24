@@ -23,7 +23,7 @@ T["config: defaults and merge"] = function()
   -- editing keys and merge defaults
   eq({ c.keymaps.edit_title, c.keymaps.edit_labels, c.keymaps.submit, c.keymaps.actions, c.keymaps.retry_pipeline }, { "et", "el", "<C-s>", "a", "gR" })
   eq({ c.merge_squash, c.merge_delete_source_branch }, { nil, nil })
-  eq(c.confirm_close, true)
+  eq(c.confirm_close, false)
   -- creation popups
   eq({ c.keymaps.create, c.keymaps.create_milestone, c.keymaps.create_cancel, c.keymaps.create_source, c.keymaps.create_target }, { "c", "C", "<Esc><Esc>", "gB", "gd" })
   eq({ c.keymaps.next_placeholder, c.keymaps.add_variable, c.keymaps.toggle_variable_type, c.keymaps.fill_variables }, { "<C-n>", "a", "t", "gd" })

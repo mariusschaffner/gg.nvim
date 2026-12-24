@@ -2,12 +2,12 @@
 --   :GG [subcommand]   the local repository: status (default), log, branches,
 --                      blame, diff, commit, fetch, pull, push, stash; and
 --                      `gitlab [project]` for the GitLab picker
---                      (`:tab GG log`, `:vertical GG log`: in an ordinary
---                      window)
 --   :Gitlab [project]  the GitLab picker: issues, <Tab> for merge requests,
 --                      pipelines and artifacts
 --   git signs          in the sign column of every file in a repository
 --                      (`signs` in `require("gg.ui").setup()`)
+-- Both open in a tab page of their own (option `window`), or where a modifier
+-- says: `:vertical GG`, `:botright GG log`, `:tab Gitlab`.
 -- Nothing else is loaded until a command runs; the signs load with the
 -- first file read.
 if vim.g.loaded_gg_ui then
@@ -26,7 +26,7 @@ end, {
 })
 
 vim.api.nvim_create_user_command("Gitlab", function(cmd)
-  require("gg.ui").open({ project = cmd.args ~= "" and cmd.args or nil })
+  require("gg.ui").open({ project = cmd.args ~= "" and cmd.args or nil, place = require("gg.ui.components.frame").place_of(cmd.smods) })
 end, {
   nargs = "?",
   desc = "GitLab issues, merge requests, pipelines and artifacts picker: [host/]group/project, default: the git remote",

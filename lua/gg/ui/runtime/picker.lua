@@ -71,9 +71,10 @@ local TABLE_WIN_OPTS = {
 local Picker = {}
 Picker.__index = Picker
 
-local function stack()
-  local r = layout.stack({ { height = 1 }, { fill = true } }, { gap = 0 })
-  return { filter = r[1], table = r[2] }
+-- the filter above the table, in `area`
+local function rects(area)
+  local r = layout.stack({ { height = 1 }, { fill = true } }, { gap = 0, area = area })
+  return layout.offset({ filter = r[1], table = r[2] }, area.row, area.col)
 end
 
 local function map(buf, modes, k, fn, desc)
@@ -84,7 +85,7 @@ end
 
 --- Open the windows. No view is active yet; add one with `attach` +
 --- `activate`.
----@param opts { cfg: gg.ui.Config, filetype?: string, host?: string, project?: string, target_opts?: table }
+---@param opts { cfg: gg.ui.Config, filetype?: string, host?: string, project?: string, target_opts?: table, name?: string, place?: gg.ui.Place|"float" }
 ---@return gg.ui.Picker
 function M.new(opts)
   local cfg = opts.cfg
@@ -101,7 +102,13 @@ function M.new(opts)
   }, Picker)
 
   self.scope = scope.new()
-  self.group = float_group.new({ layout = stack })
+  self.stack = screens.new({ name = opts.name, place = opts.place })
+  self.group = float_group.new({
+    frame = self.stack:open_frame(),
+    layout = function()
+      return rects(self.stack:area())
+    end,
+  })
   self.filter_float = self.group:add({ name = "filter", title = filter_title(self.keys, "Filter"), filetype = "gg_ui_filter", win_opts = { wrap = false } })
   self.table_float = self.group:add({
     name = "table",
@@ -168,7 +175,6 @@ function M.new(opts)
   self.group:on_close(function()
     self:_teardown()
   end)
-  self.stack = screens.new()
   self.stack:adopt({
     group = self.group,
     scope = self.scope,
@@ -417,6 +423,9 @@ M.SHARED = {
   shared("close", "Close", function(p)
     p.stack:quit()
   end),
+  shared("jump_back", "Back to what the window showed before", function(p)
+    p.stack:jump_back()
+  end),
   keys_of.help_action(function(p)
     return p:key_context()
   end),
@@ -429,6 +438,9 @@ function Picker:key_context()
     keys = self.keys,
     title = function()
       return self.active and self.active.def.noun or "table"
+    end,
+    area = function()
+      return self.stack:area()
     end,
     sets = function()
       return { { list = M.SHARED, view = self }, self.active and self.active:key_set() or { list = {} } }

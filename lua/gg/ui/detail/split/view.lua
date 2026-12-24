@@ -122,12 +122,11 @@ end
 -- below; the whole editor while there is one half
 ---@private
 function View:_area(kind)
-  local e = layout.editor()
-  local whole = { row = 0, col = 0, columns = e.columns, lines = e.lines }
+  local whole = self.ctx.stack:area()
   if not self.split then
     return whole
   end
-  local upper, lower = layout.halves(e)
+  local upper, lower = layout.halves(whole)
   if not upper then
     return whole
   end
@@ -143,6 +142,10 @@ function View:_map(view)
     view.h:map_all(lhs, function()
       if not self:focus_other() then
         -- one view: the key does what it does anywhere else
+        local frame = self.ctx.stack.frame
+        if frame then
+          return frame:wincmd(lhs:sub(-1), vim.v.count)
+        end
         vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(lhs, true, false, true), "n", false)
       end
     end, "The other half")
@@ -245,7 +248,7 @@ function View:_open_partner(explicit)
   if self.partner or not self.item or self.group:is_closed() then
     return
   end
-  if not layout.halves(layout.editor()) then
+  if not layout.halves(self.ctx.stack:area()) then
     if explicit then
       vim.notify("gg.ui: not enough room to split", vim.log.levels.INFO)
     end

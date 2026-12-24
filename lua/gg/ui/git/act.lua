@@ -112,15 +112,14 @@ function M.yank(s)
   notify("copied " .. s)
 end
 
---- Close the screens and edit `root/path` in the window they started from,
---- on line `lnum` when given.
+--- Edit `root/path` in place of the screens (`<C-o>` brings them back), on
+--- line `lnum` when given.
 ---@param stack gg.ui.Stack
 ---@param root string
 ---@param path string
 ---@param lnum? integer
 function M.edit_file(stack, root, path, lnum)
-  stack:close()
-  vim.schedule(function()
+  stack:leave(function()
     local ok, err = pcall(vim.cmd.edit, vim.fn.fnameescape(root .. "/" .. path))
     if not ok then
       notify(tostring(err), vim.log.levels.ERROR)

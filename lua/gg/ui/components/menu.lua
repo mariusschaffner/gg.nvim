@@ -39,9 +39,7 @@ local function close(menu)
   if current == menu then
     current = nil
   end
-  if vim.api.nvim_win_is_valid(menu.win) then
-    pcall(vim.api.nvim_win_close, menu.win, true)
-  end
+  float.close(menu.float)
   if vim.api.nvim_win_is_valid(menu.from) and not menu.left then
     vim.api.nvim_set_current_win(menu.from)
   end
@@ -90,7 +88,7 @@ function M.open(opts)
     zindex = M.ZINDEX,
     win_opts = { wrap = false, winhighlight = "FloatBorder:GitlabPickerBorderActive,FloatTitle:GitlabPickerTitle" },
   })
-  menu.win, menu.buf = f.win, f.buf
+  menu.float, menu.win, menu.buf = f, f.win, f.buf
   current = menu
   float.write(f.buf, d)
   local function map(lhs, fn)

@@ -12,7 +12,9 @@
 --- diff viewer's merge layout. `:GG gitlab [project]` opens the GitLab
 --- picker (as `:Gitlab`).
 local act = require("gg.ui.git.act")
+local frame = require("gg.ui.components.frame")
 local git = require("gg.git")
+local stacks = require("gg.ui.runtime.stack")
 
 local M = {}
 
@@ -43,8 +45,9 @@ end
 ---@param path? string
 ---@param cb fun(root: string)
 function M.resolve(path, cb)
-  -- a log in an ordinary window knows its repository
-  local from = path or vim.b.gg_root
+  -- in a git screen: its repository
+  local at = frame.of()
+  local from = path or (at and at.root)
   if not from then
     local file = M.buf_file(0)
     from = file and vim.fs.dirname(file) or vim.uv.cwd()
@@ -62,15 +65,38 @@ local function cfg()
   return require("gg.ui.config").get()
 end
 
--- a new stack with `open(ctx)`'s screen at the bottom
-local function start(root, open)
+--- A new stack for the screens of `root`, called after `what` it shows. It
+--- opens where the option `window` says, or at `place`.
+---@param root string
+---@param what string "status", "log/main", …
+---@param place? gg.ui.Place|"float"
+---@return gg.ui.Stack
+function M.stack(root, what, place)
+  return stacks.new({ name = ("gg://%s//%s"):format(root, what), place = place or cfg().window })
+end
+
+-- `open(ctx)`'s screen as the first of a new stack, or what is open already
+-- under that name (its `open` result, as the second value)
+local function start(root, what, open, place)
   require("gg.ui.highlights").setup()
-  local stack = require("gg.ui.runtime.stack").new()
-  local ctx = { stack = stack, cfg = cfg(), root = root }
-  return stack:push(function(s)
-    ctx.stack = s
-    return open(ctx).screen
+  local stack = M.stack(root, what, place)
+  local known = stack:find_frame()
+  if known and known.owner then
+    known:go()
+    return nil, known.owner
+  end
+  local view
+  stack:push(function(s)
+    if s.frame then
+      s.frame.root = root
+    end
+    view = open({ stack = s, cfg = cfg(), root = root })
+    return view.screen
   end)
+  if stack.frame then
+    stack.frame.owner = view
+  end
+  return view, nil
 end
 
 -- `open(ctx)`'s screen on top of `ctx.stack`
@@ -81,38 +107,35 @@ local function push(ctx, open)
   end)
 end
 
---- Open the log of `root` as a screen of its own: over the editor, or in an
---- ordinary window at `place` (default: the option `git.log_window`). A log
---- that is in a window already is shown again.
+--- Open the log of `root` as a screen of its own, at `place` (default: the
+--- options `git.log_window`, `window`). One that is open already is shown
+--- again.
 ---@param root string
 ---@param opts gg.ui.git.LogOpts
----@param place? gg.ui.Place
+---@param place? gg.ui.Place|"float"
 function M.open_log(root, opts, place)
-  local log = require("gg.ui.git.log.view")
-  if not place then
-    local option = (cfg().git or {}).log_window
-    place = option ~= "float" and option or nil
+  local what = { "log", opts.all and "--all" or opts.rev or "HEAD" }
+  vim.list_extend(what, opts.paths or {})
+  local _, known = start(root, table.concat(what, "/"), function(ctx)
+    return require("gg.ui.git.log.view").open(ctx, opts)
+  end, place or (cfg().git or {}).log_window)
+  if known then
+    known:load()
   end
-  local open = place and log.find_window(root, opts)
-  if open then
-    open.h.group:open(place)
-    return open:load()
-  end
-  start(root, function(ctx)
-    return log.open(ctx, vim.tbl_extend("force", opts, { window = place }))
-  end)
 end
 
---- Open the status screen (a new stack).
----@param opts? { path?: string, commit?: boolean } `commit`: open the commit popup at once
+--- Open the status screen; one that is open already is shown again.
+---@param opts? { path?: string, commit?: boolean, place?: gg.ui.Place|"float" } `commit`: open the commit popup at once
 function M.status(opts)
   opts = opts or {}
   M.resolve(opts.path, function(root)
-    local view
-    start(root, function(ctx)
-      view = require("gg.ui.git.status.view").open(ctx)
-      return view
-    end)
+    local view, known = start(root, "status", function(ctx)
+      return require("gg.ui.git.status.view").open(ctx)
+    end, opts.place)
+    view = view or known
+    if known then
+      known:load()
+    end
     if view and opts.commit then
       view.after_load = function()
         view:commit(false)
@@ -140,13 +163,12 @@ function M.branches(ctx)
   end)
 end
 
---- Blame `path` from the git screens: close them, edit the file and open
+--- Blame `path` from the git screens: edit the file in their place and open
 --- the blame column beside it (`gg.ui.git.blame.view`).
 ---@param ctx gg.ui.git.Ctx
 ---@param path string relative to the root
 function M.blame(ctx, path)
-  ctx.stack:close()
-  vim.schedule(function()
+  ctx.stack:leave(function()
     local ok, err = pcall(vim.cmd.edit, vim.fn.fnameescape(ctx.root .. "/" .. path))
     if not ok then
       return notify(tostring(err), vim.log.levels.ERROR)
@@ -224,29 +246,21 @@ local function diff_opts(root, args)
   return { root = root, kind = "revs", from = a }
 end
 
---- Where the modifiers of a command put its window; nil without any.
----@param mods table|nil `smods` of a user command
----@return gg.ui.Place|nil
-function M.place_of(mods)
-  mods = mods or {}
-  local placed = mods.vertical or mods.horizontal or (mods.tab or -1) >= 0 or (mods.split or "") ~= ""
-  return placed and { vertical = mods.vertical, horizontal = mods.horizontal, tab = mods.tab, split = mods.split } or nil
-end
-
 --- Run `:GG <args>`.
 ---@param args string[] the words after `:GG`
----@param mods? table the command's modifiers (`:tab`, `:vertical`, …): the log opens in an ordinary window there
+---@param mods? table the command's modifiers (`:tab`, `:vertical`, …): where its screen opens
 function M.command(args, mods)
   local sub = args[1] or "status"
+  local place = frame.place_of(mods)
   local rest = { unpack(args, 2) }
   if sub == "gitlab" then
-    return require("gg.ui").open({ project = rest[1] })
+    return require("gg.ui").open({ project = rest[1], place = place })
   end
   if sub == "status" then
-    return M.status()
+    return M.status({ place = place })
   end
   if sub == "commit" then
-    return M.status({ commit = true })
+    return M.status({ commit = true, place = place })
   end
   local win = vim.api.nvim_get_current_win()
   -- `:GG blame` in the blame column closes it
@@ -261,11 +275,14 @@ function M.command(args, mods)
       if not opts then
         return act.refuse(why)
       end
-      M.open_log(root, opts, M.place_of(mods))
+      M.open_log(root, opts, place)
     elseif sub == "branches" then
-      start(root, function(ctx)
+      local _, known = start(root, "branches", function(ctx)
         return require("gg.ui.git.branches.view").open(ctx)
-      end)
+      end, place)
+      if known then
+        known:load()
+      end
     elseif sub == "blame" then
       if not file or file:sub(1, #root + 1) ~= root .. "/" then
         return act.refuse("The current buffer is not a file of the repository")
@@ -276,9 +293,9 @@ function M.command(args, mods)
       require("gg.ui.git.blame.view").toggle({ root = root, path = file:sub(#root + 2), win = win, cfg = cfg() })
     elseif sub == "diff" then
       local opts = diff_opts(root, rest)
-      start(root, function(ctx)
+      start(root, table.concat({ "diff", unpack(rest) }, "/"), function(ctx)
         return require("gg.ui.diff").open(ctx, require("gg.ui.git.source").spec(ctx, opts))
-      end)
+      end, place)
     elseif sub == "resolve" then
       local path = rest[1]
       if not path and file and file:sub(1, #root + 1) == root .. "/" then
@@ -297,9 +314,9 @@ function M.command(args, mods)
             want = path
           end
         end
-        start(root, function(ctx)
+        start(root, "resolve", function(ctx)
           return require("gg.ui.diff").open(ctx, require("gg.ui.git.resolve").spec(ctx, { root = root, path = want }))
-        end)
+        end, place)
       end)
     elseif sub == "fetch" then
       local prune = vim.tbl_contains(rest, "--prune") or (cfg().git or {}).fetch_prune

@@ -156,6 +156,7 @@ function M.open(ctx, def, preset)
   }, Popup)
 
   self.group = float_group.new({
+    frame = ctx.stack.frame,
     layout = function()
       return self:_rects()
     end,

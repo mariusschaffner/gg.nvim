@@ -17,6 +17,7 @@
 --- A view draws on a surface (`gg.ui.Surface`): the picker's table
 --- (`Picker:surface`) or one inside a detail view (`mount`).
 local actions = require("gg.ui.runtime.actions")
+local frame = require("gg.ui.components.frame")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local keymap = require("gg.ui.lib.keymap")
@@ -161,8 +162,26 @@ end
 ---@field project? string
 ---@field cwd? string where to look for the git remote
 ---@field config? gg.ui.Config for tests; default: the configured UI options
+---@field place? gg.ui.Place|"float" default: the option `window`
+
+-- the picker of this project that is open in a window already, on `View`
+local function reopen(View, name)
+  local at = frame.find(name)
+  local shell = at and at.owner
+  if not shell or shell.closed then
+    return nil
+  end
+  at:go()
+  local view = shell.views[View.def.name]
+  if view ~= shell.active then
+    view = view or require(require("gg.ui.runtime.picker").MODULES[View.def.name]).attach(shell)
+    shell:activate(view)
+  end
+  return view
+end
 
 --- Open a picker on a view. Returns at once; it loads in the background.
+--- One that is open in a window already is shown again.
 ---@param View table
 ---@param opts? gg.ui.OpenOpts
 ---@param fields? table
@@ -171,13 +190,25 @@ function M.open(View, opts, fields)
   opts = opts or {}
   highlights.setup()
   local direct = opts.host and opts.project
+  local cfg = opts.config or require("gg.ui.config").get()
+  local place = opts.place or cfg.window
+  local name = "gg://gitlab/" .. (direct and (opts.host .. "/" .. opts.project) or opts.arg or opts.project or opts.cwd or vim.uv.cwd())
+  local known = place ~= "float" and reopen(View, name)
+  if known then
+    return known
+  end
   local shell = require("gg.ui.runtime.picker").new({
-    cfg = opts.config or require("gg.ui.config").get(),
+    cfg = cfg,
+    name = name,
+    place = place,
     filetype = "gg_ui_" .. View.def.name,
     host = direct and opts.host or nil,
     project = direct and opts.project or nil,
     target_opts = not direct and { arg = opts.arg or opts.project, cwd = opts.cwd } or nil,
   })
+  if shell.stack.frame then
+    shell.stack.frame.owner = shell
+  end
   local self = M.attach(View, shell, fields)
   shell:activate(self)
   return self

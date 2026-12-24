@@ -16,7 +16,7 @@ local M = {}
 ---@field private _hidden boolean
 ---@field private _removing table<gg.ui.FloatGroup, true>
 ---@field private _on_close fun()[]
----@field private _on_foreign fun(guest: gg.ui.Guest)[]
+---@field private _on_foreign fun(guest: gg.ui.Guest, win: integer)[]
 ---@field private _focus gg.ui.FloatGroup|nil the group that had the focus when hidden
 local Set = {}
 Set.__index = Set
@@ -55,9 +55,9 @@ function Set:add(group)
   if self._hidden then
     group:hide()
   end
-  group:on_foreign(function(guest)
+  group:on_foreign(function(guest, win)
     for _, fn in ipairs(self._on_foreign) do
-      fn(guest)
+      fn(guest, win)
     end
   end)
   group:on_close(function()
@@ -67,9 +67,9 @@ function Set:add(group)
   end)
 end
 
---- Run `fn(guest)` when the user opened a buffer of their own in one of the
+--- Run `fn(guest, win)` when the user opened a buffer of their own in one of the
 --- groups (`FloatGroup:on_foreign`).
----@param fn fun(guest: gg.ui.Guest)
+---@param fn fun(guest: gg.ui.Guest, win: integer)
 function Set:on_foreign(fn)
   table.insert(self._on_foreign, fn)
 end
@@ -127,6 +127,24 @@ function Set:show()
     end
   end
   last:show()
+end
+
+--- Focus the window that had the focus last.
+function Set:enter()
+  local last = self.groups[1]
+  for _, g in ipairs(self.groups) do
+    if (g.entered or 0) > (last.entered or 0) then
+      last = g
+    end
+  end
+  last:enter()
+end
+
+--- Lay every group out again.
+function Set:relayout()
+  for _, g in ipairs(self.groups) do
+    g:relayout()
+  end
 end
 
 --- Close every group (the main one last, restoring its window unless

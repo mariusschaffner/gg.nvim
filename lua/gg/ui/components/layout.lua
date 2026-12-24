@@ -1,4 +1,5 @@
---- Geometry for floats stacked vertically over the whole editor.
+--- Geometry for the boxes of a screen: over the whole editor, or in the area
+--- of an ordinary window.
 local M = {}
 
 ---@class gg.ui.Rect
@@ -109,10 +110,10 @@ M.HALVES_MIN = 30 -- the fewest editor lines two stacked detail views need
 ---@field columns integer
 ---@field lines integer
 
---- The editor area cut into two areas, one above the other (the upper one
+--- An area cut into two, one above the other (the upper one
 --- gets the odd line). Nil when it has fewer than `HALVES_MIN` lines. Pure
 --- given `area`.
----@param area? { columns: integer, lines: integer }
+---@param area? gg.ui.Area|{ columns: integer, lines: integer }
 ---@return gg.ui.Area|nil upper
 ---@return gg.ui.Area|nil lower
 function M.halves(area)
@@ -121,8 +122,9 @@ function M.halves(area)
     return nil, nil
   end
   local upper = math.ceil(area.lines / 2)
-  return { row = 0, col = 0, columns = area.columns, lines = upper },
-    { row = upper, col = 0, columns = area.columns, lines = area.lines - upper }
+  local row, col = area.row or 0, area.col or 0
+  return { row = row, col = col, columns = area.columns, lines = upper },
+    { row = row + upper, col = col, columns = area.columns, lines = area.lines - upper }
 end
 
 --- Move every rect of `rects` by `row` rows and `col` columns. Pure.

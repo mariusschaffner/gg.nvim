@@ -14,6 +14,7 @@ local actions = require("gg.ui.runtime.actions")
 local git = require("gg.git")
 local hint = require("gg.ui.lib.hint")
 local highlights = require("gg.ui.highlights")
+local keys_of = require("gg.ui.runtime.keys")
 local render = require("gg.ui.git.blame.render")
 local scope = require("gg.ui.runtime.scope")
 
@@ -42,9 +43,10 @@ local View = {}
 View.__index = View
 M.View = View
 
-local function call(key, desc, method, hinted, arg)
+local function call(key, desc, method, hinted, arg, menu)
   return {
     key = key,
+    menu = menu,
     desc = desc,
     hint = hinted,
     run = function(v)
@@ -58,10 +60,13 @@ M.ACTIONS = {
   call("open_item", "Diff of the commit", "open_commit", "Diff"),
   call("git_log", "The file's history", "log", "History"),
   call("git_yank", "Copy the sha", "yank", "Sha"),
-  call("git_mr", "The commit's merge request", "merge_request", "MR", false),
-  call("git_browse", "The commit's merge request in the browser", "merge_request", nil, true),
+  call("git_mr", "The commit's merge request", "merge_request", "Merge request", false, "GitLab"),
+  call("git_browse", "The commit's merge request in the browser", "merge_request", "In the browser", true, "GitLab"),
   call("refresh", "Blame again", "load"),
   call("close", "Close the blame", "close", "Close"),
+  keys_of.help_action(function(v)
+    return v:key_context()
+  end),
 }
 
 -- the open columns, by file window
@@ -278,10 +283,19 @@ function View:_start(open)
 end
 
 ---@private
+function View:key_context()
+  return {
+    keys = self.cfg.keymaps,
+    title = "blame",
+    sets = function()
+      return { { list = M.ACTIONS, view = self } }
+    end,
+  }
+end
+
+---@private
 function View:_maps()
-  for _, m in ipairs(actions.maps(M.ACTIONS, self, self.cfg.keymaps)) do
-    vim.keymap.set("n", m.lhs, m.fn, { buffer = self.buf, nowait = true, silent = true, desc = "gg: " .. m.desc })
-  end
+  keys_of.bind(self:key_context(), self.buf, M.ACTIONS, self)
 end
 
 --- `<CR>`: the diff of the commit of this line, at the file.

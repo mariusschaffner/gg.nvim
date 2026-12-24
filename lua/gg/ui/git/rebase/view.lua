@@ -281,7 +281,7 @@ end
 --- The footer's hints (cut to the width by `render`).
 ---@return gg.ui.Hint[]
 function View:hints()
-  return actions.hints(M.ACTIONS, self, self.h.keys)
+  return self.h:with_help(actions.hints(M.ACTIONS, self, self.h.keys))
 end
 
 --- The row index under the cursor (a commit row or its "was:" line).

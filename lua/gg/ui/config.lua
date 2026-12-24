@@ -25,11 +25,12 @@ local M = {}
 ---@field prev_view gg.ui.Keymap Table: previous view (default "<S-Tab>")
 ---@field inspect_mr gg.ui.Keymap Table: inspect the merge request under the cursor (default { "i", "<CR>" })
 ---@field inspect_pipeline gg.ui.Keymap Table: inspect the pipeline under the cursor (default "i")
+---@field help gg.ui.Keymap Every screen: its keys (default { "?", "g?" }; in a buffer that can be edited only the longer ones)
 ---@field close_all gg.ui.Keymap Detail: close every view, back to where `:Gitlab` started (default "Q")
 ---@field detail_next_tab gg.ui.Keymap Detail: next tab (default "<Tab>")
 ---@field detail_prev_tab gg.ui.Keymap Detail: previous tab (default "<S-Tab>")
 ---@field open_item gg.ui.Keymap Detail: open the row or card under the cursor (default { "i", "<CR>" })
----@field edit gg.ui.Keymap Detail, Description tab: edit the description in place (default "i")
+---@field edit gg.ui.Keymap Detail, Description tab: edit the description in place (default { "i", "ee" })
 ---@field goto_milestone gg.ui.Keymap Issue detail: open the issue's milestone (default "gm")
 ---@field goto_mr gg.ui.Keymap Issue detail: open the linked merge request (default "gp")
 ---@field toggle_detail_split gg.ui.Keymap Issue / merge request detail: split with the merge request / issue, or back to one view (default "gS")
@@ -44,18 +45,18 @@ local M = {}
 ---@field graph_right gg.ui.Keymap Pipeline detail: next stage (default "l")
 ---@field graph_down gg.ui.Keymap Pipeline detail: next job in the stage (default "j")
 ---@field graph_up gg.ui.Keymap Pipeline detail: previous job in the stage (default "k")
----@field edit_title gg.ui.Keymap Detail: edit the title (default "gt")
+---@field edit_title gg.ui.Keymap Detail: edit the title (default "et")
 ---@field toggle_task gg.ui.Keymap Description: toggle the task under the cursor (default "x")
----@field edit_assignees gg.ui.Keymap Issue / merge request: edit the assignees (default "ga")
----@field edit_reviewers gg.ui.Keymap Merge request: edit the reviewers (default "gr")
----@field edit_labels gg.ui.Keymap Issue / merge request: edit the labels (default "gl")
----@field edit_milestone gg.ui.Keymap Issue / merge request: edit the milestone (default "gM")
----@field edit_target_branch gg.ui.Keymap Merge request: edit the target branch (default "gB")
----@field edit_start_date gg.ui.Keymap Issue / milestone: edit the start date (default "gs")
----@field edit_due_date gg.ui.Keymap Issue / milestone: edit the due date (default "gd")
----@field toggle_delete_branch gg.ui.Keymap Merge request: toggle deleting the source branch on merge (default "gb")
----@field create_branch gg.ui.Keymap Issue: create a branch for it (default "gb")
----@field create_mr gg.ui.Keymap Issue: create a merge request for it (default "gP")
+---@field edit_assignees gg.ui.Keymap Issue / merge request: edit the assignees (default "ea")
+---@field edit_reviewers gg.ui.Keymap Merge request: edit the reviewers (default "er")
+---@field edit_labels gg.ui.Keymap Issue / merge request: edit the labels (default "el")
+---@field edit_milestone gg.ui.Keymap Issue / merge request: edit the milestone (default "em")
+---@field edit_target_branch gg.ui.Keymap Merge request: edit the target branch (default "eb")
+---@field edit_start_date gg.ui.Keymap Issue / milestone: edit the start date (default "es")
+---@field edit_due_date gg.ui.Keymap Issue / milestone: edit the due date (default "ed")
+---@field toggle_delete_branch gg.ui.Keymap Merge request: toggle deleting the source branch on merge (default "ex")
+---@field create_branch gg.ui.Keymap Issue: create a branch for it (default "cb")
+---@field create_mr gg.ui.Keymap Issue: create a merge request for it (default "cm")
 ---@field comment gg.ui.Keymap Activity: write a comment (default "i")
 ---@field reply gg.ui.Keymap Activity: reply to the thread under the cursor (default "gc")
 ---@field edit_comment gg.ui.Keymap Activity: edit your comment under the cursor (default "gE")
@@ -64,7 +65,7 @@ local M = {}
 ---@field submit gg.ui.Keymap While editing: save / post (default "<C-s>")
 ---@field submit_resolve gg.ui.Keymap Reply composer: post and resolve the thread (default "<C-r>")
 ---@field cancel_edit gg.ui.Keymap While editing (normal mode): cancel (default "<Esc>")
----@field actions gg.ui.Keymap Detail: the actions menu (close, reopen, merge, approve, …) (default "A")
+---@field actions gg.ui.Keymap Detail: the actions menu (close, reopen, merge, approve, …) (default "a")
 ---@field retry_job gg.ui.Keymap Pipeline detail, graph: retry the selected job (default "r")
 ---@field play_job gg.ui.Keymap Pipeline detail, graph: play the selected manual job (default "p")
 ---@field cancel_job gg.ui.Keymap Pipeline detail, graph: cancel the selected job (default "X")
@@ -115,38 +116,41 @@ local M = {}
 ---@field git_stage_all gg.ui.Keymap Git status: stage everything (default "S")
 ---@field git_unstage_all gg.ui.Keymap Git status: unstage everything (default "U")
 ---@field git_inline_diff gg.ui.Keymap Git status: show or hide the file's diff under its row; on a section title, fold the section (default { "<Tab>", "=" })
----@field git_commit gg.ui.Keymap Git status: commit the staged changes (default "c")
----@field git_amend gg.ui.Keymap Git status: amend the last commit (default "C")
----@field git_stash gg.ui.Keymap Git status: stash every change (default "Z")
----@field git_stash_apply gg.ui.Keymap Git status: apply the stash under the cursor (default "a")
----@field git_stash_pop gg.ui.Keymap Git status: pop the stash under the cursor (default "A")
----@field git_branches gg.ui.Keymap Git status: the branches screen (default "b")
+---@field git_commit gg.ui.Keymap Git status: commit the staged changes (default "cc")
+---@field git_amend gg.ui.Keymap Git status: amend the last commit (default "ca")
+---@field git_stash gg.ui.Keymap Git status: stash every change (default "Zz")
+---@field git_stash_apply gg.ui.Keymap Git status: apply the stash under the cursor (default "Za")
+---@field git_stash_drop gg.ui.Keymap Git status: drop the stash under the cursor (default "Zd")
+---@field git_stash_rename gg.ui.Keymap Git status: a new message for the stash under the cursor (default "Zr")
+---@field git_stash_branch gg.ui.Keymap Git status: a new branch where the stash was made, with it applied (default "Zb")
+---@field git_stash_pop gg.ui.Keymap Git status: pop the stash under the cursor (default "Zp")
+---@field git_branches gg.ui.Keymap Git status: the branches screen (default "bb")
 ---@field git_log gg.ui.Keymap Git status and branches: the log (default "l")
 ---@field git_blame gg.ui.Keymap Git status: blame the file under the cursor (default "B")
 ---@field git_fetch gg.ui.Keymap Git: fetch (default "f"; in the branches view with `--prune`)
----@field git_cleanup gg.ui.Keymap Git branches: delete the branches merged or whose upstream is gone (asks first) (default "X")
+---@field git_cleanup gg.ui.Keymap Git branches: delete the branches merged or whose upstream is gone (asks first) (default "bc")
 ---@field git_pull gg.ui.Keymap Git: pull, fast-forward only (default "p")
 ---@field git_push gg.ui.Keymap Git: push the current branch (default "P")
----@field git_log_all gg.ui.Keymap Git log: every branch, or only the current one (default "a")
----@field git_log_order gg.ui.Keymap Git log: the commits by date, or grouped by branch again (default "o")
+---@field git_log_all gg.ui.Keymap Git log: every branch, or only the current one (default "va")
+---@field git_log_order gg.ui.Keymap Git log: the commits by date, or grouped by branch again (default "vo")
 ---@field git_yank gg.ui.Keymap Git log and blame: copy the commit's sha (default "y")
 ---@field git_switch gg.ui.Keymap Git branches: switch to the branch (default "<CR>")
----@field git_new_branch gg.ui.Keymap Git branches: create a branch from the one under the cursor (default "n")
----@field git_rename_branch gg.ui.Keymap Git branches: rename the branch (default "r")
----@field git_delete_branch gg.ui.Keymap Git branches: delete the branch (asks first) (default "x")
----@field git_upstream gg.ui.Keymap Git branches: set the branch's upstream (default "u")
----@field git_compare gg.ui.Keymap Git branches: compare the branch with the current one, since their merge base (default "d")
----@field git_compare_with gg.ui.Keymap Git branches: compare the branch with a branch or tag picked from a list (default "D")
----@field git_mark gg.ui.Keymap Git log: mark a commit; on another commit: the diff of the two (default "m")
----@field git_mr gg.ui.Keymap Git status: the branch's merge request (creates one when there is none); log and blame: the merge request of the commit (default "gm")
----@field git_browse gg.ui.Keymap Git status: the branch's merge request in the browser; log and blame: the commit's (default "gx")
----@field git_pipeline gg.ui.Keymap Git status: the branch's latest pipeline (default "gp")
----@field git_rebase gg.ui.Keymap Git log and status: the rebase editor on the commits above the one under the cursor (default "r")
----@field git_rebase_onto gg.ui.Keymap Git branches: the rebase editor, the current branch onto the one under the cursor (default "o")
----@field git_fixup gg.ui.Keymap Git log and status: fold the staged changes into the commit under the cursor (default "F")
----@field git_reword gg.ui.Keymap Git log and status: reword the commit under the cursor (default "w")
----@field git_drop gg.ui.Keymap Git log and status: drop the commit under the cursor (asks first) (default "d")
----@field git_rebase_undo gg.ui.Keymap Git log and status: undo the last rebase (asks first) (default "gu")
+---@field git_new_branch gg.ui.Keymap Git status: a new branch from HEAD; branches: from the one under the cursor (default "bn")
+---@field git_rename_branch gg.ui.Keymap Git branches: rename the branch (default "br")
+---@field git_delete_branch gg.ui.Keymap Git branches: delete the branch (asks first) (default { "bd", "x" })
+---@field git_upstream gg.ui.Keymap Git branches: set the branch's upstream (default "bu")
+---@field git_compare gg.ui.Keymap Git branches: compare the branch with the current one, since their merge base (default "dc")
+---@field git_compare_with gg.ui.Keymap Git log and branches: compare with a branch or tag picked from a list (default "dw")
+---@field git_mark gg.ui.Keymap Git log: mark a commit; on another commit: the diff of the two (default "dm")
+---@field git_mr gg.ui.Keymap Git status: the branch's merge request (creates one when there is none); log and blame: the merge request of the commit (default "mm")
+---@field git_browse gg.ui.Keymap Git status: the branch's merge request in the browser; log and blame: the commit's (default "mb")
+---@field git_pipeline gg.ui.Keymap Git status: the branch's latest pipeline (default "mp")
+---@field git_rebase gg.ui.Keymap Git log and status: the rebase editor on the commits above the one under the cursor (default "rr")
+---@field git_rebase_onto gg.ui.Keymap Git: the rebase editor, the current branch onto another (branches: the one under the cursor) (default "ro")
+---@field git_fixup gg.ui.Keymap Git log and status: fold the staged changes into the commit under the cursor (default "rf")
+---@field git_reword gg.ui.Keymap Git log and status: reword the commit under the cursor (default "rw")
+---@field git_drop gg.ui.Keymap Git log and status: drop the commit under the cursor (asks first) (default "rd")
+---@field git_rebase_undo gg.ui.Keymap Git log and status: undo the last rebase (asks first) (default "ru")
 ---@field git_history_older gg.ui.Keymap A file history's diff: the file's change before this one (default "[c")
 ---@field git_history_newer gg.ui.Keymap A file history's diff: the file's change after this one (default "]c")
 ---@field git_rebase_pick gg.ui.Keymap Rebase editor: pick (default "p")
@@ -249,10 +253,11 @@ local function defaults()
       inspect_mr = { "i", "<CR>" },
       inspect_pipeline = "i",
       close_all = "Q",
+      help = { "?", "g?" },
       detail_next_tab = "<Tab>",
       detail_prev_tab = "<S-Tab>",
       open_item = { "i", "<CR>" },
-      edit = "i",
+      edit = { "i", "ee" },
       goto_milestone = "gm",
       goto_mr = "gp",
       toggle_detail_split = "gS",
@@ -267,18 +272,18 @@ local function defaults()
       graph_right = "l",
       graph_down = "j",
       graph_up = "k",
-      edit_title = "gt",
+      edit_title = "et",
       toggle_task = "x",
-      edit_assignees = "ga",
-      edit_reviewers = "gr",
-      edit_labels = "gl",
-      edit_milestone = "gM",
-      edit_target_branch = "gB",
-      edit_start_date = "gs",
-      edit_due_date = "gd",
-      toggle_delete_branch = "gb",
-      create_branch = "gb",
-      create_mr = "gP",
+      edit_assignees = "ea",
+      edit_reviewers = "er",
+      edit_labels = "el",
+      edit_milestone = "em",
+      edit_target_branch = "eb",
+      edit_start_date = "es",
+      edit_due_date = "ed",
+      toggle_delete_branch = "ex",
+      create_branch = "cb",
+      create_mr = "cm",
       comment = "i",
       reply = "gc",
       edit_comment = "gE",
@@ -287,7 +292,7 @@ local function defaults()
       submit = "<C-s>",
       submit_resolve = "<C-r>",
       cancel_edit = "<Esc>",
-      actions = "A",
+      actions = "a",
       retry_job = "r",
       play_job = "p",
       cancel_job = "X",
@@ -338,38 +343,41 @@ local function defaults()
       git_stage_all = "S",
       git_unstage_all = "U",
       git_inline_diff = { "<Tab>", "=" },
-      git_commit = "c",
-      git_amend = "C",
-      git_stash = "Z",
-      git_stash_apply = "a",
-      git_stash_pop = "A",
-      git_branches = "b",
+      git_commit = "cc",
+      git_amend = "ca",
+      git_stash = "Zz",
+      git_stash_apply = "Za",
+      git_stash_pop = "Zp",
+      git_stash_drop = "Zd",
+      git_stash_rename = "Zr",
+      git_stash_branch = "Zb",
+      git_branches = "bb",
       git_log = "l",
       git_blame = "B",
       git_fetch = "f",
-      git_cleanup = "X",
+      git_cleanup = "bc",
       git_pull = "p",
       git_push = "P",
-      git_log_all = "a",
-      git_log_order = "o",
+      git_log_all = "va",
+      git_log_order = "vo",
       git_yank = "y",
       git_switch = "<CR>",
-      git_new_branch = "n",
-      git_rename_branch = "r",
-      git_delete_branch = "x",
-      git_upstream = "u",
-      git_compare = "d",
-      git_compare_with = "D",
-      git_mark = "m",
-      git_mr = "gm",
-      git_browse = "gx",
-      git_pipeline = "gp",
-      git_rebase = "r",
-      git_rebase_onto = "o",
-      git_fixup = "F",
-      git_reword = "w",
-      git_drop = "d",
-      git_rebase_undo = "gu",
+      git_new_branch = "bn",
+      git_rename_branch = "br",
+      git_delete_branch = { "bd", "x" },
+      git_upstream = "bu",
+      git_compare = "dc",
+      git_compare_with = "dw",
+      git_mark = "dm",
+      git_mr = "mm",
+      git_browse = "mb",
+      git_pipeline = "mp",
+      git_rebase = "rr",
+      git_rebase_onto = "ro",
+      git_fixup = "rf",
+      git_reword = "rw",
+      git_drop = "rd",
+      git_rebase_undo = "ru",
       git_history_older = "[c",
       git_history_newer = "]c",
       git_rebase_pick = "p",

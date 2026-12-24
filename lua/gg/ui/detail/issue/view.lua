@@ -25,10 +25,18 @@ local M = {}
 
 M.TABS = { { key = "description", label = "Description" }, { key = "activity", label = "Activity" } }
 
+-- what can be changed after it was closed
+local ALWAYS = { labels = true }
+
 local function editor(key, field)
+  local label = field:sub(1, 1):upper() .. field:sub(2):gsub("_", " ")
   return {
     key = key,
-    desc = "Edit " .. field,
+    menu = "Edit",
+    desc = label,
+    hint = function(v)
+      return (ALWAYS[field] or v:_open()) and label or nil
+    end,
     run = function(v)
       v:edit_field(field)
     end,
@@ -39,10 +47,11 @@ end
 M.ACTIONS = {
   {
     key = "edit",
+    menu = "Edit",
     tab = "description",
     desc = "Edit the description",
     hint = function(v)
-      return v:_open() and "Edit" or nil
+      return v:_open() and "Description" or nil
     end,
     run = function(v)
       v:edit_description()
@@ -78,6 +87,7 @@ M.ACTIONS = {
   editor("edit_due_date", "due_date"),
   {
     key = "actions",
+    hint = "Actions…",
     desc = "Actions",
     run = function(v)
       v:actions()
@@ -85,6 +95,7 @@ M.ACTIONS = {
   },
   {
     key = "create_branch",
+    menu = "Create",
     desc = "Create a branch",
     run = function(v)
       v:create_branch()
@@ -92,6 +103,7 @@ M.ACTIONS = {
   },
   {
     key = "create_mr",
+    menu = "Create",
     desc = "Create a merge request",
     run = function(v)
       v:create_mr()
@@ -313,6 +325,7 @@ function View:actions()
   local open = self:_open()
   confirm.menu("Issue #" .. tostring(self.iid), {
     {
+      key = open and "c" or "o",
       label = open and "Close issue" or "Reopen issue",
       run = function()
         edit.run({
@@ -448,7 +461,7 @@ function View:edit_field(name)
   if not self.full then
     return edit.refuse("Still loading the issue")
   end
-  if name ~= "labels" and not self:_open() then
+  if not ALWAYS[name] and not self:_open() then
     return edit.refuse("Issue is closed")
   end
   local base = {

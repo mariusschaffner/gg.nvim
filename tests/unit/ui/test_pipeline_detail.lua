@@ -208,7 +208,7 @@ T["view: header graph, the running job's log, following"] = function()
   local footer = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(win).footer))
-  eq(footer, " [F] Follow • [/] Search ")
+  eq(footer, " [F] Follow • [/] Search • [?] Help ")
 end
 
 T["view: graph keys pick jobs; <CR> / <Esc> switch modes"] = function()

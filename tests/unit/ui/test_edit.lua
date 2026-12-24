@@ -4,6 +4,7 @@ local H = require("tests.helpers")
 local confirm = require("gg.ui.components.confirm")
 local edit = require("gg.ui.runtime.edit")
 local task = require("gg.core.task")
+local actions_menu = require("tests.support.menu")
 local sel = require("tests.support.select")
 local eq = MiniTest.expect.equality
 
@@ -133,46 +134,47 @@ T["confirm.ask: only yes runs"] = function()
   eq(prompts[1], "Merge !12? [y/N]: ")
 end
 
-T["confirm.menu: picks, confirms when asked, empty says so"] = function()
+T["confirm.menu: a menu of keys; asks when told to; empty says so"] = function()
   local ran = {}
   vim.ui.input = function(_, cb)
     cb("y")
   end
   local items = {
-    { label = "Close", confirm = "Close #1?", run = function()
+    { key = "c", label = "Close", confirm = "Close #1?", run = function()
       table.insert(ran, "close")
     end },
-    { label = "Reopen", run = function()
+    { key = "o", label = "Reopen", run = function()
       table.insert(ran, "reopen")
     end },
   }
   local home = vim.api.nvim_get_current_win()
   confirm.menu("Actions", items)
-  local prompt_win, list_win = sel.wait()
-  eq(vim.api.nvim_win_get_config(prompt_win).title[1][1], " Actions ")
-  eq(sel.offered(), { "Close", "Reopen" })
-  eq(vim.api.nvim_win_get_height(list_win), 2) -- as high as the entries
-  sel.choose("Close")
+  eq(actions_menu.offered(), { "c Close", "o Reopen" })
+  eq(vim.api.nvim_win_get_config(0).title[1][1], " Actions ")
+  actions_menu.choose("Close")
   eq(vim.api.nvim_get_current_win(), home)
   confirm.menu("Actions", items)
-  sel.choose("Reopen")
+  actions_menu.choose("Reopen")
   confirm.menu("Actions", items)
-  sel.cancel()
-  eq(ran, { "close", "reopen" })
-  -- an editor too small for the list: vim.ui.select
+  vim.api.nvim_feedkeys("q", "x", false)
+  eq({ ran, vim.api.nvim_get_current_win() }, { { "close", "reopen" }, home })
+  confirm.menu("Actions", {})
+  eq(notes[#notes][1], "gg.ui: no actions available")
+end
+
+T["confirm.select: an editor too small for the list gets vim.ui.select"] = function()
   local lines_ = vim.o.lines
   vim.o.lines = 5
-  local asked
+  local asked, got
   vim.ui.select = function(list, opts, cb)
     asked = { opts.prompt, vim.tbl_map(opts.format_item, list) }
     cb(list[2])
   end
-  confirm.menu("Actions", items)
+  confirm.select({ "a", "b" }, { prompt = "Which" }, function(item)
+    got = item
+  end)
   vim.o.lines = lines_
-  eq(asked, { "Actions", { "Close", "Reopen" } })
-  eq(ran, { "close", "reopen", "reopen" })
-  confirm.menu("Actions", {})
-  eq(notes[#notes][1], "gg.ui: no actions available")
+  eq({ asked, got }, { { "Which", { "a", "b" } }, "b" })
 end
 
 return T

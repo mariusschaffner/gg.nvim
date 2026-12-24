@@ -121,6 +121,18 @@ local function reloaded(view, cond)
   end, 4000)
 end
 
+-- what key `key` of the menu `prefix` does here; nil: nothing, it is dimmed
+local function in_menu(prefix, key)
+  keys(prefix)
+  local open = require("gg.ui.components.menu").current()
+  keys("<Esc>")
+  for _, e in ipairs(open.sections[1].entries) do
+    if e.key == key then
+      return e.enabled and e.desc or nil
+    end
+  end
+end
+
 T["status: header, sections and the first file under the cursor"] = function()
   H.write(root, "a.txt", { "one", "TWO", "three" })
   H.write(root, "new.txt", "n\n")
@@ -389,7 +401,6 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("[l] Log", 1, true) ~= nil, true)
   eq(f:find("Stage", 1, true), nil)
   eq(f:find("Discard", 1, true), nil)
-  eq(f:find("[V] Select to compare", 1, true) ~= nil, true)
   -- rebasing is the log's
   eq(f:find("Rebase", 1, true), nil)
   eq(f:find("Fix up", 1, true), nil)
@@ -398,9 +409,10 @@ T["status: the hints follow the row under the cursor"] = function()
   eq(f:find("[P] Push", 1, true) ~= nil, true)
   eq(f:find("[p] Pull", 1, true), nil)
   -- the screen's own hints too
-  eq(v:hints("item:stashes")[2], { key = "a", desc = "Apply" })
+  eq(v:hints("item:stashes")[2], { key = "Z", desc = "Stash…" })
   eq(v:hints("item:conflicts")[1], { key = "i", desc = "Resolve" })
   eq(v:hints("item:conflicts")[2], { key = "o", desc = "Edit" })
+  eq(f:find("[?] Help", 1, true) ~= nil, true)
 end
 
 -- the commit popup's floats: title, body, side (nil while it is not open)
@@ -424,14 +436,14 @@ end
 T["status: c commits in the popup above the staged changes, C amends"] = function()
   H.write(root, "a.txt", { "one", "TWO", "three" })
   local v = status()
-  keys("c")
+  keys("cc")
   eq(last_notice(), "gg.ui: Nothing staged · [s] stages the file under the cursor")
   on(v, " M   a.txt")
   keys("s")
   reloaded(v, function()
     return has(v, " ▾ Staged 1")
   end)
-  keys("c")
+  keys("cc")
   H.wait_for(function()
     return commit_popup() ~= nil
   end)
@@ -484,7 +496,7 @@ T["status: c commits in the popup above the staged changes, C amends"] = functio
   reloaded(v, function()
     return true
   end)
-  keys("C")
+  keys("ca")
   H.wait_for(function()
     return commit_popup() ~= nil and lines(commit_popup().title.buf)[1] == "feat: second"
   end)
@@ -509,7 +521,7 @@ T["status: <Esc><Esc> leaves the commit popup, asking when something was written
   H.write(root, "a.txt", { "one", "TWO", "three" })
   H.git(root, { "add", "a.txt" })
   local v = status()
-  keys("c")
+  keys("cc")
   H.wait_for(function()
     return commit_popup() ~= nil
   end)
@@ -518,7 +530,7 @@ T["status: <Esc><Esc> leaves the commit popup, asking when something was written
   H.wait_for(function()
     return commit_popup() == nil
   end)
-  keys("c")
+  keys("cc")
   H.wait_for(function()
     return commit_popup() ~= nil
   end)
@@ -542,14 +554,14 @@ T["status: stash, apply, pop and drop"] = function()
   H.write(root, "a.txt", { "one", "TWO", "three" })
   local v = status()
   answer("my wip")
-  keys("Z")
+  keys("Zz")
   reloaded(v, function()
     return has(v, " ▾ Stashes 1")
   end)
   eq(porcelain(), "")
   eq(has(v, "On main: my wip"), true)
   on(v, "On main: my wip")
-  keys("a")
+  keys("Za")
   -- the notice comes once `git stash apply` has exited: only then may the
   -- test write to the repository itself
   reloaded(v, function()
@@ -562,12 +574,12 @@ T["status: stash, apply, pop and drop"] = function()
     return not has(v, "Unstaged")
   end)
   on(v, "On main: my wip")
-  keys("A")
+  keys("Zp")
   reloaded(v, function()
     return porcelain() == "M a.txt" and not has(v, "Stashes")
   end)
   answer("")
-  keys("Z")
+  keys("Zz")
   reloaded(v, function()
     return has(v, " ▾ Stashes 1")
   end)
@@ -589,7 +601,7 @@ T["status: stash a file, a section, a selection; branch from and rename a stash"
   -- the unstaged section: the staged file stays
   on(v, "Unstaged")
   answer("unstaged only")
-  keys("Z")
+  keys("Zz")
   reloaded(v, function()
     return has(v, "On main: unstaged only")
   end)
@@ -604,7 +616,7 @@ T["status: stash a file, a section, a selection; branch from and rename a stash"
   local a, b = row_of(v, " M   a.txt"), row_of(v, " M   keep.txt")
   v.h:set_cursor(a)
   answer("")
-  keys("V" .. (b - a) .. "jZ")
+  keys("V" .. (b - a) .. "jZz")
   reloaded(v, function()
     return has(v, " ▾ Stashes 1")
   end)
@@ -613,7 +625,7 @@ T["status: stash a file, a section, a selection; branch from and rename a stash"
   -- rename, then a branch from it
   on(v, "stash@{0}")
   answer("renamed")
-  keys("r")
+  keys("Zr")
   reloaded(v, function()
     return has(v, "renamed")
   end)
@@ -626,7 +638,7 @@ T["status: stash a file, a section, a selection; branch from and rename a stash"
   end)
   on(v, "renamed")
   answer("from-stash")
-  keys("n")
+  keys("Zb")
   reloaded(v, function()
     return vim.trim((H.git(root, { "branch", "--show-current" }))) == "from-stash" and not has(v, "Stashes")
   end)
@@ -789,7 +801,7 @@ T["log: the branch against its upstream; every branch only marks them"] = functi
   eq(c[4]:find("first commit", 1, true) ~= nil, true)
   eq(v:commit().subject, "local work")
   -- every branch: git's own layout, the remote's commit still marked
-  keys("a")
+  keys("va")
   H.wait_for(function()
     return v.data.all and v.data.status == "ready" and v.data.upstream ~= nil
   end)
@@ -860,14 +872,15 @@ T["log: the commit graph; a shows every branch; hints follow the row"] = functio
   eq(has(v, "lonely work"), false)
   local f = footer(v)
   eq(f:find("[i] Diff", 1, true) ~= nil, true)
-  eq(f:find("[a] All branches", 1, true) ~= nil, true)
+  eq(f:find("[v] View…", 1, true) ~= nil, true)
+  eq(in_menu("v", "a"), "All branches")
   -- no GitLab project: no merge request
-  eq(f:find("Merge request", 1, true), nil)
-  keys("a")
+  eq(f:find("GitLab", 1, true), nil)
+  keys("va")
   H.wait_for(function()
     return v.data.status == "ready" and has(v, "lonely work")
   end)
-  eq(footer(v):find("[a] Current branch", 1, true) ~= nil, true)
+  eq(in_menu("v", "a"), "Current branch")
   local title = table.concat(vim.tbl_map(function(x)
     return x[1]
   end, vim.api.nvim_win_get_config(v.h.content_float.win).title or {}))
@@ -875,7 +888,7 @@ T["log: the commit graph; a shows every branch; hints follow the row"] = functio
     return x[1]
   end, vim.api.nvim_win_get_config(v.h.header_float.win).title or {}))
   eq((title .. htitle):find("all branches", 1, true) ~= nil, true)
-  keys("a")
+  keys("va")
   H.wait_for(function()
     return v.data.status == "ready" and not has(v, "lonely work") and has(v, "merge topic")
   end)
@@ -913,9 +926,9 @@ T["log: o orders by date, the cursor stays on its commit; the working tree's row
   -- a branch's commits together; the cursor on a commit, not on the tree
   eq(order(), { 3, 5, 4 })
   eq(v:commit().subject, "topic new")
-  eq(footer(v):find("[o] By date", 1, true) ~= nil, true)
+  eq(in_menu("v", "o"), "By date")
   on(v, "main middle")
-  keys("o")
+  keys("vo")
   H.wait_for(function()
     return v.placed
   end)
@@ -923,8 +936,8 @@ T["log: o orders by date, the cursor stays on its commit; the working tree's row
   eq(o[1] < o[2] and o[2] < o[3], true)
   eq(has(v, " Last 30 days "), true)
   eq(v:commit().subject, "main middle")
-  eq(footer(v):find("[o] By branch", 1, true) ~= nil, true)
-  keys("o")
+  eq(in_menu("v", "o"), "By branch")
+  keys("vo")
   H.wait_for(function()
     return v.placed
   end)
@@ -966,19 +979,19 @@ T["branches: the hints follow the row"] = function()
   end
   local cur = hint_of("main")
   eq(cur:find("Switch", 1, true), nil)
-  eq(cur:find("Delete", 1, true), nil)
-  eq(cur:find("Rename", 1, true) ~= nil, true)
+  -- what applies to the row is lit in the menu, the rest is dimmed
+  eq({ in_menu("b", "d"), in_menu("b", "r") }, { nil, "Rename" })
   local other = hint_of("other")
   eq(other:find("Switch", 1, true) ~= nil, true)
-  eq(other:find("Delete", 1, true) ~= nil, true)
+  eq(other:find("[b] Branch… • [r] Rebase… • [d] Compare…", 1, true) ~= nil, true)
+  eq(in_menu("b", "d"), "Delete")
   local tag = hint_of("v1")
   eq(tag:find("Check out", 1, true) ~= nil, true)
-  eq(tag:find("Rename", 1, true), nil)
-  eq(tag:find("Upstream", 1, true), nil)
+  eq({ in_menu("b", "r"), in_menu("b", "u"), in_menu("b", "n") }, { nil, nil, "New from here" })
   local sec = vim.tbl_map(function(x)
     return x.desc
   end, v:hints("section"))
-  eq(vim.list_slice(sec, #sec - 2), { "Fold", "Clean up", "Fetch" })
+  eq(sec, { "Branch…", "Fold", "Fetch", "Help" })
 end
 
 T["branches: marks merged and gone branches; X deletes them after one confirm"] = function()
@@ -1011,7 +1024,7 @@ T["branches: marks merged and gone branches; X deletes them after one confirm"] 
     asked = q
     yes()
   end
-  keys("X")
+  keys("bc")
   confirm.ask = ask
   eq(vim.split(asked, "\n"), { "Delete 2 branches?", "  done  (merged)", "  gone  (upstream gone, not merged into main)" })
   H.wait_for(function()
@@ -1019,7 +1032,7 @@ T["branches: marks merged and gone branches; X deletes them after one confirm"] 
   end)
   eq(vim.trim((H.git(root, { "branch", "--format=%(refname:short)" }))), "main\nopen")
   eq(last_notice(), "gg.ui: Deleted 2 branches")
-  keys("X")
+  keys("bc")
   eq(last_notice(), "gg.ui: No merged or gone branches")
 end
 
@@ -1031,7 +1044,7 @@ T["branches: create, switch, rename, delete"] = function()
   eq(content(v)[2], " ▾ Local 1")
   eq(vim.startswith(content(v)[3], " ● main"), true)
   answer("topic")
-  keys("n")
+  keys("bn")
   H.wait_for(function()
     return vim.trim((H.git(root, { "branch", "--show-current" }))) == "topic"
   end)
@@ -1048,7 +1061,7 @@ T["branches: create, switch, rename, delete"] = function()
   end)
   on(v, "  topic")
   answer("renamed")
-  keys("r")
+  keys("br")
   H.wait_for(function()
     return has(v, "  renamed")
   end)

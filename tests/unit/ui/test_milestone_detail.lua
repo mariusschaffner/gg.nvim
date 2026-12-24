@@ -156,7 +156,7 @@ T["view: header strip, sidebar buckets, description"] = function()
   local footer = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(g.members.content.win).footer))
-  eq(footer, " [i] Edit ")
+  eq(footer, " [i] Description • [e] Edit… • [a] Actions… • [?] Help ")
   -- the issues asked for the milestone's title, in every state
   for _, r in ipairs(fake:requests()) do
     if r.operation == "IssuesListProject" then
@@ -185,7 +185,7 @@ T["view: work items and merge requests tables open their detail views"] = functi
   local footer = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(win).footer))
-  eq(footer, " [i] Issue ")
+  eq(footer, " [i] Issue • [e] Edit… • [a] Actions… • [?] Help ")
   local got = {}
   local real = { issue = detail.issue, merge_request = detail.merge_request }
   detail.issue = function(ctx, issue)

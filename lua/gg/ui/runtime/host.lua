@@ -26,6 +26,7 @@ local float = require("gg.ui.components.float")
 local doc = require("gg.ui.lib.doc")
 local float_group = require("gg.ui.components.float_group")
 local hint = require("gg.ui.lib.hint")
+local keys_of = require("gg.ui.runtime.keys")
 local layout = require("gg.ui.components.layout")
 local scope = require("gg.ui.runtime.scope")
 local store = require("gg.ui.runtime.store")
@@ -132,6 +133,7 @@ function M.new(opts)
     _on_render = opts.on_render,
     _on_refresh = opts.on_refresh,
     _on_tab = opts.on_tab,
+    _action_sets = {},
     _maps = {}, -- keymaps for every tab buffer: { k, fn, desc }
     ns = vim.api.nvim_create_namespace("gg.ui.detail"),
     _title = " ",
@@ -347,28 +349,49 @@ function Host:map(key, k, fn, desc)
   map(self:buf(key), k, fn, desc)
 end
 
+-- the keys every screen has, last in the help
+local function shared(key, desc, run, when)
+  return { key = key, desc = desc, section = "Screen", run = run, when = when }
+end
+
+local function many_tabs(h)
+  return #h.tabs > 1
+end
+
+---@type gg.ui.Action[]
+M.SHARED = {
+  shared("close", "Back", function(h)
+    h.stack:back()
+  end),
+  shared("close_all", "Close gg", function(h)
+    h.stack:quit()
+  end),
+  shared("refresh", "Reload", function(h)
+    if h._on_refresh then
+      h._on_refresh()
+    end
+  end),
+  keys_of.help_action(function(h)
+    return h:key_context()
+  end),
+}
+
+---@type gg.ui.Action[]
+M.TAB_KEYS = {
+  shared("detail_next_tab", "Next tab", function(h)
+    h:cycle_tab(1)
+  end, many_tabs),
+  shared("detail_prev_tab", "Previous tab", function(h)
+    h:cycle_tab(-1)
+  end, many_tabs),
+}
+
 ---@private
 function Host:_shared_maps()
-  local k = self.keys
-  self:map_all(k.close, function()
-    self.stack:back()
-  end, "Back")
-  self:map_all(k.close_all, function()
-    self.stack:quit()
-  end, "Close")
-  self:map_all(k.refresh, function()
-    if self._on_refresh then
-      self._on_refresh()
-    end
-  end, "Reload")
   if #self.tabs > 1 then
-    self:map_all(k.detail_next_tab, function()
-      self:cycle_tab(1)
-    end, "Next tab")
-    self:map_all(k.detail_prev_tab, function()
-      self:cycle_tab(-1)
-    end, "Previous tab")
+    self:actions(M.TAB_KEYS, self, { footer = false })
   end
+  self:actions(M.SHARED, self, { footer = false })
 end
 
 --- The view's actions: map their keys (an action with a `tab` in that tab
@@ -381,21 +404,22 @@ end
 ---@param opts? { where?: fun(): any, footer?: boolean }
 function Host:actions(list, view, opts)
   opts = opts or {}
-  for _, m in ipairs(actions.maps(list, view, self.keys)) do
+  table.insert(self._action_sets, { list = list, view = view, where = opts.where, footer = opts.footer ~= false })
+  for _, m in ipairs(keys_of.maps(self:key_context(), list, view)) do
     if m.visual then
-      self:_map_visual(m)
-    elseif m.tab then
-      self:map(m.tab, m.lhs, m.fn, m.desc)
+      keys_of.visual(self:buf(m.tab or self.active), m.lhs, m.fn, m.desc)
     else
-      self:map_all(m.lhs, m.fn, m.desc)
+      local fn = function()
+        m.fn()
+      end
+      if m.tab then
+        self:map(m.tab, m.lhs, fn, m.desc)
+      else
+        self:map_all(m.lhs, fn, m.desc)
+      end
     end
   end
-  if opts.footer == false then
-    return
-  end
-  self._action_sets = self._action_sets or {}
-  table.insert(self._action_sets, { list = list, view = view, where = opts.where })
-  if opts.where then
+  if opts.where and opts.footer ~= false then
     vim.api.nvim_create_autocmd("CursorMoved", {
       group = self.augroup,
       buffer = self:buf(self.active),
@@ -404,6 +428,33 @@ function Host:actions(list, view, opts)
       end,
     })
   end
+end
+
+--- A list whose keys the view maps itself (they come and go with a mode), for
+--- the menus and the help; change `list` of the set returned as they do.
+---@param set gg.ui.ActionSet
+---@return gg.ui.ActionSet
+function Host:add_keys(set)
+  table.insert(self._action_sets, 1, set)
+  return set
+end
+
+--- What the menus and the help of this screen need.
+---@return gg.ui.KeyContext
+function Host:key_context()
+  return {
+    keys = self.keys,
+    title = self.title or (self.name:gsub("^git_", ""):gsub("_", " ")),
+    sets = function()
+      return self._action_sets
+    end,
+    tab = function()
+      return self.active
+    end,
+    area = function()
+      return self:area()
+    end,
+  }
 end
 
 --- Call `fn(item)` when another screen gets a newer version of an item this
@@ -424,29 +475,19 @@ function Host:follow(kind, item, fn)
   })
 end
 
--- a visual mode key: back to Normal mode, then run on the selected lines
----@private
-function Host:_map_visual(m)
-  vim.keymap.set("x", m.lhs, function()
-    local first, last = vim.fn.line("v"), vim.fn.line(".")
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-    m.fn(math.min(first, last), math.max(first, last))
-  end, { buffer = self:buf(m.tab or self.active), nowait = true, silent = true, desc = m.desc })
-end
-
 -- what the cursor is on, for each action set
 ---@private
 function Host:_wheres()
   return vim.tbl_map(function(set)
     return set.where and set.where() or false
-  end, self._action_sets or {})
+  end, self._action_sets)
 end
 
 --- Draw the hints of the actions that apply now. Without `force` only when
 --- the cursor is on another kind of row than before.
 ---@param force? boolean
 function Host:sync_hints(force)
-  if self.closed or not self._action_sets then
+  if self.closed then
     return
   end
   local wheres = self:_wheres()
@@ -465,15 +506,29 @@ end
 ---@param where? any
 ---@return gg.ui.Hint[]
 function Host:hints(tab, where)
+  tab = tab or self.active
   local out = {}
-  for _, set in ipairs(self._action_sets or {}) do
-    local at = where
-    if at == nil and set.where then
-      at = set.where()
+  for _, set in ipairs(self._action_sets) do
+    if set.footer then
+      local at = where
+      if at == nil and set.where then
+        at = set.where()
+      end
+      vim.list_extend(out, actions.hints(set.list, set.view, self.keys, at, tab))
     end
-    vim.list_extend(out, actions.hints(set.list, set.view, self.keys, at, tab or self.active))
   end
-  return out
+  return self:with_help(out)
+end
+
+--- `hints` with the help's key at the end, unless there are none.
+---@param hints gg.ui.Hint[]
+---@return gg.ui.Hint[]
+function Host:with_help(hints)
+  local key = keymap.first(self.keys.help)
+  if key and #hints > 0 then
+    table.insert(hints, { key = key, desc = "Help" })
+  end
+  return hints
 end
 
 --- Map keymap `name` in tab `key` to a feature that comes later (the key
@@ -699,26 +754,7 @@ end
 ---@param buf integer
 ---@param d gg.ui.Doc
 function Host:write(buf, d)
-  if not vim.api.nvim_buf_is_valid(buf) then
-    return
-  end
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, d.lines)
-  vim.bo[buf].modifiable = false
-  vim.api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
-  for _, h in ipairs(d.line_hls) do
-    pcall(vim.api.nvim_buf_set_extmark, buf, self.ns, h.row, 0, { line_hl_group = h.hl, priority = 10 })
-  end
-  for _, m in ipairs(d.marks) do
-    pcall(vim.api.nvim_buf_set_extmark, buf, self.ns, m.row, m.col, {
-      end_row = m.end_row,
-      end_col = m.end_col,
-      hl_group = m.hl,
-      hl_eol = m.hl_eol,
-      priority = m.priority or 100,
-      strict = false,
-    })
-  end
+  float.write(buf, d, self.ns)
   self.docs[buf] = d
 end
 

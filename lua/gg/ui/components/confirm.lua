@@ -1,8 +1,9 @@
 --- Prompts, confirmations and the actions menu of the views.
 ---
---- A choice (`select`, `menu`) is made in the views' own filtered list
+--- A choice (`select`) is made in the views' own filtered list
 --- (`gg.ui.components.select`), centred in the editor; only an editor too
---- small for it falls back to `vim.ui.select`. Text and yes/no questions go
+--- small for it falls back to `vim.ui.select`. The actions of an item are a
+--- menu of keys (`gg.ui.components.menu`). Text and yes/no questions go
 --- through `vim.ui.input`, so an input the user configured is used.
 ---
 --- Such a prompt may draw its own window and take the focus; the screen that
@@ -11,6 +12,7 @@
 --- never through `vim.ui` directly.
 local chooser = require("gg.ui.components.select")
 local float_group = require("gg.ui.components.float_group")
+local menu = require("gg.ui.components.menu")
 
 local M = {}
 
@@ -88,34 +90,43 @@ function M.ask(question, on_yes, on_no)
 end
 
 ---@class gg.ui.MenuItem
+---@field key string its key in the menu
 ---@field label string
 ---@field run fun()
 ---@field confirm? string ask this first ("Close !12?")
 
---- Let the user pick one of `items` and run it (after its confirmation).
---- Nothing to pick: says so.
+--- Show `items` as a menu of keys (`gg.ui.components.menu`) and run the one
+--- picked (after its confirmation). Nothing to pick: says so.
 ---@param title string
 ---@param items gg.ui.MenuItem[]
-function M.menu(title, items)
-  if #items == 0 then
-    vim.notify("gg.ui: no actions available", vim.log.levels.INFO)
-    return
-  end
-  M.select(items, {
-    prompt = title,
-    format_item = function(item)
-      return item.label
-    end,
-  }, function(item)
-    if not item then
-      return
-    end
-    if item.confirm then
-      M.ask(item.confirm, item.run)
-    else
-      item.run()
-    end
-  end)
+---@param area? gg.ui.Area where the screen is
+function M.menu(title, items, area)
+  menu.open({
+    title = title,
+    area = area,
+    sections = {
+      {
+        entries = vim.tbl_map(function(item)
+          return {
+            key = item.key,
+            desc = item.label,
+            enabled = true,
+            keys = {
+              {
+                item.key,
+                function()
+                  if item.confirm then
+                    return M.ask(item.confirm, item.run)
+                  end
+                  item.run()
+                end,
+              },
+            },
+          }
+        end, items),
+      },
+    },
+  })
 end
 
 return M

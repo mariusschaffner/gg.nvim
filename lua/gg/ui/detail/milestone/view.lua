@@ -37,10 +37,11 @@ M.TABS = {
 M.ACTIONS = {
   {
     key = "edit",
+    menu = "Edit",
     tab = "description",
     desc = "Edit the description",
     hint = function(v)
-      return v:_editable() and "Edit" or nil
+      return v:_editable() and "Description" or nil
     end,
     run = function(v)
       v:edit_description()
@@ -48,27 +49,34 @@ M.ACTIONS = {
   },
   {
     key = "edit_title",
-    desc = "Edit the title",
+    menu = "Edit",
+    desc = "Title",
+    hint = "Title",
     run = function(v)
       v:edit_field("title")
     end,
   },
   {
     key = "edit_start_date",
-    desc = "Edit the start date",
+    menu = "Edit",
+    desc = "Start date",
+    hint = "Start date",
     run = function(v)
       v:edit_field("start_date")
     end,
   },
   {
     key = "edit_due_date",
-    desc = "Edit the due date",
+    menu = "Edit",
+    desc = "Due date",
+    hint = "Due date",
     run = function(v)
       v:edit_field("due_date")
     end,
   },
   {
     key = "actions",
+    hint = "Actions…",
     desc = "Actions",
     run = function(v)
       v:actions()
@@ -288,6 +296,7 @@ function View:actions()
   local event = closed and "activate" or "close"
   confirm.menu("Milestone %" .. tostring(self.milestone.id), {
     {
+      key = closed and "o" or "c",
       label = closed and "Reopen milestone" or "Close milestone",
       run = function()
         edit.run({

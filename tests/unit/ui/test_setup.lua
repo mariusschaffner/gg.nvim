@@ -21,7 +21,7 @@ T["config: defaults and merge"] = function()
   eq({ c.pipeline_refresh_ms, c.pipeline_detail_poll_ms, c.job_log_poll_ms, c.keymaps.inspect_pipeline }, { 10000, 4000, 1500, "i" })
   eq({ c.keymaps.close_all, c.keymaps.detail_next_tab, c.keymaps.open_item, c.keymaps.goto_milestone }, { "Q", "<Tab>", { "i", "<CR>" }, "gm" })
   -- editing keys and merge defaults
-  eq({ c.keymaps.edit_title, c.keymaps.edit_labels, c.keymaps.submit, c.keymaps.actions, c.keymaps.retry_pipeline }, { "gt", "gl", "<C-s>", "A", "gR" })
+  eq({ c.keymaps.edit_title, c.keymaps.edit_labels, c.keymaps.submit, c.keymaps.actions, c.keymaps.retry_pipeline }, { "et", "el", "<C-s>", "a", "gR" })
   eq({ c.merge_squash, c.merge_delete_source_branch }, { nil, nil })
   eq(c.confirm_close, true)
   -- creation popups

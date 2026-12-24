@@ -6,6 +6,7 @@ local date = require("gg.ui.lib.date")
 local detail = require("gg.ui.detail")
 local edits = require("gg.ui.detail.edits")
 local chooser = require("gg.ui.components.select")
+local actions_menu = require("tests.support.menu")
 local sel = require("tests.support.select")
 local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
@@ -84,8 +85,10 @@ local function choose(key, label, answer)
     cb(answer or "y")
   end
   keys(key)
-  local offered = sel.offered()
-  sel.choose(label)
+  local offered = vim.tbl_map(function(e)
+    return e:match("^%S+ (.*)$")
+  end, actions_menu.offered())
+  actions_menu.choose(label)
   return offered
 end
 
@@ -126,8 +129,8 @@ T["milestone: gt, gd over the strip, A close; hints in the header border"] = fun
   local hfoot = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(g.members.header.win).footer))
-  eq(hfoot, " [gs] Start • [gd] Due ")
-  keys("gt")
+  eq(hfoot, " [es] Start • [ed] Due ")
+  keys("et")
   overlay_set("2026.11 Patches")
   keys("<C-s>")
   H.wait_for(function()
@@ -135,7 +138,7 @@ T["milestone: gt, gd over the strip, A close; hints in the header border"] = fun
   end)
   eq(fake:last().json, { title = "2026.11 Patches" })
   -- the due date overlay sits on the date label of the strip
-  keys("gd")
+  keys("ed")
   local ow = overlay_set("2026-11-27")
   local pos = vim.api.nvim_win_get_config(ow)
   local hdr = vim.api.nvim_win_get_position(g.members.header.win)
@@ -150,13 +153,13 @@ T["milestone: gt, gd over the strip, A close; hints in the header border"] = fun
   end)
   eq(fake:last().json.due_date, "2026-11-27")
   -- an empty title is refused
-  keys("gt")
+  keys("et")
   overlay_set("")
   keys("<C-s>")
   eq(last_note(), "gg.ui: Title cannot be empty")
   keys("<Esc>")
   -- A: close
-  eq(choose("A", "Close milestone"), { "Close milestone" })
+  eq(choose("a", "Close milestone"), { "Close milestone" })
   H.wait_for(function()
     return lines(g.members.header.buf)[2]:find("Closed", 1, true) ~= nil
   end)
@@ -211,15 +214,15 @@ T["merge request: field keys in the sidebar; gr, gB, gb"] = function()
     X.mr_write("PUT", "", { remove_source_branch = true }, { should_remove_source_branch = true }),
   })
   local side = table.concat(lines(g.members.sidebar.buf), "\n")
-  for _, k in ipairs({ "[gB]", "[ga]", "[gr]", "[gl]", "[gM]", "[gb]" }) do
+  for _, k in ipairs({ "[eb]", "[ea]", "[er]", "[el]", "[em]", "[ex]" }) do
     eq(side:find(k, 1, true) ~= nil, true)
   end
   local foot = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, vim.api.nvim_win_get_config(g.members.content.win).footer))
-  eq(foot, " [i] Edit ")
+  eq(foot, " [i] Description • [e] Edit… • [a] Actions… • [?] Help ")
   -- reviewers: the requested ones are seeded
-  keys("gr")
+  keys("er")
   local ow = sel.wait()
   eq(vim.api.nvim_win_get_config(ow).title[1][1], " Reviewers ")
   local raw, ticked = sel.offered(nil, true), {}
@@ -248,7 +251,7 @@ T["merge request: field keys in the sidebar; gr, gB, gb"] = function()
   H.wait_for(function()
     return vim.api.nvim_get_current_win() == g.members.content.win
   end)
-  keys("gB")
+  keys("eb")
   eq(vim.api.nvim_win_get_config((sel.wait())).title[1][1], " Target branch ")
   H.wait_for(function()
     return sel.offered()[1] ~= "Loading…"
@@ -260,7 +263,7 @@ T["merge request: field keys in the sidebar; gr, gB, gb"] = function()
   end)
   -- delete the source branch: off since the last update, so on
   eq(table.concat(lines(g.members.sidebar.buf), "\n"):find("○ Delete source branch", 1, true) ~= nil, true)
-  keys("gb")
+  keys("ex")
   H.wait_for(function()
     return last_note() == "gg.ui: The source branch will be deleted on merge"
   end)
@@ -273,11 +276,11 @@ T["merge request: A offers what applies; merge asks first"] = function()
     X.mr_write("PUT", "/merge", { squash = true, should_remove_source_branch = true }, { state = "merged" }),
   })
   -- user-1 (you) has approved in the fixture: revoke instead of approve
-  local offered = choose("A", "Merge (squash), delete the source branch", "n")
+  local offered = choose("a", "Merge (squash), delete the source branch", "n")
   eq(offered, { "Revoke approval", "Merge (squash), delete the source branch", "Mark as draft", "Close", "Check out locally (mr-88)" })
   H.flush(30)
   eq(written(fake), nil) -- answered "n": nothing sent
-  choose("A", "Merge (squash), delete the source branch", "y")
+  choose("a", "Merge (squash), delete the source branch", "y")
   H.wait_for(function()
     return lines(g.members.header.buf)[2]:find("Merged", 1, true) ~= nil
   end)
@@ -302,7 +305,7 @@ T["merge request: approve and errors are reported"] = function()
   H.wait_for(function()
     return table.concat(lines(g.members.sidebar.buf), "\n"):find("pending", 1, true) ~= nil
   end)
-  eq(choose("A", "Approve")[1], "Approve")
+  eq(choose("a", "Approve")[1], "Approve")
   H.wait_for(function()
     return last_note() and last_note():find("failed", 1, true) ~= nil
   end)
@@ -335,7 +338,7 @@ T["issue: A closes and the picker below refreshes"] = function()
   H.wait_for(function()
     return lines(g.members.content.buf)[2] == " Rotate the credentials of the state backend."
   end)
-  choose("A", "Close issue")
+  choose("a", "Close issue")
   H.wait_for(function()
     return lines(g.members.header.buf)[2]:find("Closed", 1, true) ~= nil
   end)

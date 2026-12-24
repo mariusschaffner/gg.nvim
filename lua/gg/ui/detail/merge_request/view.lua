@@ -39,10 +39,18 @@ M.TABS = {
   { key = "pipelines", label = "Pipelines" },
 }
 
+-- what can be changed after it was closed
+local ALWAYS = { labels = true, milestone = true }
+
 local function editor(key, field)
+  local label = field:sub(1, 1):upper() .. field:sub(2):gsub("_", " ")
   return {
     key = key,
-    desc = "Edit " .. field,
+    menu = "Edit",
+    desc = label,
+    hint = function(v)
+      return (ALWAYS[field] or v:_open()) and label or nil
+    end,
     run = function(v)
       v:edit_field(field)
     end,
@@ -62,10 +70,11 @@ M.ACTIONS = {
   },
   {
     key = "edit",
+    menu = "Edit",
     tab = "description",
     desc = "Edit the description",
     hint = function(v)
-      return v:_open() and "Edit" or nil
+      return v:_open() and "Description" or nil
     end,
     run = function(v)
       v:edit_description()
@@ -87,6 +96,7 @@ M.ACTIONS = {
   editor("edit_target_branch", "target_branch"),
   {
     key = "toggle_delete_branch",
+    menu = "Edit",
     desc = "Toggle deleting the source branch",
     run = function(v)
       v:toggle_delete_branch()
@@ -94,6 +104,7 @@ M.ACTIONS = {
   },
   {
     key = "actions",
+    hint = "Actions…",
     desc = "Actions",
     run = function(v)
       v:actions()
@@ -387,7 +398,7 @@ function View:edit_field(name)
   if not self.full then
     return edit.refuse("Still loading the merge request")
   end
-  if name ~= "labels" and name ~= "milestone" and not self:_open() then
+  if not ALWAYS[name] and not self:_open() then
     return self:_not_open()
   end
   local function with(extra)
@@ -538,7 +549,7 @@ function View:actions()
   local items = {}
   for _, a in ipairs(avail.actions) do
     if a == "approve" then
-      table.insert(items, { label = "Approve", run = function()
+      table.insert(items, { key = "a", label = "Approve", run = function()
         self:_action("approval", "Approving…", "Approved", function()
           return gg.reviews.approve(self:_args())
         end, function()
@@ -546,7 +557,7 @@ function View:actions()
         end)
       end })
     elseif a == "unapprove" then
-      table.insert(items, { label = "Revoke approval", run = function()
+      table.insert(items, { key = "u", label = "Revoke approval", run = function()
         self:_action("approval", "Revoking the approval…", "Approval revoked", function()
           return gg.reviews.unapprove(self:_args())
         end, function()
@@ -556,7 +567,7 @@ function View:actions()
     elseif a == "merge" then
       local squash, delete = self:_merge_options()
       table.insert(items, {
-        label = ("Merge%s%s"):format(squash and " (squash)" or "", delete and ", delete the source branch" or ""),
+        key = "m", label = ("Merge%s%s"):format(squash and " (squash)" or "", delete and ", delete the source branch" or ""),
         confirm = ("Merge %s into %s?"):format(ref, mr.target_branch or "the target branch"),
         run = function()
           self:_action("merge", "Merging…", "Merged", function()
@@ -569,19 +580,19 @@ function View:actions()
       })
     elseif a == "ready" or a == "draft" then
       local draft = a == "draft"
-      table.insert(items, { label = draft and "Mark as draft" or "Mark as ready", run = function()
+      table.insert(items, { key = draft and "d" or "r", label = draft and "Mark as draft" or "Mark as ready", run = function()
         self:_action("draft", draft and "Marking as draft…" or "Marking as ready…", draft and "Marked as draft" or "Marked as ready", function()
           return self:_update({ draft = draft })
         end, take)
       end })
     elseif a == "close" then
-      table.insert(items, { label = "Close", confirm = ("Close %s?"):format(ref), run = function()
+      table.insert(items, { key = "c", label = "Close", confirm = ("Close %s?"):format(ref), run = function()
         self:_action("state", "Closing…", "Closed", function()
           return self:_update({ state_event = "close" })
         end, take)
       end })
     elseif a == "reopen" then
-      table.insert(items, { label = "Reopen", run = function()
+      table.insert(items, { key = "o", label = "Reopen", run = function()
         self:_action("state", "Reopening…", "Reopened", function()
           return self:_update({ state_event = "reopen" })
         end, take)
@@ -591,7 +602,7 @@ function View:actions()
   -- a merge request of the same project (a fork's branch is rebased there)
   if mr.state == "opened" and mr.target_branch and require("gg.ui.git.gitlab").checkout_plan(mr, "origin").track then
     local rebase_item = {
-      label = ("Rebase locally onto %s"):format(mr.target_branch),
+      key = "b", label = ("Rebase locally onto %s"):format(mr.target_branch),
       run = function()
         require("gg.ui.git.gitlab").rebase_locally(mr, self.ctx.host, mr.project or self.project, {
           stack = self.ctx.stack,
@@ -611,7 +622,7 @@ function View:actions()
   end
   if mr.state == "opened" then
     table.insert(items, {
-      label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),
+      key = "k", label = ("Check out locally (%s)"):format(require("gg.ui.git.gitlab").checkout_plan(mr, "origin").branch),
       run = function()
         require("gg.ui.git.gitlab").checkout(mr, self.ctx.host, mr.project or self.project, {
           alive = function()
@@ -621,7 +632,7 @@ function View:actions()
       end,
     })
   end
-  confirm.menu("Merge request " .. ref, items)
+  confirm.menu("Merge request " .. ref, items, self.h:area())
 end
 
 -- the pipelines table in the Pipelines tab

@@ -3,6 +3,7 @@
 -- temporary repositories.
 local H = require("tests.helpers")
 local compare = require("gg.ui.git.compare")
+local actions_menu = require("tests.support.menu")
 local config = require("gg.ui.config")
 local stack = require("gg.ui.runtime.stack")
 local eq = MiniTest.expect.equality
@@ -293,7 +294,7 @@ T["branches: d compares a branch with the current one, since their merge base"] 
     return v.data.status == "ready"
   end)
   v.h:set_cursor(row_of(v, "  topic"))
-  keys("d")
+  keys("dc")
   files_shown("2 commits on topic that main does not have")
   eq(shows("topic  compared with main"), true)
   eq(shows("t1.txt") and shows("t2.txt"), true)
@@ -313,13 +314,20 @@ T["log: m marks a commit, m on another diffs the two"] = function()
   end)
   -- mark the older one first: the order on screen decides the sides
   v.h:set_cursor(row_of(v, " c2"))
-  keys("m")
+  keys("dm")
   eq(notices[#notices].msg:find("Marked ", 1, true) ~= nil, true)
   eq(vim.startswith(lines(v.h:buf("main"))[row_of(v, " c2")], "▌"), true)
-  eq(v:hints("commit")[3].desc, "Unmark")
+  -- the menu says what the key does here
+  local function mark_label()
+    keys("d")
+    local first = actions_menu.offered()[1]
+    keys("q")
+    return first
+  end
+  eq(mark_label(), "m Unmark")
   v.h:set_cursor(row_of(v, " c4"))
-  eq(v:hints("commit")[3].desc, "Compare with " .. v.data.marked.short_sha)
-  keys("m")
+  eq(mark_label(), "m Compare with " .. v.data.marked.short_sha)
+  keys("dm")
   loaded("the selected commits")
   eq(shows("b.txt") and shows("c.txt") and shows("d.txt"), true)
   eq(shows("a.txt"), false)
@@ -327,7 +335,7 @@ T["log: m marks a commit, m on another diffs the two"] = function()
   -- m twice on one commit: unmarked
   keys("q")
   v.h:set_cursor(row_of(v, " c3"))
-  keys("mm")
+  keys("dmdm")
   eq(v.data.marked, nil)
 end
 
@@ -353,7 +361,7 @@ T["branches: D compares a branch with one picked from a list"] = function()
     cb("v1")
   end
   v.h:set_cursor(row_of(v, "● main"))
-  keys("D")
+  keys("dw")
   confirm.select = select
   eq(vim.tbl_contains(offered, "topic") and vim.tbl_contains(offered, "v1"), true)
   eq(vim.tbl_contains(offered, "main"), false)

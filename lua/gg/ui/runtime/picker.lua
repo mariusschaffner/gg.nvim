@@ -13,6 +13,7 @@ local float = require("gg.ui.components.float")
 local float_group = require("gg.ui.components.float_group")
 local hint = require("gg.ui.lib.hint")
 local keymap = require("gg.ui.lib.keymap")
+local keys_of = require("gg.ui.runtime.keys")
 local layout = require("gg.ui.components.layout")
 local list_buffer = require("gg.ui.components.list_buffer")
 local project = require("gg.ui.project")
@@ -269,15 +270,10 @@ function Picker:activate(view)
   for _, lhs in ipairs(self._view_maps) do
     pcall(vim.keymap.del, "n", lhs, { buffer = buf })
   end
-  self._view_maps = {}
   self.active = view
   self:add(view)
-  for _, m in ipairs(view:keymaps()) do
-    for _, lhs in ipairs(keymap.list(m[1])) do
-      vim.keymap.set("n", lhs, m[2], { buffer = buf, nowait = true, silent = true, desc = m[3] })
-      table.insert(self._view_maps, lhs)
-    end
-  end
+  local set = view:key_set()
+  self._view_maps = keys_of.bind(self:key_context(), buf, set.list, set.view)
   if view.filetype and vim.bo[buf].filetype ~= view.filetype then
     vim.bo[buf].filetype = view.filetype
   end
@@ -386,33 +382,65 @@ function Picker:focus_table()
   self.group:focus("table")
 end
 
+-- a key every table has, last in the help
+local function shared(key, desc, run, when)
+  return { key = key, desc = desc, section = "Screen", run = run, when = when }
+end
+
+local function on_active(method, ...)
+  local args = { ... }
+  return function(p)
+    if p.active then
+      p.active[method](p.active, unpack(args))
+    end
+  end
+end
+
+local function has_tabs(p)
+  return p.active and p.active.def.tabs
+end
+
+---@type gg.ui.Action[]
+M.SHARED = {
+  shared("focus_filter", "Filter", function(p)
+    p:focus_filter()
+  end),
+  shared("next_tab", "Next state", on_active("switch_tab", 1), has_tabs),
+  shared("prev_tab", "Previous state", on_active("switch_tab", -1), has_tabs),
+  shared("next_view", "Next table", function(p)
+    p:cycle(1)
+  end),
+  shared("prev_view", "Previous table", function(p)
+    p:cycle(-1)
+  end),
+  shared("refresh", "Reload", on_active("load")),
+  shared("close", "Close", function(p)
+    p.stack:quit()
+  end),
+  keys_of.help_action(function(p)
+    return p:key_context()
+  end),
+}
+
+--- What the menus and the help of the table need.
+---@return gg.ui.KeyContext
+function Picker:key_context()
+  return {
+    keys = self.keys,
+    title = function()
+      return self.active and self.active.def.noun or "table"
+    end,
+    sets = function()
+      return { self.active and self.active:key_set() or { list = {} }, { list = M.SHARED, view = self } }
+    end,
+  }
+end
+
 ---@private
 function Picker:_keymaps()
   local k = self.keys
-  local tb, fb = self.table_float.buf, self.filter_float.buf
-  local function on_active(method, ...)
-    local args = { ... }
-    return function()
-      if self.active then
-        self.active[method](self.active, unpack(args))
-      end
-    end
-  end
-  map(tb, "n", k.focus_filter, function()
-    self:focus_filter()
-  end, "Filter")
-  map(tb, "n", k.next_tab, on_active("switch_tab", 1), "Next tab")
-  map(tb, "n", k.prev_tab, on_active("switch_tab", -1), "Previous tab")
-  map(tb, "n", k.refresh, on_active("load"), "Reload")
-  map(tb, "n", k.close, function()
-    self.stack:quit()
-  end, "Close")
-  map(tb, "n", k.next_view, function()
-    self:cycle(1)
-  end, "Next view")
-  map(tb, "n", k.prev_view, function()
-    self:cycle(-1)
-  end, "Previous view")
+  local fb = self.filter_float.buf
+  keys_of.bind(self:key_context(), self.table_float.buf, M.SHARED, self)
   map(fb, { "i", "n" }, k.filter_submit, function()
     self:focus_table()
   end, "Back to the table")

@@ -203,6 +203,34 @@ function M.open(spec)
   return { win = win, buf = buf }
 end
 
+--- Write a document into a buffer: lines, highlights, whole-line backgrounds.
+---@param buf integer
+---@param d gg.ui.Doc
+---@param ns? integer
+function M.write(buf, d, ns)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  ns = ns or vim.api.nvim_create_namespace("gg.ui.doc")
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, d.lines)
+  vim.bo[buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, h in ipairs(d.line_hls) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, h.row, 0, { line_hl_group = h.hl, priority = 10 })
+  end
+  for _, m in ipairs(d.marks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, m.row, m.col, {
+      end_row = m.end_row,
+      end_col = m.end_col,
+      hl_group = m.hl,
+      hl_eol = m.hl_eol,
+      priority = m.priority or 100,
+      strict = false,
+    })
+  end
+end
+
 --- Move/resize a float and optionally change its title or footer.
 ---@param win integer
 ---@param rect gg.ui.Rect

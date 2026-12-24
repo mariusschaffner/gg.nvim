@@ -22,6 +22,7 @@ local header = require("gg.ui.detail.header")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
 local host = require("gg.ui.runtime.host")
+local keys_of = require("gg.ui.runtime.keys")
 local layout = require("gg.ui.components.layout")
 local log_model = require("gg.ui.detail.pipeline.log_model")
 local status = require("gg.ui.detail.pipeline.status")
@@ -329,11 +330,11 @@ function View:_set_mode(mode)
   for _, lhs in ipairs(self._mapped or {}) do
     pcall(vim.keymap.del, "n", lhs, { buffer = self.buf })
   end
-  self.mode, self._mapped = mode, {}
-  for _, m in ipairs(actions.maps(self:_mode_actions(), self, self.h.keys)) do
-    vim.keymap.set("n", m.lhs, m.fn, { buffer = self.buf, nowait = true, silent = true, desc = m.desc })
-    table.insert(self._mapped, m.lhs)
-  end
+  self.mode = mode
+  local list = self:_mode_actions()
+  self.mode_keys = self.mode_keys or self.h:add_keys({ list = list, view = self })
+  self.mode_keys.list = list
+  self._mapped = keys_of.bind(self.h:key_context(), self.buf, list, self)
   self:render_header()
   self:_log_chrome()
 end

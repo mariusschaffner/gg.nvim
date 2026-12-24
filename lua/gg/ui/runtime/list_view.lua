@@ -19,6 +19,7 @@
 local actions = require("gg.ui.runtime.actions")
 local highlights = require("gg.ui.highlights")
 local hint = require("gg.ui.lib.hint")
+local keymap = require("gg.ui.lib.keymap")
 local store = require("gg.ui.runtime.store")
 local streams = require("gg.ui.components.streams")
 
@@ -433,6 +434,10 @@ end
 ---@return string|gg.ui.Chunk[]
 function List:footer()
   local hints = actions.hints(self.def.actions, self, self.keys)
+  local help = keymap.first(self.keys.help)
+  if help and #hints > 0 then
+    table.insert(hints, { key = help, desc = "Help" })
+  end
   return #hints > 0 and hint.chunks(hints) or " "
 end
 
@@ -444,12 +449,10 @@ end
 
 -- What the user does --------------------------------------------------------------
 
---- The view's own table keymaps (the shell maps the shared ones).
----@return { [1]: string, [2]: fun(), [3]: string }[]
-function List:keymaps()
-  return vim.tbl_map(function(m)
-    return { m.lhs, m.fn, m.desc }
-  end, actions.maps(self.def.actions, self, self.keys))
+--- The view's own keys, for the shell to map (it has the shared ones).
+---@return gg.ui.ActionSet
+function List:key_set()
+  return { list = self.def.actions, view = self }
 end
 
 --- The row under the cursor and its line.

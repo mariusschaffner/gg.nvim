@@ -27,6 +27,7 @@ local keymap = require("gg.ui.lib.keymap")
 local operation = require("gg.ui.git.operation")
 local progress = require("gg.ui.git.operation.progress")
 local rebase = require("gg.ui.git.rebase")
+local ref = require("gg.ui.git.ref")
 local remote = require("gg.ui.git.remote")
 local render = require("gg.ui.git.status.render")
 local source = require("gg.ui.git.source")
@@ -67,11 +68,14 @@ end
 
 local VERB = { stage = "Stage", unstage = "Unstage", discard = "Discard" }
 
--- the action that calls `method` with `arg`
-local function call(key, desc, method, arg)
+-- the action that calls `method` with `arg`; one with a `menu` says there
+-- with `hint` whether it does something on this row
+local function call(key, desc, method, arg, menu, hint)
   return {
     key = key,
     desc = desc,
+    menu = menu,
+    hint = hint,
     run = function(v)
       v[method](v, arg)
     end,
@@ -91,6 +95,19 @@ local function change(key, action)
       v:apply_lines(action, first, last)
     end,
   }
+end
+
+local function stash(key, desc, method, arg, label)
+  return call(key, desc, method, arg, "Stash", function(_, where)
+    return where == "item:stashes" and label or nil
+  end)
+end
+
+-- the branch's things on GitLab, when the repository has a project there
+local function on_gitlab(label)
+  return function(v)
+    return v.target and label or nil
+  end
 end
 
 --- The keys. Which of them the footer shows, and what they are called
@@ -117,11 +134,21 @@ M.ACTIONS = {
     end,
   },
   call("open_file", "Edit the file", "edit_file"),
-  call("git_commit", "Commit", "commit", false),
-  call("git_amend", "Amend the last commit", "commit", true),
+  call("git_commit", "Commit", "commit", false, "Commit", function(v)
+    local op = v.data.op
+    if op then
+      return op.kind == "merge" and "Commit the merge" or "Continue the " .. (progress.NOUN[op.kind] or op.kind)
+    end
+    return model.staged_count(v.data.sections) > 0 and "Commit" or nil
+  end),
+  call("git_amend", "Amend the last commit", "commit", true, "Commit", "Amend the last commit"),
   {
     key = "git_stash",
+    menu = "Stash",
     desc = "Stash: the file, the section, or every change",
+    hint = function(v)
+      return not model.clean(v.data.sections) and "Stash" or nil
+    end,
     visual_desc = "Stash the selected files",
     run = function(v)
       v:stash()
@@ -130,23 +157,28 @@ M.ACTIONS = {
       v:stash(first, last)
     end,
   },
-  call("git_new_branch", "A new branch from the stash", "branch_stash"),
-  call("git_stash_apply", "Apply the stash", "apply_stash", false),
-  call("git_stash_pop", "Pop the stash", "apply_stash", true),
-  call("git_branches", "Branches", "branches"),
+  stash("git_stash_apply", "Apply the stash", "apply_stash", false, "Apply"),
+  stash("git_stash_pop", "Pop the stash", "apply_stash", true, "Pop"),
+  stash("git_stash_drop", "Drop the stash", "drop_under", nil, "Drop"),
+  stash("git_stash_rename", "Rename the stash", "rename_stash", nil, "Rename"),
+  stash("git_stash_branch", "A new branch from the stash", "branch_stash", nil, "New branch from it"),
+  call("git_branches", "The branches", "branches", nil, "Branch", "All branches"),
+  call("git_new_branch", "A new branch from HEAD", "new_branch", nil, "Branch", "New branch"),
   call("git_log", "Log", "log"),
   call("git_blame", "Blame the file", "blame"),
   call("git_fetch", "Fetch", "fetch"),
   call("git_pull", "Pull", "pull"),
   call("git_push", "Push", "push"),
-  call("git_mr", "The branch's merge request", "_mr", false),
-  call("git_browse", "The merge request in the browser", "_mr", true),
-  call("git_pipeline", "The branch's pipeline", "_pipeline"),
-  -- rebasing a commit is the log's (`l`): here `r` only renames a stash
-  call("git_rebase", "Rename the stash", "rename_stash"),
+  call("git_mr", "The branch's merge request", "_mr", false, "GitLab", on_gitlab("Merge request")),
+  call("git_pipeline", "The branch's pipeline", "_pipeline", nil, "GitLab", on_gitlab("Pipeline")),
+  call("git_browse", "The merge request in the browser", "_mr", true, "GitLab", on_gitlab("In the browser")),
+  -- rebasing from a commit is the log's (`l`)
+  call("git_rebase_onto", "Rebase the branch onto another", "rebase_onto", nil, "Rebase", "Onto…"),
   {
     key = "git_rebase_undo",
+    menu = "Rebase",
     desc = "Undo the last rebase",
+    hint = "Undo the last rebase",
     run = function(v)
       rebase.undo(v:_rebase_ctx())
     end,
@@ -187,7 +219,12 @@ function M.open(ctx)
   self.h.scope:on_resume(function()
     self:load()
   end)
-  self.h:actions(M.ACTIONS, self, { footer = false })
+  self.h:actions(M.ACTIONS, self, {
+    footer = false,
+    where = function()
+      return self:_context()
+    end,
+  })
   self:_watch()
   self:render()
   self:load()
@@ -441,17 +478,17 @@ function View:hints(context)
   context = context or self:_context()
   local kind, section = context:match("^(%w+):?(%w*)$")
   local wanted = {}
-  local function add(key, desc)
-    table.insert(wanted, { key, desc })
+  local function add(key, desc, full)
+    table.insert(wanted, { key, desc, full = full })
   end
   local function hints()
-    return actions.pick(M.ACTIONS, self.h.keys, wanted)
+    return self.h:with_help(actions.pick(M.ACTIONS, self.h.keys, wanted))
   end
   local files = section == "untracked" or section == "unstaged" or section == "staged"
   local op = self.data.op
   local busy = op ~= nil
   if section == "operation" then
-    add("git_commit", op and op.kind == "merge" and "Commit the merge" or "Continue")
+    add("git_commit", op and op.kind == "merge" and "Commit the merge" or "Continue", true)
     if not (op and op.kind == "merge") then
       add("git_stage", "Skip")
     end
@@ -485,13 +522,9 @@ function View:hints(context)
   elseif section == "stashes" then
     add("open_item", "Diff")
     add("git_stash_apply", "Apply")
-    add("git_stash_pop", "Pop")
     add("git_discard", "Drop")
-    add("git_new_branch", "Branch")
-    add("git_rebase", "Rename")
   elseif section == "commits" then
     add("open_item", "Diff")
-    add("V", "Select to compare")
     add("git_log", "Log")
     if self.target then
       add("git_mr", "Merge request")
@@ -521,13 +554,12 @@ function View:hints(context)
       add("git_discard", "Discard hunk")
     end
     if section ~= "untracked" then
-      add("V", "Select lines")
     end
     add("git_inline_diff", "Hide diff")
     add("open_file", "Edit here")
   end
   if busy then
-    add("git_commit", op.kind == "merge" and "Commit the merge" or "Continue")
+    add("git_commit", op.kind == "merge" and "Commit the merge" or "Continue", true)
   elseif model.staged_count(self.data.sections) > 0 then
     add("git_commit", "Commit")
   end
@@ -1275,6 +1307,35 @@ function View:_remote()
       return self:_alive()
     end,
   }
+end
+
+--- `bn`: a new branch from HEAD, and switch to it (asks for the name).
+function View:new_branch()
+  confirm.input({ prompt = "New branch: " }, function(name)
+    name = name and vim.trim(name) or ""
+    if name ~= "" then
+      self:_change("Branch", function()
+        return git.refs.create(self.root, name, { switch = true })
+      end, "Switched to a new branch " .. name)
+    end
+  end)
+end
+
+--- `ro`: the rebase editor, the current branch onto one picked from a list.
+function View:rebase_onto()
+  ref.pick(self.h.scope, self.root, "Rebase onto", function(r)
+    return r.current == true
+  end, function(name)
+    rebase.onto(self:_rebase_ctx(), name)
+  end)
+end
+
+--- `Zd`: drop the stash under the cursor.
+function View:drop_under()
+  local s = self:_stash_under()
+  if s then
+    self:drop_stash(s)
+  end
 end
 
 --- `f`: fetch.

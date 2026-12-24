@@ -81,7 +81,7 @@ T["gb creates a branch named after the issue from the branch picked"] = function
     default = opts.default
     cb(opts.default)
   end
-  keys("gb")
+  keys("cb")
   local prompt_win = sel.wait()
   eq(vim.api.nvim_win_get_config(prompt_win).title[1][1], " Create branch from ")
   local offered = sel.offered()
@@ -93,7 +93,7 @@ T["gb creates a branch named after the issue from the branch picked"] = function
   eq(default, "214-rotate-terraform-state-backend-credentials")
   eq(notes[#notes][1], "gg.ui: Branch created: 214-rotate-terraform-state-backend-credentials (from main)")
   -- a second branch is refused
-  keys("gb")
+  keys("cb")
   eq(notes[#notes][1], "gg.ui: A branch is already linked: 214-rotate-terraform-state-backend-credentials")
   _ = fake
 end
@@ -117,7 +117,7 @@ T["gP opens the new merge request popup for the issue; <C-s> creates it and show
     },
   })
   local g, fake = open(responses)
-  keys("gP")
+  keys("cm")
   H.wait_for(function()
     return s:depth() == 2 and s:top().group.members.field_target ~= nil
   end)

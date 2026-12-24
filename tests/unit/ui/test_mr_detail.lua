@@ -41,6 +41,12 @@ local T = MiniTest.new_set({
   },
 })
 
+local function footer_of(win)
+  return table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, vim.api.nvim_win_get_config(win).footer or {}))
+end
+
 local function gate_states(r)
   return vim.tbl_map(function(g)
     return g.key .. ":" .. g.state
@@ -220,9 +226,9 @@ T["view: header strip, sidebar, description cards"] = function()
   eq(vim.endswith(c[5], "WF:Review "), true)
   eq(vim.startswith(c[6], "  ● #211  WinRM over HTTPS"), true)
   -- a merged merge request cannot be edited: no [i] Edit, no field keys
-  eq(vim.api.nvim_win_get_config(g.members.content.win).footer, nil)
-  eq(side:find("[ga]", 1, true), nil)
-  eq(side:find("[gl]", 1, true) ~= nil, true) -- labels and milestone stay editable
+  eq(footer_of(g.members.content.win), " [e] Edit… • [a] Actions… • [?] Help ")
+  eq(side:find("[ea]", 1, true), nil)
+  eq(side:find("[el]", 1, true) ~= nil, true) -- labels and milestone stay editable
   -- <CR> on a card opens the issue
   local got
   local real = detail.issue
@@ -251,8 +257,8 @@ T["view: Changes, Commits, Activity tabs"] = function()
   end)
   local a = lines(vim.api.nvim_win_get_buf(win))
   eq(a[7]:find("⎇ package.json:27  ✓ resolved thread", 1, true) ~= nil, true)
-  -- no key hints under the activity, and no footer breaking the border
-  eq(vim.api.nvim_win_get_config(win).footer, nil)
+  -- the activity shows its own keys; the footer only what every tab has
+  eq(footer_of(win), " [e] Edit… • [a] Actions… • [?] Help ")
   keys("<Tab>")
   local c = lines(vim.api.nvim_win_get_buf(win))
   eq(c[3]:find("internal/commands/mr/view.go", 1, true) ~= nil, true)
@@ -260,7 +266,7 @@ T["view: Changes, Commits, Activity tabs"] = function()
   local cfoot = table.concat(vim.tbl_map(function(ch)
     return ch[1]
   end, vim.api.nvim_win_get_config(win).footer))
-  eq(cfoot, " [i] File • [gd] Review ")
+  eq(cfoot, " [i] File • [gd] Review • [e] Edit… • [a] Actions… • [?] Help ")
   -- a file opens the review on it; gd opens it from anywhere
   local opened = {}
   local real = detail.review
@@ -279,7 +285,7 @@ T["view: Changes, Commits, Activity tabs"] = function()
   local m = lines(vim.api.nvim_win_get_buf(win))
   eq(m[4], " │   return false on any stat error, not just missing")
   -- no hints and no type counts under the commits
-  eq(vim.api.nvim_win_get_config(win).footer, nil)
+  eq(footer_of(win), " [e] Edit… • [a] Actions… • [?] Help ")
   local title = table.concat(vim.tbl_map(function(ch)
     return ch[1]
   end, vim.api.nvim_win_get_config(win).title))
@@ -300,7 +306,7 @@ T["view: Pipelines tab is the pipelines table of this MR; i opens one; q stops i
   local footer = table.concat(vim.tbl_map(function(ch)
     return ch[1]
   end, vim.api.nvim_win_get_config(win).footer))
-  eq(footer, " [i] Pipeline ")
+  eq(footer, " [i] Pipeline • [e] Edit… • [a] Actions… • [?] Help ")
   for _, r in ipairs(fake:requests()) do
     if r.operation == "PipelinesListMr" then
       eq(r.variables.iid, tostring(X.MR_IID))

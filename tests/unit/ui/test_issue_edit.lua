@@ -148,7 +148,7 @@ T["i edits the description in place; <C-s> saves"] = function()
   eq(fake:last().json.description, "New text.\n- [ ] one")
   eq(last_note(), "gg.ui: Description updated")
   eq(vim.wo[win].winhighlight:find("GitlabDetailBorderEditing", 1, true), nil)
-  eq(footer(win), " [i] Edit ")
+  eq(footer(win), " [i] Description • [e] Edit… • [a] Actions… • [?] Help ")
 end
 
 T["<Esc> cancels the description edit; nothing is sent"] = function()
@@ -195,7 +195,7 @@ end
 
 T["gt edits the title over the header"] = function()
   local g, fake = open({ X.issue_put({ title = "A new title" }, { title = "A new title" }) })
-  keys("gt")
+  keys("et")
   local ow = overlay_set("A new title")
   local pos = vim.api.nvim_win_get_config(ow)
   local hdr = vim.api.nvim_win_get_position(g.members.header.win)
@@ -216,7 +216,7 @@ T["ga, gl, gM: chosen from a list over the field; payloads"] = function()
     X.issue_put({ milestone_id = 0 }, { milestone = vim.NIL }),
   })
   -- assignees: the members to tick, the current ones first and ticked
-  keys("ga")
+  keys("ea")
   local prompt_win, list_win = sel.wait()
   eq(table.concat(lines(g.members.sidebar.buf), "\n"):find("ASSIGNEE", 1, true) ~= nil, true)
   eq(vim.api.nvim_win_get_config(prompt_win).title[1][1], " Assignees ")
@@ -253,7 +253,7 @@ T["ga, gl, gM: chosen from a list over the field; payloads"] = function()
     return vim.api.nvim_get_current_win() == g.members.content.win
   end)
   fake:add({ X.issue_put({ assignee_ids = { 3, 1 } }, { assignees = { X.rest_user(3, "Cid Third"), X.rest_user(1, "Ann Example") } }) })
-  keys("ga")
+  keys("ea")
   prompt_win = sel.wait()
   vim.cmd("stopinsert")
   vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(prompt_win), 0, -1, false, { "user-1" })
@@ -267,13 +267,13 @@ T["ga, gl, gM: chosen from a list over the field; payloads"] = function()
     return vim.api.nvim_get_current_win() == g.members.content.win
   end)
   local sent = #fake:requests()
-  keys("ga")
+  keys("ea")
   sel.wait()
   sel.accept()
   eq(last_note(), "gg.ui: Assignees unchanged")
   eq(#fake:requests(), sent)
   -- labels: add / remove
-  keys("gl")
+  keys("el")
   eq(sel.offered(nil, true), { " " .. chooser.TICK .. " security", " " .. chooser.TICK .. " terraform", "   docs", "   WF:Doing" })
   sel.toggle("terraform")
   sel.toggle("docs")
@@ -286,7 +286,7 @@ T["ga, gl, gM: chosen from a list over the field; payloads"] = function()
   H.wait_for(function()
     return vim.api.nvim_get_current_win() == g.members.content.win
   end)
-  keys("gM")
+  keys("em")
   _, list_win = sel.wait()
   eq(sel.offered()[1], "No milestone")
   eq(vim.api.nvim_win_get_cursor(list_win)[1] > 1, true)
@@ -297,7 +297,7 @@ T["ga, gl, gM: chosen from a list over the field; payloads"] = function()
   eq(fake:last().json.milestone_id, 0)
   -- <Esc> dismisses the list; nothing is sent
   sent = #fake:requests()
-  keys("gl")
+  keys("el")
   sel.wait()
   sel.cancel()
   eq(vim.api.nvim_get_current_win(), g.members.content.win)
@@ -349,7 +349,7 @@ end
 
 T["gd edits the due date; a bad date is refused"] = function()
   local g, fake = open({ X.dates_update("2026-11-01", "2026-12-01") })
-  keys("gd")
+  keys("ed")
   local ow = overlay_set("someday")
   keys("<C-s>")
   eq(last_note(), "gg.ui: Not a date (YYYY-MM-DD): someday")
@@ -374,12 +374,12 @@ T["a closed issue refuses edits but labels"] = function()
   H.wait_for(function()
     return lines(g.members.header.buf)[2]:find("Closed", 1, true) ~= nil
   end)
-  keys("gt")
+  keys("et")
   eq(last_note(), "gg.ui: Issue is closed")
-  eq(footer(g.members.content.win), nil) -- no [i] Edit on a closed issue
+  eq(footer(g.members.content.win), " [e] Edit… • [a] Actions… • [?] Help ") -- no [i] on a closed issue
   local side = table.concat(lines(g.members.sidebar.buf), "\n")
-  eq(side:find("[ga]", 1, true), nil)
-  eq(side:find("[gl]", 1, true) ~= nil, true)
+  eq(side:find("[ea]", 1, true), nil)
+  eq(side:find("[el]", 1, true) ~= nil, true)
 end
 
 return T

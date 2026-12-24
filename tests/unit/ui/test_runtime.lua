@@ -183,7 +183,7 @@ T["actions: keys and hints come from one list"] = function()
   end
   eq(shown("row", "one"), { "i Do a", "h/l Move", "V Select" })
   view.ok = 1 -- anything true
-  eq(shown("row", "two"), { "i Do a", "h/l Move", "b v", "V Select", "c In two" })
+  eq(shown("row", "two"), { "c In two", "i Do a", "h/l Move", "b v", "V Select" }) -- the tab's own first
   eq(shown("other", "one"), { "i Do a", "h/l Move", "V Select" })
   local maps = actions.maps(list, view, keys)
   eq(
@@ -199,6 +199,143 @@ T["actions: keys and hints come from one list"] = function()
   eq(ran, { "v", "v", 1, 2, { 1, 2 } })
   eq(actions.pick(list, keys, { { "b", "Bee" }, { "off", "Off" }, { "V", "Lines" } }), { { key = "b", desc = "Bee" }, { key = "V", desc = "Lines" } })
   eq(pcall(actions.pick, list, keys, { { "nope", "x" } }), false)
+end
+
+T["actions: two-step keys are menus"] = function()
+  local ran, opened = {}, {}
+  local function act(key, hint, visual)
+    return {
+      key = key,
+      menu = "Rebase",
+      desc = key .. " it",
+      hint = hint,
+      run = function()
+        table.insert(ran, key)
+      end,
+      visual = visual,
+    }
+  end
+  local list = {
+    { key = "open", desc = "Open", hint = "Open", run = function() end },
+    act("reword", "Reword"),
+    act("drop", function(_, where)
+      return where == "row" and "Drop" or nil
+    end),
+    act("direct", "Direct"),
+    act("lines", nil, function(_, first, last)
+      table.insert(ran, { first, last })
+    end),
+  }
+  local keys = { open = "<CR>", reword = "rw", drop = { "rd", "x" }, direct = "w", lines = "r<C-l>" }
+  -- one hint for the menu, where its first action is
+  local function shown(where)
+    return vim.tbl_map(function(h)
+      return h.key .. " " .. h.desc
+    end, actions.hints(list, {}, keys, where))
+  end
+  eq(shown("row"), { "<CR> Open", "r Rebase…", "w Direct" })
+  eq(actions.pick(list, keys, { { "drop", "Drop" }, { "reword", "Reword" }, { "reword", "Now", full = true } }), { { key = "r", desc = "Rebase…" }, { key = "rw", desc = "Now" } })
+  -- its first key opens it, in normal and in visual mode; the rest is direct
+  local maps = actions.maps(list, {}, keys, function(...)
+    table.insert(opened, { ... })
+  end)
+  eq(
+    vim.tbl_map(function(m)
+      return m.lhs .. (m.visual and " x" or "") .. " " .. m.desc
+    end, maps),
+    { "<CR> Open", "r Rebase…", "x drop it", "w direct it", "r x Rebase…" }
+  )
+  maps[2].fn()
+  maps[5].fn(3, 5)
+  eq(opened, { { "r" }, { "r", 3, 5 } })
+  local set = { list = list, view = {}, where = function()
+    return "elsewhere"
+  end }
+  local title, entries = actions.menu({ set }, keys, "r")
+  eq(title, "Rebase")
+  eq(
+    vim.tbl_map(function(e)
+      return { e.key, e.desc, e.enabled }
+    end, entries),
+    { { "w", "Reword", true }, { "d", "drop it", false }, { "<C-l>", "lines it", true } }
+  )
+  entries[1].keys[1][2]()
+  local _, on_lines = actions.menu({ set }, keys, "r", { first = 3, last = 5 })
+  eq(#on_lines, 1)
+  on_lines[1].keys[1][2]()
+  eq(ran, { "reword", { 3, 5 } })
+  -- the help: every key, by menu
+  local help = vim.tbl_map(function(s)
+    return s.title .. ": " .. table.concat(vim.tbl_map(function(e)
+      return e.key
+    end, s.entries), " ")
+  end, actions.help({ set }, keys))
+  eq(help, { "Keys: <CR> w", "Rebase: rw rd r<C-l>" })
+end
+
+T["menu: two keys typed quickly work like one; help runs what is pressed"] = function()
+  local keys_of = require("gg.ui.runtime.keys")
+  local menu = require("gg.ui.components.menu")
+  local ran = {}
+  local function act(key, visual)
+    return {
+      key = key,
+      menu = key ~= "one" and "Rebase" or nil,
+      desc = key .. " it",
+      run = function()
+        table.insert(ran, key)
+      end,
+      visual = visual,
+    }
+  end
+  local view = {}
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "a", "b", "c" })
+  vim.api.nvim_win_set_buf(0, buf)
+  local win = vim.api.nvim_get_current_win()
+  local ctx = {
+    keys = { one = "o", reword = "rw", drop = "rd", help = "?" },
+    title = "test",
+  }
+  local list = { act("one"), act("reword"), act("drop", function(_, first, last)
+    table.insert(ran, { first, last })
+  end), keys_of.help_action(function()
+    return ctx
+  end) }
+  ctx.sets = function()
+    return { { list = list, view = view } }
+  end
+  keys_of.bind(ctx, buf, list, view)
+  local function press(k)
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(k, true, false, true), "x", false)
+  end
+  press("rw")
+  eq({ ran, menu.current(), vim.api.nvim_get_current_win() }, { { "reword" }, nil, win })
+  -- slowly: the menu is there in between, and any way out leaves it
+  press("r")
+  eq(menu.current().title, "Rebase")
+  eq(vim.bo.filetype, "gg_ui_menu")
+  press("<Esc>")
+  eq({ menu.current(), vim.api.nvim_get_current_win() }, { nil, win })
+  -- the selected lines
+  press("Vjrd")
+  eq(ran[2], { 1, 2 })
+  eq(vim.fn.mode(), "n")
+  -- the help: a direct key, and the way into a menu
+  press("?")
+  eq(menu.current().title, "Help · test")
+  press("o")
+  eq(ran[3], "one")
+  press("?rd")
+  eq(ran[4], "drop")
+  -- leaving the menu for another window closes it and stays there
+  press("r")
+  vim.cmd("noautocmd wincmd p")
+  vim.cmd("wincmd p")
+  vim.api.nvim_set_current_win(win)
+  H.flush()
+  eq({ menu.current(), vim.api.nvim_get_current_win() }, { nil, win })
+  vim.cmd("enew")
 end
 
 T["actions: every key a view names is an option"] = function()

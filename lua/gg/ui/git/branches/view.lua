@@ -27,9 +27,10 @@ M.View = View
 
 -- the action that calls `method`; `hint` by what the cursor is on (see
 -- `View:_context`), or one text for every kind of row
-local function on(key, desc, method, hint)
+local function on(key, desc, method, hint, menu)
   return {
     key = key,
+    menu = menu,
     desc = desc,
     hint = type(hint) == "table" and function(_, context)
       return hint[context]
@@ -53,18 +54,18 @@ M.ACTIONS = {
   on("git_switch", "Switch", "switch", { branch = "Switch", remote = "Switch", tag = "Check out" }),
   on("git_new_branch", "New branch", "create", function(_, context)
     return (context == "section" or context == "none") and "New branch" or "New from here"
-  end),
-  on("git_rename_branch", "Rename", "rename", for_kinds("Rename", "branch", "current")),
-  on("git_delete_branch", "Delete", "delete", for_kinds("Delete", "branch", "remote")),
-  on("git_upstream", "Set the upstream", "upstream", for_kinds("Upstream", "branch", "current")),
-  on("git_rebase_onto", "Rebase the current branch onto this one", "rebase_onto", for_kinds("Rebase onto", "branch", "remote", "tag")),
-  on("git_compare", "Compare with the current branch", "compare", for_kinds("Compare", "branch", "remote", "tag")),
-  on("git_compare_with", "Compare with a branch or tag", "compare_with", for_kinds("Compare with…", "branch", "current", "remote", "tag")),
+  end, "Branch"),
+  on("git_rename_branch", "Rename", "rename", for_kinds("Rename", "branch", "current"), "Branch"),
+  on("git_delete_branch", "Delete", "delete", for_kinds("Delete", "branch", "remote"), "Branch"),
+  on("git_upstream", "Set the upstream", "upstream", for_kinds("Upstream", "branch", "current"), "Branch"),
+  on("git_rebase_onto", "Rebase the current branch onto this one", "rebase_onto", for_kinds("Rebase onto", "branch", "remote", "tag"), "Rebase"),
+  on("git_compare", "Compare with the current branch", "compare", for_kinds("Compare", "branch", "remote", "tag"), "Compare"),
+  on("git_compare_with", "Compare with a branch or tag", "compare_with", for_kinds("Compare with…", "branch", "current", "remote", "tag"), "Compare"),
   on("git_log", "Log", "log", for_kinds("Log", "branch", "current", "remote", "tag")),
   on("toggle_fold", "Fold the section", "toggle_fold", { section = "Fold" }),
   on("git_cleanup", "Delete the merged and gone branches", "cleanup", function(v)
     return #v:stale() > 0 and "Clean up" or nil
-  end),
+  end, "Branch"),
   on("git_fetch", "Fetch and prune", "fetch", "Fetch"),
 }
 

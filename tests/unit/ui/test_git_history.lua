@@ -134,17 +134,17 @@ T["history: no rebase, no every branch (git loses commits there)"] = function()
   local descs = vim.tbl_map(function(x)
     return x.desc
   end, v:hints("commit"))
-  eq(descs, { "Diff", "Select to compare", "Mark to compare", "By date" })
-  keys("a")
+  eq(descs, { "Diff", "Compare…", "View…", "Help" })
+  keys("va")
   eq(notices[#notices].msg, "gg.ui: A file's history follows the current branch only")
-  keys("r")
+  keys("rr")
   eq(notices[#notices].msg, "gg.ui: Rebase from the full log: a file's history shows only the file's commits")
   -- the full log: rebase, every branch, no sha hint, no branches
   s:close()
   local full = vim.tbl_map(function(x)
     return x.desc
   end, open("gg.ui.git.log.view"):hints("commit"))
-  eq(full, { "Diff", "Select to compare", "Mark to compare", "Rebase from here", "Fix up", "Reword", "Drop", "All branches", "By date" })
+  eq(full, { "Diff", "Compare…", "Rebase…", "View…", "Help" })
   -- `--all` with a file: no follow
   s:close()
   eq(open("gg.ui.git.log.view", { paths = { "b.txt" }, all = true }).data.follow, nil)

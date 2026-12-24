@@ -87,7 +87,7 @@ T["opens two floats, loads every state once, renders the table"] = function()
   local fc, tc = vim.api.nvim_win_get_config(v.filter_float.win), vim.api.nvim_win_get_config(v.table_float.win)
   eq({ fc.width, fc.height, tc.width, tc.height }, { 168, 1, 168, 40 - 1 - 3 - 2 })
   eq(tc.row, fc.row + 1 + 2) -- right below the filter box, no blank line
-  eq(footer_text(v), " [I] Milestone • [i] Issue • [c] Create Issue • [C] Create Milestone ")
+  eq(footer_text(v), " [I] Milestone • [i] Issue • [c] Create Issue • [C] Create Milestone • [?] Help ")
   eq(vim.api.nvim_win_get_config(v.table_float.win).title[1][1], " Table ")
   local title = table.concat(vim.tbl_map(function(c)
     return c[1]
@@ -213,7 +213,7 @@ end
 T["paging: P cycles and wraps, footer shows the page"] = function()
   local v = ready(open({ page_size = 3 }))
   eq(#v.pages, 4)
-  eq(footer_text(v), " [I] Milestone • [i] Issue • [P] Page 1/4 • [c] Create Issue • [C] Create Milestone ")
+  eq(footer_text(v), " [I] Milestone • [i] Issue • [P] Page 1/4 • [c] Create Issue • [C] Create Milestone • [?] Help ")
   keys("P")
   eq(v.page, 2)
   eq(v.selected_id, 211)
@@ -408,12 +408,12 @@ T["the [I] Milestone hint shows only when some issue has a milestone"] = functio
     n.milestone = vim.NIL
   end
   local v = ready(open({}, D.responses(nodes)))
-  eq(footer_text(v), " [i] Issue • [c] Create Issue • [C] Create Milestone ")
+  eq(footer_text(v), " [i] Issue • [c] Create Issue • [C] Create Milestone • [?] Help ")
   v:close()
   current = nil
   H.reset()
   v = ready(open())
-  eq(footer_text(v), " [I] Milestone • [i] Issue • [c] Create Issue • [C] Create Milestone ")
+  eq(footer_text(v), " [I] Milestone • [i] Issue • [c] Create Issue • [C] Create Milestone • [?] Help ")
 end
 
 T["c creates an issue (in the milestone of the block under the cursor), C a milestone"] = function()

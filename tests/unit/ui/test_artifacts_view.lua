@@ -123,7 +123,7 @@ T["opens on gg.ui.open; newest and default-branch pipelines open; footer"] = fun
   eq(s:find("├── ▸ build:package  › artifacts.zip", 1, true) ~= nil, true)
   eq(s:find("▸ ▸ #4817", 1, true) ~= nil, true)
   eq(s:find("#4806", 1, true), nil) -- expired only
-  eq(footer_text(current), " [d] Download • [o] Open in buffer • [y] Copy path ")
+  eq(footer_text(current), " [d] Download • [o] Open in buffer • [y] Copy path • [?] Help ")
   -- no tabs line: blank, header, rule, then the first pipeline
   eq(lines(current)[2]:match("^%s*Name"), "  Name")
   eq(current.rendered.rows[4].node.id, "p:4819")

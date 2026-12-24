@@ -21,6 +21,7 @@ local gitlab = require("gg.ui.git.gitlab")
 local highlights = require("gg.ui.highlights")
 local host = require("gg.ui.runtime.host")
 local keymap = require("gg.ui.lib.keymap")
+local ref = require("gg.ui.git.ref")
 local render = require("gg.ui.git.log.render")
 local source = require("gg.ui.git.source")
 local upstream = require("gg.ui.git.upstream")
@@ -84,6 +85,7 @@ end
 local function rewrite(key, desc, what, hint)
   return {
     key = key,
+    menu = "Rebase",
     desc = desc,
     hint = function(v, at)
       return at.kind == "commit" and not v.data.follow and hint or nil
@@ -112,13 +114,15 @@ M.ACTIONS = {
   },
   {
     lhs = "V",
-    desc = "Select to compare",
+    desc = "Select commits; [<CR>] compares them",
+    quiet = true,
     hint = function(_, at)
       return on_commit(at) and "Select to compare" or nil
     end,
   },
   {
     key = "git_mark",
+    menu = "Compare",
     desc = "Mark a commit to compare, or compare with the marked one",
     hint = function(v, at)
       if not on_commit(at) then
@@ -139,7 +143,19 @@ M.ACTIONS = {
   rewrite("git_reword", "Reword the commit", "reword", "Reword"),
   rewrite("git_drop", "Drop the commit", "drop", "Drop"),
   {
+    key = "git_compare_with",
+    menu = "Compare",
+    desc = "Compare the commit with a branch or tag",
+    hint = function(_, at)
+      return on_commit(at) and "With…" or nil
+    end,
+    run = function(v)
+      v:compare_with()
+    end,
+  },
+  {
     key = "git_mr",
+    menu = "GitLab",
     desc = "The commit's merge request",
     hint = function(v, at)
       return on_commit(at) and v.target and "Merge request" or nil
@@ -150,6 +166,7 @@ M.ACTIONS = {
   },
   {
     key = "git_browse",
+    menu = "GitLab",
     desc = "The commit's merge request in the browser",
     run = function(v)
       v:merge_request(true)
@@ -167,6 +184,7 @@ M.ACTIONS = {
   },
   {
     key = "git_log_all",
+    menu = "View",
     desc = "Every branch, or only the current one",
     hint = function(v)
       local d = v.data
@@ -181,6 +199,7 @@ M.ACTIONS = {
   },
   {
     key = "git_log_order",
+    menu = "View",
     desc = "The commits by date, or grouped by branch",
     hint = function(v)
       return v.data.by_date and "By branch" or "By date"
@@ -200,8 +219,21 @@ M.ACTIONS = {
     end,
   },
   {
+    key = "git_rebase_onto",
+    menu = "Rebase",
+    desc = "Rebase the current branch onto another",
+    quiet = true,
+    hint = "Onto…",
+    run = function(v)
+      v:rebase_onto()
+    end,
+  },
+  {
     key = "git_rebase_undo",
+    menu = "Rebase",
     desc = "Undo the last rebase",
+    quiet = true,
+    hint = "Undo the last rebase",
     run = function(v)
       require("gg.ui.git.rebase").undo(v:_rebase_ctx())
     end,
@@ -584,7 +616,31 @@ function View:compare(first, last)
   end)
 end
 
---- `m`: mark the commit under the cursor; `m` on another commit then
+--- `dw`: what the commit under the cursor has that a branch or tag picked
+--- from a list does not, since their merge base.
+function View:compare_with()
+  local c = self:commit()
+  if not c then
+    return act.refuse("Put the cursor on a commit")
+  end
+  ref.pick(self.h.scope, self.root, ("Compare %s with"):format(c.short_sha), function()
+    return false
+  end, function(base)
+    local ctx = { stack = self.ctx.stack, cfg = self.ctx.cfg, now = self.ctx.now }
+    require("gg.ui.git.compare").branch(ctx, self.root, base, c.short_sha)
+  end)
+end
+
+--- `ro`: the rebase editor, the current branch onto one picked from a list.
+function View:rebase_onto()
+  ref.pick(self.h.scope, self.root, "Rebase onto", function(r)
+    return r.current == true
+  end, function(name)
+    require("gg.ui.git.rebase").onto(self:_rebase_ctx(), name)
+  end)
+end
+
+--- `dm`: mark the commit under the cursor; `m` on another commit then
 --- shows the diff of the two (like selecting from one to the other), on
 --- the marked one unmarks it.
 function View:mark()

@@ -112,7 +112,7 @@ T["opens on top, loads the issue, renders header, description and sidebar"] = fu
   eq(cl[6], " ○ old key revoked")
   local sl = buf_lines(side.buf)
   eq(sl[1], "")
-  eq(sl[2], " ASSIGNEE                  [ga]") -- the edit key on the right
+  eq(sl[2], " ASSIGNEE                  [ea]") -- the edit key on the right
   eq(sl[3], " (US) User")
   eq(table.concat(sl, "\n"):find(" 2026-11-01          2026-11-14", 1, true) ~= nil, true)
   eq(table.concat(sl, "\n"):find("⎇ 214-rotate-credentials", 1, true) ~= nil, true)
@@ -120,7 +120,7 @@ T["opens on top, loads the issue, renders header, description and sidebar"] = fu
   -- tabs in the content title, hints in its footer
   local cfg = vim.api.nvim_win_get_config(content.win)
   eq(chunks_text(cfg.title), " Description · Activity ") -- no comment count
-  eq(chunks_text(cfg.footer), " [i] Edit ")
+  eq(chunks_text(cfg.footer), " [i] Description • [e] Edit… • [a] Actions… • [?] Help ")
 end
 
 T["Activity loads on first show; za folds a thread"] = function()
@@ -146,8 +146,8 @@ T["Activity loads on first show; za folds a thread"] = function()
   eq(vim.startswith(l[8], "  ╰─"), true)
   eq(vim.startswith(l[9], "      └─ ╭ BS Bob Sample ─"), true)
   eq(vim.endswith(l[9], " 09:30 ─╮"), true)
-  -- no key hints under the timeline
-  eq(vim.api.nvim_win_get_config(content.win).footer, nil) -- no footer, an unbroken border
+  -- the timeline shows its own keys; the footer only what every tab has
+  eq(chunks_text(vim.api.nvim_win_get_config(content.win).footer), " [e] Edit… • [a] Actions… • [?] Help ")
   vim.api.nvim_win_set_cursor(content.win, { 7, 0 })
   keys("za")
   l = buf_lines(vim.api.nvim_win_get_buf(content.win))
@@ -283,7 +283,7 @@ T["gb creates a branch; an input drawn in its own window does not close the view
       end)
     end, 30)
   end
-  keys("gb")
+  keys("cb")
   -- the branch to start from: the views' own list
   local offered
   local ok, err = pcall(function()

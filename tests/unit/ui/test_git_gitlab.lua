@@ -138,11 +138,11 @@ T["status: the branch's merge request and its pipeline; gm opens it, gx in the b
   vim.ui.open = function(url)
     opened = url
   end
-  keys("gx")
+  keys("mb")
   eq(opened, ("https://%s/%s/-/merge_requests/88"):format(X.HOST, X.PROJECT))
   -- and in its detail view, on the git stack
   fake:add(X.mr_responses())
-  keys("gm")
+  keys("mm")
   eq(#s.screens, 2)
   eq(s:top().group.members.header ~= nil, true)
 end
@@ -157,15 +157,15 @@ T["status: no merge request, the branch's pipeline; gp opens it, gm creates a me
   local hl = lines(v.h.header_float.buf)
   -- the pipeline ran for another commit than HEAD: its sha shows
   eq(hl[#hl]:find("^ GitLab    no merge request +pipeline ✓ passed %(c298159b%)$") ~= nil, true)
-  keys("gx")
+  keys("mb")
   eq(has_notice("No merge request for " .. BRANCH), true)
-  keys("gp")
+  keys("mp")
   eq(#s.screens, 2)
   s:pop()
   H.wait_for(function()
     return #s.screens == 1
   end)
-  keys("gm")
+  keys("mm")
   eq(#s.screens, 2)
 end
 
@@ -178,7 +178,7 @@ T["status: silent without a GitLab project; gm says why"] = function()
   end, 4000)
   eq(header(v):find("GitLab", 1, true), nil)
   eq(header(v):find("merge request", 1, true), nil)
-  keys("gm")
+  keys("mm")
   eq(has_notice("No GitLab project for this repository"), true)
 end
 
@@ -295,7 +295,7 @@ T["log: each commit's pipeline (opt-in); gm opens the merge request of the commi
   eq(row:find("^ ●── feat/rotate%-tf%-creds  " .. sha:sub(1, 7) .. "  ✗ "), 1)
   fake:add(X.mr_responses())
   v.h:set_cursor(2)
-  keys("gm")
+  keys("mm")
   H.wait_for(function()
     return #s.screens == 2
   end, 4000)
@@ -316,7 +316,7 @@ T["log: gm on a commit without a merge request says so; no column without the op
   end, 4000)
   eq(v.data.pipelines, nil)
   v.h:set_cursor(2)
-  keys("gm")
+  keys("mm")
   H.wait_for(function()
     return has_notice("No merge request contains " .. sha:sub(1, 8))
   end, 4000)

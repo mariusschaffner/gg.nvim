@@ -221,7 +221,7 @@ function Review:_load_into(dv)
       return
     end
     mr.project = mr.project or self.mr.project or self.project
-    self.mr, self.full = mr, true
+    self.mr, self.full = self.ctx.stack.store:put("merge_request", self.ctx.host, mr, "full", dv.h.scope), true
     dv:set_viewed_key(source.viewed_key(self.ctx.host, self.project, self.iid, self:_head()))
     dv:render()
   end)
@@ -237,6 +237,9 @@ function Review:_load_into(dv)
       dv:render()
     end)
   end
+  -- the activity tab may know the threads already
+  local known = not self.discussions and self.ctx.stack.store:recall("merge_request", self.ctx.host, self:_args(), "discussions")
+  self.discussions = known and known.items or self.discussions
   self:_load_threads(nil, dv)
 end
 
@@ -261,6 +264,7 @@ function Review:_load_threads(follow, dv)
       vim.notify("gg.ui: " .. (err.message or tostring(err)), vim.log.levels.ERROR)
     else
       self.discussions = res.items or {}
+      self.ctx.stack.store:remember("merge_request", self.ctx.host, self:_args(), "discussions", res)
     end
     done()
   end)

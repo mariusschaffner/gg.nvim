@@ -93,7 +93,7 @@ T["a split: the log, its title above and its keys below"] = function()
   eq(v:commit().subject, "c3")
   -- the file's window has its own options
   local other = vim.fn.win_getid(vim.fn.winnr("#"))
-  eq({ vim.wo[other].winbar, vim.wo[other].statusline }, { "", "" })
+  eq({ vim.wo[other].winbar, vim.wo[other].statusline }, { "", vim.go.statusline })
   keys("q")
   eq({ #vim.api.nvim_tabpage_list_wins(0), vim.fs.basename(vim.api.nvim_buf_get_name(0)) }, { 1, "a.txt" })
   eq({ v.h.closed, v.h.scope.closed, log.find_window(root, {}) }, { true, true, nil })

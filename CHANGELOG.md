@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Breaking
+
+- Neovim 0.11 or newer is required. `vim.system` of Neovim 0.10 now and
+  then loses what a process printed, so a log could come up empty.
+
 ### Added
 
 - The log in an ordinary window (`:help gg-ui-git-log-window`): `:tab GG

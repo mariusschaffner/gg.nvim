@@ -53,8 +53,9 @@ end
 
 -- the window options that make a window look like a float of ours
 local STYLE = {
-  "colorcolumn", "cursorcolumn", "cursorline", "fillchars", "foldcolumn", "foldenable", "foldmethod", "foldtext", "linebreak",
-  "list", "number", "relativenumber", "scrolloff", "signcolumn", "spell", "statuscolumn", "winhighlight", "wrap",
+  "breakindent", "colorcolumn", "concealcursor", "conceallevel", "cursorcolumn", "cursorline", "fillchars", "foldcolumn",
+  "foldenable", "foldexpr", "foldlevel", "foldmethod", "foldtext", "linebreak", "list", "number", "relativenumber", "scrolloff",
+  "signcolumn", "spell", "statuscolumn", "winhighlight", "wrap",
 }
 
 -- what `style = "minimal"` sets again on every buffer that enters the float
@@ -70,6 +71,9 @@ local MINIMAL = {
   spell = false,
   statuscolumn = "",
 }
+
+-- only ever the float's: its colours, and what "minimal" makes of them
+local ALWAYS = { winhighlight = true, fillchars = true }
 
 -- remember what the window is meant to show, and how it looks
 local function mark(win, buf)
@@ -119,6 +123,7 @@ end
 ---@field buf integer
 ---@field view table
 ---@field style table<string, any> how the float looked before it came
+---@field own table<string, any> the window options it brought itself (a filetype plugin's)
 
 --- What `settle` needs to show the user's buffer elsewhere (before the float
 --- closes).
@@ -126,12 +131,20 @@ end
 ---@return gg.ui.Guest
 function M.guest(win)
   local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
-  return { buf = vim.api.nvim_win_get_buf(win), view = view, style = vim.w[win].gg_float.style }
+  local style, own = vim.w[win].gg_float.style, {}
+  for name, value in pairs(style) do
+    local now = vim.api.nvim_get_option_value(name, { win = win })
+    if not ALWAYS[name] and now ~= value and now ~= MINIMAL[name] then
+      own[name] = now
+    end
+  end
+  return { buf = vim.api.nvim_win_get_buf(win), view = view, style = style, own = own }
 end
 
 --- Show a buffer that came out of a float in the current window, looking
---- like any other: Neovim gives a buffer the window options it had last, so
---- those of the float are taken off again (one a filetype plugin set stays).
+--- like any other: Neovim (before 0.13) gives a buffer the window options it
+--- had last, so those of the float are taken off again. What a filetype
+--- plugin set comes along.
 ---@param guest gg.ui.Guest
 function M.settle(guest)
   if not vim.api.nvim_buf_is_valid(guest.buf) then
@@ -142,9 +155,12 @@ function M.settle(guest)
   end
   for name, value in pairs(guest.style) do
     local now = vim.api.nvim_get_option_value(name, { win = 0 })
-    -- (these two are only ever the float's: its colours, and "minimal" again)
-    if name == "winhighlight" or name == "fillchars" or now == value or now == MINIMAL[name] then
-      vim.api.nvim_set_option_value(name, vim.go[name], { win = 0, scope = "local" })
+    local want = guest.own[name]
+    if want == nil and (ALWAYS[name] or now == value or now == MINIMAL[name]) then
+      want = vim.go[name]
+    end
+    if want ~= nil and want ~= now then
+      vim.api.nvim_set_option_value(name, want, { win = 0, scope = "local" })
     end
   end
   vim.fn.winrestview(guest.view)

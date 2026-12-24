@@ -34,7 +34,7 @@ The two client layers never use each other: the GitLab layer never runs
 layer never talks to GitLab. The UI combines them and adds |:GG| and
 |:Gitlab|.
 
-Requirements: Neovim 0.10 or newer, `curl` for GitLab and `git` 2.30 or
+Requirements: Neovim 0.11 or newer, `curl` for GitLab and `git` 2.30 or
 newer for the git layer, on the `PATH`. There are no other dependencies.
 
 Every call is asynchronous and returns a |gg-task|. Nothing throws: failures

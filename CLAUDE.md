@@ -13,7 +13,7 @@ for any reference, the old plugin is at C:/Users/marius.schaffner/Documents/work
 
 Do not change these without asking me.
 
-- **Neovim >= 0.10.** Use only built-in APIs (`vim.system`, `vim.json`, `vim.uv`).
+- **Neovim >= 0.11.** (0.10 loses the output of processes under load.) Use only built-in APIs (`vim.system`, `vim.json`, `vim.uv`).
 - **HTTP via `curl` through `vim.system`.** No plenary, no runtime dependencies.
 - **GraphQL-first for reads.** REST for binary downloads, job logs, and anything
   GraphQL doesn't cover. The choice of backend is internal to each resource module,

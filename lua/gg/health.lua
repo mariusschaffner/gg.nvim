@@ -11,10 +11,10 @@ local M = {}
 
 local function report_requirements(h)
   h.start("gg: requirements")
-  if vim.fn.has("nvim-0.10") == 1 then
+  if vim.fn.has("nvim-0.11") == 1 then
     h.ok("Neovim " .. tostring(vim.version()))
   else
-    h.error("Neovim 0.10 or newer is required")
+    h.error("Neovim 0.11 or newer is required")
   end
   local level = log.level()
   if level == "off" then

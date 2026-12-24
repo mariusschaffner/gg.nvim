@@ -384,11 +384,24 @@ function Tab:toggle_resolved()
   })
 end
 
+---@private
+function Tab:_show(res)
+  self.status, self.discussions = "ready", res and res.items or {}
+  self.truncated = res and res.truncated
+end
+
 --- Load the discussions (and the signed-in user, once).
 function Tab:load()
-  self.status = "loading"
-  self:render()
   local o = self.opts
+  local store = self.host.stack.store
+  -- read before (here, or in the review): shown until the answer arrives
+  local known = self.status == "idle" and store:recall(o.noteable, o.host, o, "discussions")
+  if known then
+    self:_show(known)
+  else
+    self.status = "loading"
+  end
+  self:render()
   local list = gg.notes.discussions_all(
     { host = o.host, project = o.project, iid = o.iid, noteable = o.noteable },
     { limit = self.host.cfg.limit }
@@ -397,8 +410,8 @@ function Tab:load()
     if err then
       self.status, self.err = "error", err.message or tostring(err)
     else
-      self.status, self.discussions = "ready", res and res.items or {}
-      self.truncated = res and res.truncated
+      self:_show(res)
+      store:remember(o.noteable, o.host, o, "discussions", res)
     end
     self:render()
     if self.follow then

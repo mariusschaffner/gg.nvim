@@ -21,7 +21,7 @@ gg has three layers, each usable on its own:
   limit. Nothing is cut off silently.
 - **Safe with tokens.** The token reaches curl through stdin and is never sent to other hosts on redirects. It is
   redacted from errors and logs.
-- **No dependencies.** It needs Neovim 0.10+, `curl` for GitLab and `git` 2.30+ for the git layer.
+- **No dependencies.** It needs Neovim 0.11+, `curl` for GitLab and `git` 2.30+ for the git layer.
 
 ## Install
 

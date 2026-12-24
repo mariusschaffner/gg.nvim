@@ -14,5 +14,6 @@ require("mini.test").setup()
 
 -- Most UI tests look at the boxes over the whole editor; where the screens
 -- open by default (`window = "tab"`) has its own tests (test_frame.lua).
-require("gg.ui.config").WINDOW = "float"
+-- GG_TEST_WINDOW=tab runs all of them that way.
+require("gg.ui.config").WINDOW = vim.env.GG_TEST_WINDOW or "float"
 require("gg.ui.config").setup()

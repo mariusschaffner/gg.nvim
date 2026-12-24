@@ -67,7 +67,8 @@ lua/gg/
   ui/                 optional UI layer (see "UI layer" below)
     lib/              pure helpers: display-width text, line builder, dates, hints
     components/       reusable UI pieces: layout, floats, prompt, list buffer, tabs,
-                      window_group (a screen in an ordinary window), select
+                      frame (the ordinary window the screens live in),
+                      menu (key menus and the help), select
                       (the filtered list every choice is made in)
     runtime/          what every screen is built on (see "UI runtime" below):
                       scope, actions, store (pure); stack (the screens),
@@ -256,17 +257,20 @@ nothing outside gg.ui requires gg.ui
 - Screens stack: the picker is the bottom of a `ui/runtime/stack`; detail
   views are pushed on it (`gg.ui.detail.*`) and reach other screens only
   through it (`q` back, `Q` close all; keys call `stack:back` / `stack:quit`,
-  which ask "Close gg?" first, code calls `pop` / `close`). A covered screen is hidden and its
+  code calls `pop` / `close`). A covered screen is hidden and its
   scope is suspended. An issue or merge request is pushed as a split
   screen (`ui/detail/split/view.lua`): one or two detail views, each in
   its own area (`host` `area`), their float groups linked
   (`float_group:link`) and held by one `ui/components/group_set`.
-- A host view can live in an ordinary window instead of floats
-  (`host.new({ window = { name, place } })`, `ui/components/window_group`):
-  the group belongs to the buffer, not to a window, so `:split`, `:edit` and
-  `<C-o>` work; it is the first screen of its stack and stays when the
-  screens over it close. Only the log does so far (`git.log_window`,
-  `:tab GG log`); it is a trial, the default is the float.
+- A stack lives in a **frame** (`ui/components/frame.lua`): an ordinary
+  window with an empty buffer named `gg://…`; the screens' boxes are floats
+  laid out over it. `stack:area()` is where a screen draws (never the whole
+  editor); the frame says when its window moved, was left behind or closed,
+  and the stack relays it to the top screen. What opens a file goes through
+  `stack:leave(fn)`. Where frames open: the option `window` (default a tab),
+  a command's modifiers, or `"float"`: no frame, the screens cover the editor
+  and close when the focus leaves them. The tests run with "float" unless
+  `GG_TEST_WINDOW=tab`; the frame has its own (`test_frame.lua`).
 - Colours come only from highlight groups defined with `default = true`.
 - Key hints are always written `[<key>] <description>`.
 
@@ -281,9 +285,13 @@ nothing outside gg.ui requires gg.ui
   per tick, later while covered); what the user just did is drawn now. Writes
   do not run in the scope: they go on when the view closes.
 - **Actions** (`ui/runtime/actions.lua`). A view's keys are a list `ACTIONS`:
-  key option, description, hint, `when`, `run`. The keymaps and the footer's
-  hints both come from it (`host:actions`, `host:sync_hints`; the status
-  picks its hints per row with `actions.pick`).
+  key option, description, hint, menu, `when`, `run`. The keymaps
+  (`ui/runtime/keys.lua`), the footer's hints, the menus and the help all come
+  from it; never map a key in a view by hand. An option of two keys (`"rw"`)
+  is reached through the menu its first key opens, one of a single key is
+  mapped directly. New actions join a group (`r` rebase, `b` branches, `c`
+  commit / create, `Z` stash, `d` compare, `v` view, `m` merge request, `e`
+  edit) rather than take a new single key.
 - **Store** (`ui/runtime/store.lua`). One per stack (`stack.store`), never
   global: the newest version of every issue, merge request, milestone and
   pipeline. A list's answer never erases what a detail query knows (`KEEP`).
@@ -314,7 +322,7 @@ nothing outside gg.ui requires gg.ui
   output. Redact them.
 - **State.** No global mutable state beyond configured defaults. (Runtime
   bookkeeping is allowed: the task owners table, the git write queue, the
-  git version last seen, the logs open in windows.)
+  git version last seen, the frames open in windows.)
 - **Models.** Consumers only ever see mapped models, never raw API JSON.
 
 ## Testing

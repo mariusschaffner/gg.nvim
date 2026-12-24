@@ -6,16 +6,34 @@
 
 - Neovim 0.11 or newer is required. `vim.system` of Neovim 0.10 now and
   then loses what a process printed, so a log could come up empty.
+- New default keys, in groups with a menu (`:help gg-ui-menus`). The option
+  names stay, so your own `keymaps` keep working (one key: no menu). Git:
+  `cc` / `ca` commit / amend (`c`, `C`); stash `Zz`, `Za`, `Zp` and the new
+  `Zd` drop, `Zr` rename, `Zb` branch (`Z`, `a`, `A`, `x`, `r`, `n`);
+  branches `bb`, `bn`, `br`, `bd` or `x`, `bu`, `bc` (`b`, `n`, `r`, `x`,
+  `u`, `X`); rebase `rr`, `ro`, `rf`, `rw`, `rd`, `ru` (`r`, `o`, `F`, `w`,
+  `d`, `gu`); compare `dc`, `dw`, `dm` (`d`, `D`, `m`); log view `va`, `vo`
+  (`a`, `o`); merge request, pipeline, browser `mm`, `mp`, `mb` (`gm`,
+  `gp`, `gx`). Detail views: fields `et`, `ea`, `er`, `el`, `em`, `eb`,
+  `es`, `ed`, `ex` (`gt`, `ga`, `gr`, `gl`, `gM`, `gB`, `gs`, `gd`, `gb`);
+  actions `a` (`A`); from an issue `cb`, `cm` (`gb`, `gP`).
+- `:GG` and `:Gitlab` open in a tab page of their own instead of over the
+  editor, and stay when the focus leaves them. `window = "float"` is the
+  old behaviour.
 
 ### Added
 
-- The log in an ordinary window (`:help gg-ui-git-log-window`): `:tab GG
-  log`, `:vertical GG log`, or always with the new option `git.log_window`
-  ("float", the default, "current", "split", "vsplit", "tab"). It is a
-  buffer that can be split, left with `:edit` and come back to with
-  `<C-o>`; its keys are in the statusline, its title in the winbar. What it
-  opens goes over the editor and comes back to it. It follows HEAD when it
-  is entered again.
+- gg lives in an ordinary window, its boxes drawn inside it (`:help
+  gg-ui-windows`): put a file beside it, switch tabs, resize it, `:edit`
+  over it and come back with `<C-o>`. New option `window` ("tab", the
+  default, "current", "split", "vsplit", "float"), command modifiers
+  (`:vertical GG log`), `git.log_window` for the log alone, and the new
+  keymap `jump_back`. The same screen opened again shows the window that is
+  there; the log follows HEAD when it is entered again.
+- Menus for keys that belong together, and `?` (new keymap `help`) for every
+  key of a screen (`:help gg-ui-menus`). The hints show what fits. New in
+  them: `ro` in the log and the status rebases onto a branch picked from a
+  list, `dw` in the log compares a commit with a branch or tag.
 - A change made in a detail view shows in the tables below at once (they
   still load again behind it), and an issue, merge request, milestone or
   pipeline opened again from the same picker is there at once while it
@@ -27,7 +45,7 @@
   commits not pushed. A branch deleted after its merge keeps its name (from
   the merge's message) as plain text; one of unknown name is muted. In a log
   of every branch the current one keeps the first lane. A first row shows
-  the changes in the working tree (`<CR>`: their diff). `o` (new keymap
+  the changes in the working tree (`<CR>`: their diff). `vo` (new keymap
   `git_log_order`) orders the commits by date, with a line between the
   days, and back. The lane colours are picked so that they differ in the
   colourscheme. The status's recent commits look the same. New
@@ -44,11 +62,8 @@
   many files may conflict. New `gg.git.log.files` and
   `gg.git.diff.files` (the files changed with their line counts, without
   the diffs).
-- Closing the UI asks first: `q` on the last screen (the picker, the git
-  status), `Q`, and `<Esc><Esc>` in a popup opened on its own ask
-  "Close gg?" before every screen closes. New option `confirm_close`
-  (default true) turns it off. Going back to the screen below never asks,
-  nor do the log in an ordinary window and what is open over it.
+- New option `confirm_close` (default false): `q` on the last screen and `Q`
+  ask "Close gg?" first.
 - Editing in the review's diff (`:help gg-ui-review-edit`): `gL` (new
   keymap `toggle_edit`) shows the file's own buffer in the diff box, the
   diff and the threads drawn around it, so a comment is fixed where it

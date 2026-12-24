@@ -1270,11 +1270,13 @@ repository (|gg-ui-git-signs|), on by default.
       `:GG rebase continue`, `skip`, `abort`, `undo`
                             the same three; undo the last rebase
       `:GG gitlab [project]` the GitLab picker, as |:Gitlab|
-    Subcommands complete with `<Tab>`.
+    Subcommands complete with `<Tab>`. The screens open in a tab page of
+    their own (|gg-ui-windows|), or where a modifier says:
+    `:vertical GG log`, `:botright GG`, `:tab GG diff`.
 
                                                                      *:Gitlab*
 :Gitlab [project]
-    Open the picker over the whole editor, on the issues view (`<Tab>`
+    Open the picker (in a tab page, |gg-ui-windows|), on the issues view (`<Tab>`
     switches to merge requests, pipelines and artifacts, see |gg-ui-mrs|,
     |gg-ui-pipelines| and |gg-ui-artifacts|). [project] is
     `group/project`, `host/group/project` or a remote URL. Without it, the
@@ -1283,10 +1285,11 @@ repository (|gg-ui-git-signs|), on by default.
     host.
 
 gg.ui.open({opts})                                              *gg.ui.open()*
-    Open the picker from Lua. `{ project?, host?, cwd?, view? }`: `project`
-    as for |:Gitlab|; `host` + `project` open that target directly; `cwd` is
+    Open the picker from Lua. `{ project?, host?, cwd?, view?, place? }`:
+    `project` as for |:Gitlab|; `host` + `project` open that target directly; `cwd` is
     where to look for the git remote; `view` is "issues" (default),
-    "merge_requests", "pipelines" or "artifacts". Returns the view
+    "merge_requests", "pipelines" or "artifacts"; `place` is
+    where it opens (default: the option `window`). Returns the view
     (`:close()` closes it).
 
 gg.ui.setup({opts})                                            *gg.ui.setup()*
@@ -1306,8 +1309,9 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         inspect_mr = { "i", "<CR>" }, -- a key or a list of keys
         inspect_pipeline = "i",
         -- detail views (|gg-ui-detail|)
-        close_all = "Q", detail_next_tab = "<Tab>", detail_prev_tab = "<S-Tab>",
-        open_item = { "i", "<CR>" }, edit = "i",
+        close_all = "Q", jump_back = "<C-o>", help = { "?", "g?" },
+        detail_next_tab = "<Tab>", detail_prev_tab = "<S-Tab>",
+        open_item = { "i", "<CR>" }, edit = { "i", "ee" },
         goto_milestone = "gm", goto_mr = "gp", goto_pipeline = "gp",
         toggle_detail_split = "gS",
         focus_detail_split = { "<C-w>w", "<C-w>j", "<C-w>k" },
@@ -1315,14 +1319,15 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         log_follow = "F",
         log_focus = "<CR>", graph_back = "<Esc>",
         graph_left = "h", graph_right = "l", graph_down = "j", graph_up = "k",
-        -- editing (see docs/edit_ressources.md for what each key will do)
-        edit_title = "gt", toggle_task = "x", edit_assignees = "ga",
-        edit_reviewers = "gr", edit_labels = "gl", edit_milestone = "gM",
-        edit_target_branch = "gB", edit_start_date = "gs", edit_due_date = "gd",
-        toggle_delete_branch = "gb", create_branch = "gb", create_mr = "gP",
+        -- editing (|gg-ui-edit|); two keys: the first opens a menu
+        -- (|gg-ui-menus|)
+        edit_title = "et", toggle_task = "x", edit_assignees = "ea",
+        edit_reviewers = "er", edit_labels = "el", edit_milestone = "em",
+        edit_target_branch = "eb", edit_start_date = "es", edit_due_date = "ed",
+        toggle_delete_branch = "ex", create_branch = "cb", create_mr = "cm",
         comment = "i", reply = "gc", edit_comment = "gE", delete_comment = "gD",
         toggle_resolved = "gX", submit = "<C-s>", submit_resolve = "<C-r>",
-        cancel_edit = "<Esc>", actions = "A",
+        cancel_edit = "<Esc>", actions = "a",
         retry_job = "r", play_job = "p", cancel_job = "X",
         retry_pipeline = "gR", cancel_pipeline = "gX",
         -- creation popups (|gg-ui-create|)
@@ -1349,17 +1354,18 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         git_stage = "s", git_unstage = "u", git_discard = "x",
         git_stage_all = "S", git_unstage_all = "U",
         git_inline_diff = { "<Tab>", "=" },
-        git_commit = "c", git_amend = "C",
-        git_stash = "Z", git_stash_apply = "a", git_stash_pop = "A",
-        git_branches = "b", git_log = "l", git_blame = "B",
+        git_commit = "cc", git_amend = "ca",
+        git_stash = "Zz", git_stash_apply = "Za", git_stash_pop = "Zp",
+        git_stash_drop = "Zd", git_stash_rename = "Zr", git_stash_branch = "Zb",
+        git_branches = "bb", git_log = "l", git_blame = "B",
         git_fetch = "f", git_pull = "p", git_push = "P", git_yank = "y",
-        git_log_all = "a", git_log_order = "o",
-        git_switch = "<CR>", git_new_branch = "n", git_rename_branch = "r",
-        git_delete_branch = "x", git_upstream = "u", git_cleanup = "X",
-        git_compare = "d", git_compare_with = "D", git_mark = "m",
-        git_mr = "gm", git_browse = "gx", git_pipeline = "gp",
-        git_rebase = "r", git_rebase_onto = "o", git_fixup = "F",
-        git_reword = "w", git_drop = "d", git_rebase_undo = "gu",
+        git_log_all = "va", git_log_order = "vo",
+        git_switch = "<CR>", git_new_branch = "bn", git_rename_branch = "br",
+        git_delete_branch = { "bd", "x" }, git_upstream = "bu", git_cleanup = "bc",
+        git_compare = "dc", git_compare_with = "dw", git_mark = "dm",
+        git_mr = "mm", git_browse = "mb", git_pipeline = "mp",
+        git_rebase = "rr", git_rebase_onto = "ro", git_fixup = "rf",
+        git_reword = "rw", git_drop = "rd", git_rebase_undo = "ru",
         -- a file history's diff: the file's change before / after
         git_history_older = "[c", git_history_newer = "]c",
         -- the rebase editor
@@ -1386,8 +1392,11 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
       detail_split = true,   -- an issue opens with its merge request below,
                              -- a merge request with its issue above
                              -- (|gg-ui-detail-split|)
-      confirm_close = true,  -- ask "Close gg?" before `q` on the last
-                             -- screen, the picker's `q` or `Q` closes it
+      window = "tab",        -- where `:GG` and `:Gitlab` open: "tab" (their
+                             -- own), "current", "split", "vsplit", or
+                             -- "float": over the editor (|gg-ui-windows|)
+      confirm_close = false, -- true: ask "Close gg?" before `q` on the
+                             -- last screen or `Q` closes it
       artifacts = {          -- the artifacts view (|gg-ui-artifacts|)
         show_expired = false,           -- expired: dimmed, not browsable
         confirm_size = 50 * 1024 * 1024, -- ask before downloading a bigger
@@ -1400,9 +1409,7 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         offer_merge_request = true, -- after a branch's first push without
                                     -- a merge request: offer to create one
         log_pipelines = false,      -- the log shows each commit's pipeline
-        log_window = "float",       -- `:GG log`: over the editor, or in a
-                                    -- window: "current", "split",
-                                    -- "vsplit", "tab" (|gg-ui-git-log-window|)
+        log_window = nil,           -- `:GG log` elsewhere than `window` says
         fetch_prune = false,        -- `f` and `:GG fetch` also prune the
                                     -- remote branches deleted on the
                                     -- remote (the branches view always)
@@ -1422,6 +1429,52 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
 <
     `i` (and `I` for a milestone) opens the detail views, see
     |gg-ui-detail|.
+
+Windows                                                        *gg-ui-windows*
+    The screens live in an ordinary window, their boxes drawn inside it:
+    they move, resize and go away with it. `:GG` and `:Gitlab` open a tab
+    page for it; the option `window` or a command modifier says otherwise.
+      - `<CR>` and the like open the next screen in the same window; `q`
+        or `<C-o>` goes back. On the first screen `q` closes gg (and the
+        window it opened), `<C-o>` shows what the window had before and
+        `<C-i>` brings gg back. `Q` closes gg from any screen.
+      - Put a file beside it (`:vsplit file`), leave with `<C-w>h` and come
+        back: the focus is where it was. The |CTRL-W| keys in a box mean
+        the window.
+      - `:edit file` (|gf|, `:buffer`) in a box puts the file in gg's
+        place; `<C-o>` brings the screen back as it was.
+      - Closing the window (`:close`, `<C-w>c`, `:tabclose`) or `:bdelete`
+        closes gg.
+      - The buffer has a name (`gg://<root>//log/HEAD`). The same screen
+        opened again (`:GG log`) shows the window that is there; it cannot
+        be in two windows, a split of it shows the file from before. `:GG`
+        in a git screen is about that screen's repository.
+      - In another tab page or behind a file nothing is refreshed; it goes
+        on when gg is back.
+    Menus, lists, comment boxes and the commit and creation popups float
+    over the window; `:edit` in a popup loses what was typed in it.
+    With `window = "float"` the screens cover the editor and close when the
+    focus leaves them.
+
+Menus and help                                                   *gg-ui-menus*
+    Keys that belong together start with the same letter. The first one
+    opens a menu at the bottom, the second one runs the action:
+>
+      ╭ Rebase ──────────────────────────────────────────────────────────╮
+      │ [rr] Rebase the commits above   [rw] Reword   [rd] Drop   ...    │
+      ╰──────────────────────────────────────────────────────────────────╯
+<
+    Only what applies to the row under the cursor can be picked; `<Esc>`
+    closes the menu. Typed quickly (`rw`) the menu does not get in the way.
+      `r` rebase   `b` branches   `c` commit, continue   `Z` stash
+      `d` compare  `v` view       `m` merge request, pipeline
+      `e` edit a field   `a` actions   `c` create, from an issue
+    An option set to one key has no menu step: `git_reword = "w"`; one set
+    to two other keys moves the action to that key's menu.
+
+    `?` (`g?` where `?` is taken, option `help`) lists every key of the
+    screen by group; `<Esc>` or `q` closes it. The hints at the bottom of a
+    box show the ones used most, as many as fit.
 
 Layout                                                          *gg-ui-layout*
     Two floats: the filter prompt on top and the table below. The table
@@ -1460,7 +1513,7 @@ Keys                                                              *gg-ui-keys*
     Table: `j` `k` `<Down>` `<Up>` `gg` `G` move between rows only,
     `/` filter, `L` / `H` next / previous tab, `P` next page, `]m` / `[m`
     next / previous milestone, `i` / `I` open the issue / its milestone,
-    `R` reload, `q` close, `<Tab>` / `<S-Tab>` switch between the issues,
+    `R` reload, `q` close, `?` help, `<Tab>` / `<S-Tab>` switch between the issues,
     merge requests, pipelines and artifacts views. `c` creates what the table shows
     (an issue, a merge request, a pipeline run), `C` in the issues table a
     milestone, see |gg-ui-create|. Filter: `<CR>` back to the table,
@@ -1567,7 +1620,7 @@ Artifacts                                                    *gg-ui-artifacts*
     20); a pipeline all its artifacts (always asking).
     `o` opens a file read-only in a `gitlab://artifacts/<job id>/<path>`
     buffer (filetype from the name) in a new tab or a split
-    (`artifacts.open`); the picker closes. Files over 5 MB ask first;
+    (`artifacts.open`). Files over 5 MB ask first;
     binary and compressed files offer `d` instead.
     `y` copies the path inside the artifact, `Y` the GitLab web URL, to the
     `"` and `+` registers.
@@ -1583,8 +1636,7 @@ Detail views                                                    *gg-ui-detail*
     `i` on a row opens its detail view over the picker; detail views open
     each other (an issue's milestone, a merge request's pipeline, ...), and
     every jump can be undone with `q` (back, finally to the picker with its
-    tab, filter and selection) or `Q` (close everything; it asks "Close
-    gg?" first, as does `q` on the picker, unless `confirm_close = false`).
+    tab, filter and selection) or `Q` (close everything).
     They also change what they show, see |gg-ui-edit|.
 
     Layout: a header across the top (state pill, title, reference; its
@@ -1593,8 +1645,7 @@ Detail views                                                    *gg-ui-detail*
     border (`<Tab>` / `<S-Tab>` switch, each tab keeps its cursor) and key
     hints at its bottom, and a sidebar on the right. Every border is gray.
     Below 100 columns there is no sidebar; a one-line summary in the header
-    takes its place. `R` reloads. The Description tabs show `[i] Edit`:
-    editing is not available yet, the key says so.
+    takes its place. `R` reloads.
 
     Split                                                 *gg-ui-detail-split*
     An issue and its merge request share the screen: the issue's view
@@ -1756,19 +1807,20 @@ Editing                                                           *gg-ui-edit*
     reads `[<C-s>] Save • [<Esc>] Cancel`. `x` toggles the task under the
     cursor (`[x] toggle` shows on task lines).
 
-    Typed fields in an overlay laid over them: `gt` the title, `gs` / `gd`
+    Typed fields in an overlay laid over them: `et` the title, `es` / `ed`
     start / due date (an empty date removes it). `<C-s>` or `<CR>` saves,
     `<Esc>` in normal mode cancels.
 
     Chosen fields in a filtered list laid over them, as wide as the
-    sidebar: `ga` assignees, `gr` reviewers, `gl` labels (`<Tab>` ticks,
-    `<CR>` applies what is ticked), `gM` milestone (`No milestone` removes
-    it) and `gB` target branch (`<CR>` picks). Typing filters, `<C-n>` /
-    `<C-p>` or the arrows move, `<Esc>` cancels. The `A` menu and the
-    branch choices of an issue use the same list, centred.
+    sidebar: `ea` assignees, `er` reviewers, `el` labels (`<Tab>` ticks,
+    `<CR>` applies what is ticked), `em` milestone (`No milestone` removes
+    it) and `eb` target branch (`<CR>` picks). Typing filters, `<C-n>` /
+    `<C-p>` or the arrows move, `<Esc>` cancels. The branch
+    choices of an issue use the same list, centred. `e` alone shows what
+    can be edited (|gg-ui-menus|); `ee` is the description.
 
-    The keys show in the sidebar labels (`ASSIGNEE  [ga]`), on a milestone
-    in the header's bottom border (`[gs] Start • [gd] Due`).
+    The keys show in the sidebar labels (`ASSIGNEE  [ea]`), on a milestone
+    in the header's bottom border (`[es] Start • [ed] Due`).
 
     Comments (Activity): a box pinned to the bottom of the tab (`MS › write
     a new comment…  [i] Comment`) opens with `i` into the composer; `gc` replies to the thread under
@@ -1777,18 +1829,18 @@ Editing                                                           *gg-ui-edit*
     resolves / unresolves the thread. `@` completes usernames. The comment
     row under the cursor shows the keys that apply.
 
-    `A` opens the actions: close / reopen an issue or milestone; for a
+    `a` opens the actions: close / reopen an issue or milestone; for a
     merge request approve / revoke the approval, merge (asks first; squash
     and deleting the source branch follow `merge_squash` /
     `merge_delete_source_branch`, else the merge request), mark as draft /
     ready, close (asks first) / reopen, check out locally
-    (|gg-ui-git-gitlab|). `gb` on a merge request toggles deleting the
+    (|gg-ui-git-gitlab|). `ex` on a merge request toggles deleting the
     source branch on merge.
 
-    From an issue (DEVELOPMENT in the sidebar shows `+ link branch [gb]` and
-    `+ link merge request [gP]` while there is none): `gb` creates a branch
+    From an issue (DEVELOPMENT in the sidebar shows `+ link branch [cb]` and
+    `+ link merge request [cm]` while there is none): `cb` creates a branch
     `<iid>-<title>` from the branch you
-    pick (default branch first); `gP` opens the new merge request popup
+    pick (default branch first); `cm` opens the new merge request popup
     (|gg-ui-create|) with the issue's branch as source, the issue's title
     and `Closes #<iid>`.
 
@@ -1809,7 +1861,7 @@ Creating                                                        *gg-ui-create*
     It opens from the tables: `c` in the issues table (inside a milestone
     block the new issue gets that milestone, without showing it), `C` there
     for a milestone, `c` in the merge requests table and `c` in the
-    pipelines table; and with `gP` from an issue for a merge request.
+    pipelines table; and with `cm` from an issue for a merge request.
 
     Keys: `<Tab>` / `<S-Tab>` next / previous float (also while typing the
     title), `<C-s>` sends from normal and insert mode, `<Esc><Esc>` cancels
@@ -1849,11 +1901,11 @@ Creating                                                        *gg-ui-create*
     diagnostic and block the run. `<C-s>` runs the pipeline and opens it.
 
 Git screens                                                      *gg-ui-git*
-    |:GG| opens the status of a repository. Every other git screen (the
-    diff viewer, log, branches, blame) is pushed on top of it: `q` goes
-    back, `Q` closes them all (after "Close gg?", as does `q` on the
-    status; `confirm_close = false` closes at once). Changes run through |gg-git| (nothing runs
-    in a terminal, nothing prompts); a failure shows git's own message.
+    |:GG| opens the status of a repository in a window (|gg-ui-windows|).
+    Every other git screen (the diff viewer, log, branches) opens over it:
+    `q` goes back, `Q` closes them all. Changes run through |gg-git|
+    (nothing runs in a terminal, nothing prompts); a failure shows git's
+    own message. Two keys belong to a menu (|gg-ui-menus|), `?` lists all.
     Keys that do not apply where the cursor is say why. The key hints at
     the bottom follow the cursor: they show only the keys that do
     something on its row (on a commit, nothing about staging).
@@ -1888,27 +1940,28 @@ Git screens                                                      *gg-ui-git*
                     conflicts in the merge layout (|gg-ui-git-resolve|);
                     in visual mode on recent commits: their diff
                     (|gg-ui-git-compare|)
-      `o`           edit the file (closes the screens; on a diff line, at
-                    that line)
-      `c` / `C`     commit / amend (|gg-ui-git-commit|)
-      `Z`           stash (asks for a message): the file under the cursor;
+      `o`           edit the file in this window (`<C-o>` comes back; on a
+                    diff line, at that line)
+      `cc` / `ca`   commit / amend (|gg-ui-git-commit|)
+      `Zz`          stash (asks for a message): the file under the cursor;
                     on a section's title: the untracked files, the
                     unstaged changes (the staged stay) or the staged
                     changes; in visual mode: the selected files of one
                     section; elsewhere every change, untracked included
-      `a` / `A`     on a stash: apply / pop; `n` a new branch from it
-                    (`git stash branch`); `r` rename it
-      `b` `l` `B`   branches, log, blame of the file under the cursor;
+      `Za` `Zp` `Zd` on a stash: apply, pop, drop it; `Zr` rename it, `Zb`
+                    a new branch from it (`git stash branch`)
+      `bb` `bn`     the branches; a new branch from HEAD
+      `l` `B`       log, blame of the file under the cursor;
                     `l` on a file: its history (|gg-ui-git-history|)
       `f` `p` `P`   fetch, pull (fast-forward only), push; a branch
                     without an upstream is pushed with `-u` to `origin`.
                     Push is offered only with commits to push: ahead of
                     the upstream, or, without one, on no remote branch
       `za`          fold a section (on an inline diff: hide it)
-      `gm` `gp` `gx` the branch's merge request, pipeline, merge request in
+      `mm` `mp` `mb` the branch's merge request, pipeline, merge request in
                     the browser (|gg-ui-git-gitlab|)
-      `gu`          undoes the last rebase; rebasing a commit is the
-                    log's (`l`, |gg-ui-git-rebase|)
+      `ro` `ru`     rebase the branch onto another; undo the last rebase
+                    (rebasing a commit is the log's, |gg-ui-git-rebase|)
     An operation in progress has the first section (|gg-git-operation|):
     - a rebase, "Rebasing topic onto 1a2b3c4  2/5": the commits done
       (`✓`), the one git stopped at (`▶`, with why: `conflict · 1 file`)
@@ -1917,7 +1970,7 @@ Git screens                                                      *gg-ui-git*
       brings in (`●`);
     - a cherry-pick or revert, "Cherry-picking onto main  2/3": the
       commit it stopped at (`▶`) and those still to do (`○`).
-    `c` continues (for a merge: commits it; refused while files are in
+    `cc` continues (for a merge: commits it; refused while files are in
     conflict), `s` / `x` on the section skip the stopped commit / abort
     (both ask first; a merge has nothing to skip). The header says what
     is going on: `rebasing 2/5`, `merging`. After a rebase the branch may have diverged from its
@@ -1934,7 +1987,7 @@ Git screens                                                      *gg-ui-git*
     stays on its file.
 
     Commit                                                *gg-ui-git-commit*
-    `c` opens the commit popup (refused with nothing staged), in the
+    `cc` opens the commit popup (refused with nothing staged), in the
     design of the creation popups (|gg-ui-create|):
 >
       ╭ ● Commit ⎇ main ──────────────────────────────────────────── 31/50 ╮
@@ -1958,7 +2011,7 @@ Git screens                                                      *gg-ui-git*
     Without a message nothing is committed. When git refuses (a hook,
     nothing to commit) the popup stays with the text and git's message in
     its border.
-    `C` amends: the popup starts with HEAD's subject and shows what the
+    `ca` amends: the popup starts with HEAD's subject and shows what the
     commit holds: the staged changes and what is already in the commit
     (nothing needs to be staged). The commit's body is kept as it is.
 
@@ -2048,9 +2101,9 @@ Git screens                                                      *gg-ui-git*
     others).
 
     The commits are in git's order for a graph, a branch's commits
-    together. `o` orders them by date instead, across the branches, with a
+    together. `vo` orders them by date instead, across the branches, with a
     line where the days change (`Yesterday`, `Last 7 days`, `Last 30 days`,
-    then the months); `o` again goes back. The cursor stays on its commit.
+    then the months); `vo` again goes back. The cursor stays on its commit.
 
     Against its upstream, the branch's commits not pushed yet branch away
     from the history both share (`GitlabGitGraphAhead`), and the commits
@@ -2062,41 +2115,25 @@ Git screens                                                      *gg-ui-git*
         ●┄┴── main ↑1       5d6e7f8  My commit, not pushed
       ●─╯                   9a0b1c2  Where the two split
 <
-    With every branch (`a`) each branch keeps its colour, the current one
+    With every branch (`va`) each branch keeps its colour, the current one
     the first lane; the commits not pulled are only marked with `◌`.
     More than 12 lines side by side end with `…`. 100 commits at a time;
-    `P` (or `<CR>` on the last row) loads more. `a` shows every branch
-    (and remote branch and tag), again only the current one; `o` the order
+    `P` (or `<CR>` on the last row) loads more. `va` shows every branch
+    (and remote branch and tag), again only the current one; `vo` the order
     (see above). `<CR>` / `i`
-    opens the commit in the diff viewer, `y` copies its sha, `gm` / `gx`
+    opens the commit in the diff viewer, `y` copies its sha, `mm` / `mb`
     the commit's merge request (|gg-ui-git-gitlab|).
-    `r` opens the rebase editor on the commits above the one under the
-    cursor, `F` folds the staged changes into it, `w` rewords it, `d`
-    drops it, `gu` undoes the last rebase (|gg-ui-git-rebase|).
+    `rr` opens the rebase editor on the commits above the one under the
+    cursor, `rf` folds the staged changes into it, `rw` rewords it, `rd`
+    drops it, `ro` rebases the current branch onto another, `ru` undoes
+    the last rebase (|gg-ui-git-rebase|).
     In visual mode, `<CR>` / `i` shows the diff of the selected commits;
-    `m` marks a commit, `m` on another shows the diff of the two
-    (|gg-ui-git-compare|).
+    `dm` marks a commit, `dm` on another shows the diff of the two, `dw`
+    compares the commit with a branch or tag (|gg-ui-git-compare|).
 
-    The log in a window                              *gg-ui-git-log-window*
-    `:GG log` opens over the whole editor. It can open in an ordinary
-    window instead: with a modifier, once (`:tab GG log`,
-    `:vertical GG log --all`, `:botright GG log %`), or always with the
-    option `git.log_window` ("current", "split", "vsplit" or "tab"). `l`
-    in the blame column follows the option; `l` in the status always
-    opens the log over it.
-    The log is then a buffer like any other, named after what it shows
-    (`gg://<root>//log/HEAD`): split it, move it to a tab, leave it with
-    `:edit` and come back with `<C-o>`. What it opens (a diff, a merge
-    request) goes over the editor as usual and comes back to it, with
-    `Q` too. The keys are the same; they are shown in the window's
-    statusline and the title in its |winbar|. `q` gives the window back: one
-    opened for the log closes, another shows the buffer it had before
-    (without the question of `confirm_close`);
-    `:bdelete` ends the log as well.
-    Entered again, or when Neovim gets the focus, it reads the branch and
-    the working tree again, and all of it when HEAD has moved; `R` reloads
-    at any time. `:GG` in its window is about the log's repository.
-    The same `:GG log` again shows the window that is there.
+    Entered again, or when Neovim gets the focus, the log reads the branch
+    and the working tree again, and all of it when HEAD has moved; `R`
+    reloads at any time.
 
     File history                                          *gg-ui-git-history*
     `:GG log %` (or a path), `l` on a file in the status, or `l` in
@@ -2108,7 +2145,7 @@ Git screens                                                      *gg-ui-git*
     header says which change it is (`change 2 of 5`), and `[c` / `]c` step
     to the file's change before / after it, a time machine through the
     file. The other keys of the log (|gg-ui-git-log|) work as usual, but
-    for the rebase keys (rebase from the full log) and `a`: git follows
+    for the rebase keys (rebase from the full log) and `va`: git follows
     renames from one start only, so `:GG log --all <file>` is the plain
     log of the file's path, without renames.
 
@@ -2119,18 +2156,18 @@ Git screens                                                      *gg-ui-git*
     bottom one is an ancestor of the top one, the diff runs from the
     bottom commit's parent to the top commit, so both ends' own changes
     are in it ("the selected commits", like a merge request of them);
-    otherwise, say commits on two branches of `a`, the two are compared
+    otherwise, say commits on two branches of `va`, the two are compared
     directly. The header names both ends with their subjects. One commit
     selected opens that commit, as in normal mode.
 
-    Commits too far apart to select: `m` in the log marks a commit (a bar
-    in its first column), `m` on another commit shows the diff of the two
-    as above; `m` on the marked one unmarks it.
+    Commits too far apart to select: `dm` in the log marks a commit (a bar
+    in its first column), `dm` on another commit shows the diff of the two
+    as above; `dm` on the marked one unmarks it.
 
-    `d` on a branch or tag in the branches view (|gg-ui-git-branches|)
+    `dc` on a branch or tag in the branches view (|gg-ui-git-branches|)
     compares it with the current branch: what it has since their merge
     base (`current...branch`), the diff a merge request of it would show.
-    `D` compares it with any branch or tag picked from a list instead.
+    `dw` compares it with any branch or tag picked from a list instead.
 
     Commits pane: a diff of several commits (the selected commits on one
     line of history, or a branch compared) lists them below the files
@@ -2147,17 +2184,17 @@ Git screens                                                      *gg-ui-git*
     at the branch's tip).
       `<CR>`  switch; a remote branch: to its local branch, or a new one
               that tracks it; a tag: detached (asks first)
-      `n`     a new branch from the row (or HEAD), then switch to it
-      `r`     rename a local branch
-      `x`     delete (asks; an unmerged branch asks again to force; a
-              remote branch is deleted on its remote)
-      `u`     choose the upstream of a local branch (or none)
-      `o`     rebase the current branch onto the row (|gg-ui-git-rebase|)
+      `bn`    a new branch from the row (or HEAD), then switch to it
+      `br`    rename a local branch
+      `bd`    (or `x`) delete (asks; an unmerged branch asks again to
+              force; a remote branch is deleted on its remote)
+      `bu`    choose the upstream of a local branch (or none)
+      `ro`    rebase the current branch onto the row (|gg-ui-git-rebase|)
       `l`     the log of the row
-      `d`     compare the row with the current branch, since their merge
-              base (|gg-ui-git-compare|); `D` with a branch or tag picked
+      `dc`    compare the row with the current branch, since their merge
+              base (|gg-ui-git-compare|); `dw` with a branch or tag picked
               from a list
-      `X`     clean up: delete the branches marked merged, `!12 merged` or
+      `bc`    clean up: delete the branches marked merged, `!12 merged` or
               whose upstream is `gone`, after one confirm that lists them
               (those not merged into the default branch are forced); never
               the current or the default branch
@@ -2165,7 +2202,8 @@ Git screens                                                      *gg-ui-git*
 
     Rebase                                                 *gg-ui-git-rebase*
     The rebase editor makes the plan of a rebase; nothing runs until `S`.
-    It opens from `r` on a commit in the log (the commits above it), `o` on a branch (the current branch onto it),
+    It opens from `rr` on a commit in the log (the commits above it), `ro`
+    on a branch (the current branch onto it; elsewhere it asks for one),
     |:GG| `rebase` and a merge request's actions menu (`Rebase locally onto
     <target>`: the source branch must be checked out). One row per
     commit, newest on top, drawn as the history the plan makes:
@@ -2204,8 +2242,9 @@ Git screens                                                      *gg-ui-git*
     commit touches, not from a trial rebase. The header repeats the
     count when there is one. The pane needs a window of at least 100
     columns; it widens on a wide screen while the plan keeps its room.
-    Without the editor, on a commit: `F` folds the staged changes into it,
-    `w` rewords it (the message popup), `d` drops it (asks first). `gu`
+    Without the editor, on a commit in the log: `rf` folds the staged
+    changes into it, `rw` rewords it (the message popup), `rd` drops it
+    (asks first). `ru`
     undoes the last rebase when it is the last change to the branch.
 
     Blame                                                   *gg-ui-git-blame*
@@ -2224,7 +2263,7 @@ Git screens                                                      *gg-ui-git*
     follows the buffer: its unsaved text ("Not committed yet") while it
     is edited, the file again after a write. In the column (its keys are
     in its statusline): `<CR>` / `i` opens the commit in the diff viewer
-    (at the file), `y` copies its sha, `gm` / `gx` the commit's merge
+    (at the file), `y` copies its sha, `mm` / `mb` the commit's merge
     request (|gg-ui-git-gitlab|), `l` the file's history
     (|gg-ui-git-history|), `R` blames again, `q` closes it. `:GG blame`
     toggles it; `B` on a file in the status opens the file with it.
@@ -2266,21 +2305,21 @@ Git screens                                                      *gg-ui-git*
       asked again when the branch or HEAD changes, after a push, when a
       merge request or pipeline changed on a screen above, and at most
       every minute otherwise. A GitLab error shows dimmed in its place.
-      `gm` opens the merge request (|gg-ui-detail|) on the git screens'
+      `mm` opens the merge request (|gg-ui-detail|) on the git screens'
       stack, or the new merge request popup (|gg-ui-create|) when there is
-      none; `gx` opens it in the browser; `gp` opens the pipeline.
+      none; `mb` opens it in the browser; `mp` opens the pipeline.
     - The first push of a branch (`P`, no upstream yet) that is not the
       project's default branch and has no open merge request asks "Create
       a merge request for <branch>?"; yes opens the popup. Off with
       `git.offer_merge_request = false`.
-    - In the log and the blame, `gm` opens the merge request that contains
+    - In the log and the blame, `mm` opens the merge request that contains
       the commit under the cursor (|gg.gitlab.merge_requests.for_commit()|;
-      the user picks when there are several), `gx` opens it in the browser.
+      the user picks when there are several), `mb` opens it in the browser.
     - With `git.log_pipelines = true` the log shows each commit's latest
       pipeline (an icon after the sha): the last 100 pipelines of the
       current branch for a log of HEAD, of the project for another
       revision, in one request.
-    - In a merge request's actions (`A`), "Check out locally" fetches it
+    - In a merge request's actions (`a`), "Check out locally" fetches it
       from the remote of the working directory's repository that points
       to the project and switches to it: a branch of the same project
       under its own name (created to track the remote branch when new), a

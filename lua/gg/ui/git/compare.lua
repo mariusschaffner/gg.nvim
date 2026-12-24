@@ -1,6 +1,6 @@
 --- Comparing commits: the commits selected in visual mode in the log or
 --- the status's recent commits, shown in the diff viewer as one diff; and
---- a branch compared with the current one (`d` in the branches view).
+--- a branch compared with the current one (`dc` in the branches view).
 --- Both have the viewer's Commits pane, where `<CR>` narrows the diff to
 --- one commit.
 ---

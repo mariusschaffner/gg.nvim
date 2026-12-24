@@ -5,7 +5,7 @@
 --- cursor is highlighted on both sides.
 ---
 --- In the column: `<CR>` opens the commit in the diff viewer (at the file),
---- `y` copies its sha, `gm` opens the merge request that contains it
+--- `y` copies its sha, `mm` opens the merge request that contains it
 --- (`gx` in the browser), `l` the file's history, `R` blames again, `q`
 --- closes it (so does `:GG blame` again). The blame follows the buffer:
 --- again after a write, and on the unsaved text while it is edited.

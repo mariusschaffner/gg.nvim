@@ -1,7 +1,7 @@
 --- gg.ui.git.rebase: rebasing from the git screens.
 ---
---- `onto` (a branch: the branches view's `o`, `:GG rebase <ref>`, the merge
---- request's "Rebase locally") and `above` (a commit: `r` in the log and
+--- `onto` (a branch: the branches view's `ro`, `:GG rebase <ref>`, the merge
+--- request's "Rebase locally") and `above` (a commit: `rr` in the log and
 --- the status) read the commits, refuse what cannot be rebased and open the
 --- rebase editor (`gg.ui.git.rebase.view`). `fixup`, `reword` and `drop`
 --- rewrite one commit at once, without the editor; `undo` takes the last
@@ -271,7 +271,7 @@ local function rewrite(ctx, range, pre, c, step, what, done_msg)
     :on_done(finish(ctx, what, done_msg))
 end
 
---- `F` on a commit: fold the staged changes into it.
+--- `rf` on a commit: fold the staged changes into it.
 ---@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
 ---@param c gg.git.Commit
 ---@return gg.Task|nil
@@ -299,7 +299,7 @@ function M.fixup(ctx, c)
   return t
 end
 
---- `w` on a commit: write its new message, then rewrite it.
+--- `rw` on a commit: write its new message, then rewrite it.
 ---@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
 ---@param c gg.git.Commit
 ---@return gg.Task
@@ -336,7 +336,7 @@ function M.reword(ctx, c)
   end)
 end
 
---- `d` on a commit: drop it (asks first).
+--- `rd` on a commit: drop it (asks first).
 ---@param ctx gg.ui.git.Ctx|{ alive?: fun(): boolean }
 ---@param c gg.git.Commit
 ---@return gg.Task

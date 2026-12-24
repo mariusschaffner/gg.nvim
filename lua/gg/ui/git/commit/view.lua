@@ -1,4 +1,4 @@
---- The commit popup (`c` / `C` in the status view, `:GG commit`), in the
+--- The commit popup (`cc` / `ca` in the status view, `:GG commit`), in the
 --- design of the creation popups: the commit message's subject in the
 --- title float (its length on the right) and below it what the commit
 --- takes: the staged changes, for an amend also what the amended commit

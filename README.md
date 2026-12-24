@@ -120,51 +120,53 @@ t:cancel() -- cancels the request in flight
 upstream (`↑2 ↓1`), HEAD, then the conflicts, untracked, unstaged and staged files, the stashes and the last commits
 (drawn as a graph, filling the window). The key hints at the bottom show only what works on the row under the cursor.
 
+gg lives in an ordinary window, by default in a tab of its own (`window = "tab"`; `:vertical GG` once): put a file
+beside it, `:edit` over it and come back with `<C-o>`. Keys that belong together start with the same letter: `r`
+(rebase), `b` (branches), `Z` (stash), `m` (merge request) and so on open a small menu, the second key runs the action.
+`?` lists every key of a screen. See `:help gg-ui-windows` and `:help gg-ui-menus`.
+
 - `<Tab>` (or `=`) shows a file's diff under its row, with line numbers and the changed characters marked; on a
   section's title it folds the section.
 - `s` / `u` / `x` stage, unstage or discard the file under the cursor, every file of a section (on its header), a hunk
   of a file's inline diff, or the lines selected in visual mode. `S` / `U` stage or unstage everything.
-- `c` commits in a popup like the creation popups: the one-line commit message (with its length) and below it the
-  staged files and their diffs. `C` amends, starting from the last commit's subject (its body is kept).
+- `cc` commits in a popup like the creation popups: the one-line commit message (with its length) and below it the
+  staged files and their diffs. `ca` amends, starting from the last commit's subject (its body is kept).
 - `<CR>` opens the diff viewer of the review on the unstaged or staged changes, a stash or a commit; it stages and
   discards hunks and lines too. `o` edits the file.
-- `Z` stashes the file, the selected files or a section (`a` / `A` apply / pop a stash, `n` a branch from it, `r` renames it), `b` the branches (`d` compares one with the current branch, `D` with any other, `X` deletes the merged and gone ones), `l` the log (on a file: its history), `B` blame, `f` / `p` / `P` fetch, pull
+- `Zz` stashes the file, the selected files or a section (`Za` / `Zp` / `Zd` apply / pop / drop a stash, `Zb` a branch from it, `Zr` renames it), `bb` the branches (`dc` compares one with the current branch, `dw` with any other, `bc` deletes the merged and gone ones), `l` the log (on a file: its history), `B` blame, `f` / `p` / `P` fetch, pull
   (fast-forward) and push (with `-u` to `origin` for a new branch; a branch that diverged after a rebase is
   force-pushed after asking, with a lease).
 
-Rebasing is visual: `r` on a commit in the log or `o` on a branch (branches) opens the rebase editor, one
+Rebasing is visual: `rr` on a commit in the log or `ro` on a branch opens the rebase editor, one
 row per commit with its action (pick, reword, squash, fixup, drop; `J` / `K` move it), drawn as the history it makes.
 Messages are written in the commit popup before `S` starts it, so git never opens an editor. A conflict stops it: the
-status shows the rebase's progress, `c` continues, `s` / `x` skip or abort. Without the editor, on a commit, `F` folds
-the staged changes into it, `w` rewords it, `d` drops it; `gu` undoes the last rebase. See `:help gg-ui-git-rebase`.
+status shows the rebase's progress, `cc` continues, `s` / `x` skip or abort. Without the editor, on a commit, `rf` folds
+the staged changes into it, `rw` rewords it, `rd` drops it; `ru` undoes the last rebase. See `:help gg-ui-git-rebase`.
 
 Conflicts are resolved in the diff viewer: `<CR>` on a conflict in the status (or `:GG resolve`) shows the file with
 ours and theirs side by side on top and the file's own buffer below, kept level. `co` / `ct` / `cb` take ours, theirs
 or both for the conflict under the cursor, `]h` / `[h` move between conflicts, `gs` writes the file and marks it
 resolved, `cO` / `cT` take a whole side, `gR` writes the conflicts again. See `:help gg-ui-git-resolve`.
 
-The log draws the commit graph, each branch in its own colour with its label beside it (`a` or `:GG log --all` for every branch, `o` by date). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame` (a gitsigns-like blame column beside the file; again to close it), `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
+The log draws the commit graph, each branch in its own colour with its label beside it (`va` or `:GG log --all` for every branch, `vo` by date). `:GG log [rev] [file]` (`:GG log %`: the current file's history across renames, `[c` / `]c` stepping through its changes), `:GG branches`, `:GG blame` (a gitsigns-like blame column beside the file; again to close it), `:GG diff [--staged | rev | a..b]`, `:GG commit`, `:GG resolve` and `:GG rebase <branch> | -i <commit>` open a screen
 directly; `:GG continue | skip | abort` go on with whatever stopped (a rebase, merge, cherry-pick or revert, also shown in the status), `:GG rebase undo` undoes the last rebase; `:GG fetch`, `:GG pull`, `:GG push` and `:GG stash [message]` run without one; `:GG gitlab` is `:Gitlab`.
-`:GG log` can also be an ordinary window: `:tab GG log`, `:vertical GG log`, or always with
-`require("gg.ui").setup({ git = { log_window = "split" } })`; split it, leave it with `:edit`, come back with `<C-o>`
-(`:help gg-ui-git-log-window`).
 Nothing runs in a terminal: git never prompts, missing credentials are an error. See `:help gg-ui-git`.
 
 When a remote of the repository is a project on a configured GitLab host, the screens use it
 (`:help gg-ui-git-gitlab`):
 
-- the status header shows the current branch's merge request and pipeline; `gm` opens the merge request (or the new
-  merge request popup), `gp` the pipeline, `gx` the merge request in the browser;
+- the status header shows the current branch's merge request and pipeline; `mm` opens the merge request (or the new
+  merge request popup), `mp` the pipeline, `mb` the merge request in the browser;
 - the first push of a branch offers to create its merge request;
-- `gm` / `gx` in the log and the blame open the merge request that contains the commit under the cursor;
+- `mm` / `mb` in the log and the blame open the merge request that contains the commit under the cursor;
 - `require("gg.ui").setup({ git = { log_pipelines = true } })` shows each commit's pipeline in the log;
-- `A` in a merge request checks it out locally (its branch, or `mr-<iid>` for a fork), rebases it locally onto its
+- `a` in a merge request checks it out locally (its branch, or `mr-<iid>` for a fork), rebases it locally onto its
   target (first in the menu when it needs a rebase), and its review reads the files from the local repository when it
   has the commit.
 
 ## Issues picker (`:Gitlab`)
 
-`:Gitlab` opens a full-editor picker with a live filter and the project's issues, grouped by milestone (top-level
+`:Gitlab` opens a picker (in a tab of its own) with a live filter and the project's issues, grouped by milestone (top-level
 issues first, then each milestone with its due date and real progress). `:Gitlab group/project` (or
 `host/group/project`) picks the project; without an argument it uses the `origin` remote of the current directory.
 
@@ -197,14 +199,14 @@ Detail views open over the picker and over each other; `q` goes back, `Q` closes
   issues it closes, activity, changes, commits and its pipelines (live). `gp` opens the newest pipeline.
 - **Review** (`gd` in a merge request): the diff one file at a time with its threads under their lines. `i` comments
   on a line, a visual selection or (in the files pane) the whole file; comments are pending until `gs` submits the
-  review (comment, approve or request changes). `za` / `zA` expand unchanged lines, `x` marks a file viewed.
+  review (comment, approve or request changes). `za` / `zA` expand unchanged lines, `gx` marks a file viewed.
 - **Pipeline**: the stage/job graph and the selected job's log, tailed live while it runs (`F` follows).
 
-They also edit what they show (`:help gg-ui-edit`): `i` edits a description in place, `gt` / `ga` / `gr` / `gl` /
-`gM` / `gB` / `gs` / `gd` edit title and dates in an overlay and choose people, labels, milestone and target branch
+They also edit what they show (`:help gg-ui-edit`): `i` edits a description in place, `et` / `ea` / `er` / `el` /
+`em` / `eb` / `es` / `ed` edit title and dates in an overlay and choose people, labels, milestone and target branch
 from a filtered list laid over the field,
-the Activity tab takes comments, replies, edits and resolves threads, `A` closes / reopens, approves and merges, the
-pipeline view retries, plays and cancels jobs, and an issue creates its branch (`gb`) or merge request (`gP`).
+the Activity tab takes comments, replies, edits and resolves threads, `a` closes / reopens, approves and merges, the
+pipeline view retries, plays and cancels jobs, and an issue creates its branch (`cb`) or merge request (`cm`).
 
 See `:help gg-ui-detail`.
 

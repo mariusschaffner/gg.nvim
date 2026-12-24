@@ -7,7 +7,7 @@
 ---   * the merge requests that contain a commit (log and blame),
 ---   * a merge request offered after the first push of a branch,
 ---   * each commit's latest pipeline (log, opt-in),
----   * checking a merge request out locally (merge request view, `A`).
+---   * checking a merge request out locally (merge request view, `a`).
 ---
 --- Without a GitLab host for the repository everything here stays silent:
 --- the git screens work the same without GitLab.
@@ -205,7 +205,7 @@ function M.open_pipeline(ctx, target, pipeline, browse)
   require("gg.ui.detail").pipeline(detail_ctx(ctx, target), pipeline)
 end
 
---- The merge request of commit `sha` (`gm` in the log and the blame): the
+--- The merge request of commit `sha` (`mm` in the log and the blame): the
 --- one that contains it, or the user picks when there are several. Opens
 --- it in its detail view, or with `browse` in the browser.
 ---@param ctx gg.ui.git.GitlabCtx

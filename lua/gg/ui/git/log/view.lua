@@ -1,12 +1,12 @@
 --- The git log screen (`l` in the status view, `:GG log [rev] [file]`;
 --- of one file, its history across renames: `:GG log %`, `l` in blame): the
---- commit graph, 100 commits at a time, `P` loads more; `a` shows every
---- branch or only the current one, `o` orders the commits by date instead of
+--- commit graph, 100 commits at a time, `P` loads more; `va` shows every
+--- branch or only the current one, `vo` orders the commits by date instead of
 --- by branch; `<CR>` opens a commit in the diff
 --- viewer (on commits selected in visual mode, the diff between the
---- top and the bottom one: `gg.ui.git.compare`), `y` copies its sha, `gm` opens the merge request that contains
---- it (`gx` in the browser); `r` opens the rebase editor on the commits
---- above it, `F` / `w` / `d` fix it up, reword or drop it, `gu` undoes the
+--- top and the bottom one: `gg.ui.git.compare`), `y` copies its sha, `mm` opens the merge request that contains
+--- it (`mb` in the browser); `rr` opens the rebase editor on the commits
+--- above it, `rf` / `rw` / `rd` fix it up, reword or drop it, `ru` undoes the
 --- last rebase. With `git.log_pipelines` each commit shows its
 --- latest GitLab pipeline (see `docs/git_log_design_spec.md`).
 ---
@@ -377,7 +377,7 @@ function View:_pipelines()
 end
 
 -- once the first page and the branch are read: the cursor on the first
--- commit (after `a` or `o`, on the commit it was on)
+-- commit (after `va` or `vo`, on the commit it was on)
 ---@private
 function View:_place()
   if not self.placed and self.branch_read and self.data.status == "ready" then
@@ -428,7 +428,7 @@ function View:_first()
   end
 end
 
---- `a`: every branch, or back to the one shown before. Not in a file's
+--- `va`: every branch, or back to the one shown before. Not in a file's
 --- history: git follows a file's renames from one start only.
 function View:toggle_all()
   local d = self.data
@@ -439,7 +439,7 @@ function View:toggle_all()
   self:_reshape()
 end
 
---- `o`: the commits by date, with a line between the days, or a branch's
+--- `vo`: the commits by date, with a line between the days, or a branch's
 --- commits together (git's order for a graph).
 function View:toggle_order()
   self.data.by_date = not self.data.by_date or nil
@@ -603,7 +603,7 @@ function View:rebase_onto()
   end)
 end
 
---- `dm`: mark the commit under the cursor; `m` on another commit then
+--- `dm`: mark the commit under the cursor; `dm` on another commit then
 --- shows the diff of the two (like selecting from one to the other), on
 --- the marked one unmarks it.
 function View:mark()
@@ -652,7 +652,7 @@ function View:open()
   end
 end
 
---- `gm` / `gx`: the merge request that contains the commit under the cursor.
+--- `mm` / `mb`: the merge request that contains the commit under the cursor.
 ---@param browse boolean
 function View:merge_request(browse)
   local c = self:commit()

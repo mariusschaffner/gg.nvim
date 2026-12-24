@@ -3,8 +3,8 @@
 ---
 --- The work items and merge requests are drawn by the issues and merge
 --- requests tables' own renderers (without the milestone grouping); `i` /
---- `<CR>` opens the row under the cursor. Edits: `i` the description, `gt`
---- the title, `gs` / `gd` the dates (over the header strip), `A` close /
+--- `<CR>` opens the row under the cursor. Edits: `i` the description, `et`
+--- the title, `es` / `ed` the dates (over the header strip), `a` close /
 --- reopen.
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
@@ -299,7 +299,7 @@ function View:edit_field(name)
   end
 end
 
---- `A`: close or reopen the milestone.
+--- `a`: close or reopen the milestone.
 function View:actions()
   local project, why = self:_editable()
   if not project then

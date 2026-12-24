@@ -225,6 +225,21 @@ T[":edit takes its place, <C-o> brings it back"] = function()
   eq(vim.fn.tabpagenr("$"), 1)
 end
 
+T["a file in its place has the user's window options, and its filetype's"] = function()
+  local number = vim.go.number
+  vim.go.number = true
+  vim.cmd("filetype plugin on")
+  local id = vim.api.nvim_create_autocmd("FileType", { pattern = "ggtest", command = "setlocal spell" })
+  vim.filetype.add({ extension = { ggtest = "ggtest" } })
+  H.write(root, "x.ggtest", { "x" })
+  open_log()
+  vim.cmd.edit(vim.fn.fnameescape(root .. "/x.ggtest"))
+  settle()
+  eq({ here(), vim.wo.number, vim.wo.spell, vim.wo.fillchars:find("eob: ", 1, true) }, { "x.ggtest", true, true, nil })
+  vim.api.nvim_del_autocmd(id)
+  vim.go.number = number
+end
+
 T["<C-o> in it: the screen below, then what the window showed before"] = function()
   local v, f = open_log({ vertical = true })
   local stack = v.ctx.stack

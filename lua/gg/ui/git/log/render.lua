@@ -53,7 +53,7 @@ local TAIL = 2 + M.AUTHOR_WIDTH + 1 + M.AGE_WIDTH
 ---@field more_key? string the key that loads more, for the last row
 ---@field upstream? gg.ui.git.Upstream what HEAD and its upstream do not share (a log of HEAD, or of every branch)
 ---@field pipelines? table<string, gg.Pipeline> each commit's latest pipeline, by sha (nil: no pipeline column)
----@field marked? gg.git.Commit the commit marked to compare (`m`)
+---@field marked? gg.git.Commit the commit marked to compare (`dm`)
 
 -- the graph's cells and the label column (or, without one, the graph and a
 -- blank): a commit with labels is tied to them by a line in its lane's colour
@@ -84,7 +84,7 @@ end
 ---@param pipelines? table<string, gg.Pipeline>
 ---@param graph_row? gg.ui.git.GraphRow
 ---@param graph_cells? integer
----@param marked? boolean marked to compare (`m`): a bar in the first cell
+---@param marked? boolean marked to compare (`dm`): a bar in the first cell
 ---@param opts? { labels_width?: integer, branch?: gg.git.StatusBranch, indent?: integer } `indent`: blanks before the row (default 1)
 ---@return gg.ui.Line
 function M.row(c, width, now, pipelines, graph_row, graph_cells, marked, opts)

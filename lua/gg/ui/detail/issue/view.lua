@@ -4,8 +4,8 @@
 --- table), then loads the full issue, its dates, related branches and
 --- merge requests in parallel; the Activity tab loads when first shown.
 --- `gm` opens the milestone, `gp` the linked merge request. Edits (see
---- docs/edit_ressources.md): `i` the description, `x` a task, `gt` the
---- title, `ga` assignees, `gl` labels, `gM` milestone, `gs` / `gd` dates.
+--- docs/edit_ressources.md): `i` the description, `x` a task, `et` the
+--- title, `ea` assignees, `el` labels, `em` milestone, `es` / `ed` dates.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
 local edit = require("gg.ui.runtime.edit")
@@ -227,7 +227,7 @@ function View:_branches(cb)
   end)
 end
 
---- `gb`: create a branch for the issue ("<iid>-<title>") from a branch you
+--- `cb`: create a branch for the issue ("<iid>-<title>") from a branch you
 --- pick (the default one first).
 function View:create_branch()
   if not self.full then
@@ -280,7 +280,7 @@ function View:create_branch()
   end)
 end
 
---- `gP`: the new merge request popup for the issue (`<C-s>` creates it).
+--- `cm`: the new merge request popup for the issue (`<C-s>` creates it).
 function View:create_mr()
   if not self.full then
     return edit.refuse("Still loading the issue")
@@ -315,7 +315,7 @@ function View:create_mr()
   end)
 end
 
---- `A`: close or reopen the issue.
+--- `a`: close or reopen the issue.
 function View:actions()
   if not self.full then
     return edit.refuse("Still loading the issue")

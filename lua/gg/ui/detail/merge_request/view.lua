@@ -6,8 +6,8 @@
 --- The Activity and Pipelines tabs load when first shown; the Pipelines tab
 --- is the pipelines table (`gg.ui.pipelines.view`) filtered to this merge
 --- request, live while it is visible. Edits: `i` the description, `x` a
---- task, `gt` the title, `ga` / `gr` assignees / reviewers, `gl` labels, `gM`
---- milestone, `gB` target branch, `gb` delete the source branch on merge, `A`
+--- task, `et` the title, `ea` / `er` assignees / reviewers, `el` labels, `em`
+--- milestone, `eb` target branch, `ex` delete the source branch on merge, `a`
 --- approve / merge / draft / close / check out locally.
 local activity = require("gg.ui.detail.activity.view")
 local confirm = require("gg.ui.components.confirm")
@@ -466,7 +466,7 @@ function View:_reload_reviews()
   end)
 end
 
---- `gb`: toggle deleting the source branch when merging.
+--- `ex`: toggle deleting the source branch when merging.
 function View:toggle_delete_branch()
   if not self.full then
     return edit.refuse("Still loading the merge request")
@@ -528,7 +528,7 @@ function View:_merge_options()
   return squash, delete
 end
 
---- `A`: approve / revoke the approval, merge, ready / draft, close / reopen.
+--- `a`: approve / revoke the approval, merge, ready / draft, close / reopen.
 function View:actions()
   if not self.full then
     return edit.refuse("Still loading the merge request")

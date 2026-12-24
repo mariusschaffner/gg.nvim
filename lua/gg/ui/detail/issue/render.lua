@@ -181,7 +181,7 @@ function M.sidebar(data, width)
 
   local dev = {}
   local loading = (not data.branches or data.branches.status == "loading") or (not data.mrs or data.mrs.status == "loading")
-  -- nothing linked yet (open issue): "+ link branch   [gb]"
+  -- nothing linked yet (open issue): "+ link branch   [cb]"
   local function link(what, key)
     if not (open and key) then
       return {}

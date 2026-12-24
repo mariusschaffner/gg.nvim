@@ -112,7 +112,7 @@ function M.mentions(item, discussions)
 end
 
 --- Who may change what on an item: `open` (the item can still change) and
---- which actions the `A` menu offers.
+--- which actions the `a` menu offers.
 ---@param kind "issue"|"milestone"|"merge_request"
 ---@param item table
 ---@return { open: boolean, actions: string[] }

@@ -763,33 +763,76 @@ end
 M.HEAD_POLL_MS = 1500
 M.HEAD_POLL_TRIES = 10
 
---- `gC`: save the files edited in the diff, stage them, commit (the commit
---- popup) and push; the review reloads on the new head.
-function Review:commit_push()
-  local dv = self.dv
-  local bufs = dv.ed:buffers()
-  if next(bufs) == nil then
-    local key = fk(dv.h.keys.toggle_edit)
-    return edit.refuse("No file was edited here" .. (key and (" · [" .. key .. "] edits the file in the diff") or ""))
-  end
-  local paths = vim.tbl_keys(bufs)
+-- write the buffers of the files edited here; the paths, or nil and why not
+local function save(edited)
+  local paths = vim.tbl_keys(edited)
   table.sort(paths)
   for _, path in ipairs(paths) do
-    local buf = bufs[path]
-    if vim.bo[buf].modified then
+    local buf = edited[path]
+    if buf and vim.bo[buf].modified then
       local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
         vim.cmd("silent write")
       end)
       if not ok then
-        return edit.refuse(("Cannot save %s: %s"):format(path, tostring(err)))
+        return nil, ("Cannot save %s: %s"):format(path, tostring(err))
       end
     end
+  end
+  return paths
+end
+
+--- `gC`: save the files edited in the diff, stage them, commit (the commit
+--- popup) and push; the review reloads on the new head. Only files that
+--- were changed here are staged; when others are staged already it asks, as
+--- the commit takes them along.
+function Review:commit_push()
+  local dv = self.dv
+  local edited = dv.ed:edited()
+  if next(edited) == nil then
+    local key = fk(dv.h.keys.toggle_edit)
+    return edit.refuse("No file was edited here" .. (key and (" · [" .. key .. "] edits the file in the diff") or ""))
+  end
+  local paths, why = save(edited)
+  if not paths then
+    return edit.refuse(why --[[@as string]])
   end
   local t = gg.task.run(function()
     local root = project.clone(self.ctx.root):await()
     if not root then
       return nil, gg.errors.new("validation", "Not in a git repository")
     end
+    local staged, err = git.diff.index(root):await()
+    if err then
+      return nil, err
+    end
+    local others = {}
+    for _, f in ipairs(staged or {}) do
+      local path = f.new_path or f.old_path
+      if edited[path] == nil then
+        table.insert(others, path)
+      end
+    end
+    return { root = root, others = others }
+  end)
+  dv:run("commit", t, function(r, err)
+    if err then
+      return edit.refuse("Cannot read the staged changes: " .. (err.message or tostring(err)))
+    end
+    if #r.others == 0 then
+      return self:_stage_commit(r.root, paths)
+    end
+    local names = table.concat(vim.list_slice(r.others, 1, 3), ", ") .. (#r.others > 3 and (" and %d more"):format(#r.others - 3) or "")
+    confirm.ask(("Also staged, and in the commit: %s. Go on?"):format(names), function()
+      self:_stage_commit(r.root, paths)
+    end)
+  end)
+end
+
+-- stage `paths` and open the commit popup; once committed, push
+---@private
+function Review:_stage_commit(root, paths)
+  local dv = self.dv
+  local t = gg.task.run(function()
     local _, err = git.stage.add(root, paths):await()
     if err then
       return nil, err
@@ -799,7 +842,7 @@ function Review:commit_push()
       return nil, serr
     end
     local head = git.repo.head(root):await()
-    return { root = root, staged = #(staged or {}), branch = head and head.branch or nil }
+    return { staged = #(staged or {}), branch = head and head.branch or nil }
   end)
   dv:run("commit", t, function(r, err)
     if err then
@@ -808,10 +851,11 @@ function Review:commit_push()
     if r.staged == 0 then
       return edit.refuse("Nothing to commit: the files are as they were committed")
     end
-    require("gg.ui.git.commit.view").open({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = r.root }, {
+    require("gg.ui.git.commit.view").open({ stack = self.ctx.stack, cfg = self.ctx.cfg, root = root }, {
       branch = r.branch,
       on_commit = function()
-        self:_push(r.root)
+        dv.ed:committed(paths)
+        self:_push(root)
       end,
     })
   end)

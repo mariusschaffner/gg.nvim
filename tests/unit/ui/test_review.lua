@@ -1349,4 +1349,69 @@ T["edit mode: gC saves, commits in the popup and pushes; the review reloads"] = 
   eq(#s.screens, 1)
 end
 
+-- the staged files of `root`
+local function staged(root)
+  return vim.split(vim.trim((H.git(root, { "diff", "--cached", "--name-only" }))), "\n")
+end
+
+T["edit mode: gC takes only what was changed there, also after a reload, and says what else is staged"] = function()
+  local root = edit_repo()
+  H.write(root, "src/b.lua", { "w" })
+  H.commit_all(root, "b")
+  H.write(root, "src/b.lua", { "w", "not for this commit" }) -- a change of its own
+  local b_raw = raw_head()
+  b_raw.request.path = b_raw.request.path:gsub("a%.lua", "b.lua")
+  b_raw.response = { headers = { ["Content-Type"] = "text/plain" }, body = "w\n" }
+  local g, _, win = open({ raw_head(), b_raw })
+  keys("gL")
+  H.wait_for(function()
+    return file_buf(win) ~= nil
+  end)
+  local buf = file_buf(win)
+  -- through b.lua, only looked at, and back
+  keys("<Tab>gf")
+  H.wait_for(function()
+    return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):find("src/b.lua", 1, true) ~= nil
+  end)
+  s:top().group:focus("content")
+  keys("gC")
+  eq(last_note(), "gg.ui: No file was edited here · [gL] edits the file in the diff")
+  keys("<Tab>gf")
+  s:top().group:focus("content")
+  H.wait_for(function()
+    return file_buf(win) == buf
+  end)
+  vim.api.nvim_buf_set_lines(buf, 9, 10, false, { "fixed" })
+  vim.api.nvim_buf_call(buf, function()
+    vim.cmd("silent write")
+  end)
+  -- a reload, and out of the mode: still known as edited
+  keys("gL")
+  keys("R")
+  H.wait_for(function()
+    return lines(g.members.content.buf)[3] == "   3   3   a"
+  end)
+  H.write(root, "other.lua", { "o" })
+  H.git(root, { "add", "other.lua" })
+  local asked
+  vim.ui.input = function(o, cb)
+    asked = o.prompt
+    cb("n")
+  end
+  keys("gC")
+  H.wait_for(function()
+    return asked ~= nil
+  end)
+  eq(asked, "Also staged, and in the commit: other.lua. Go on? [y/N]: ")
+  eq(staged(root), { "other.lua" })
+  H.git(root, { "reset", "-q", "other.lua" })
+  keys("gC")
+  H.wait_for(function()
+    local top = s.screens[#s.screens]
+    return top and top.group and top.group.members.side ~= nil
+  end, 4000)
+  eq(staged(root), { "src/a.lua" })
+  vim.cmd("stopinsert")
+end
+
 return T

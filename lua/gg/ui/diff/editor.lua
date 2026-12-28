@@ -57,6 +57,7 @@ M.WIN_OPTS = {
 ---@field dv gg.ui.DiffView
 ---@field on boolean the mode is on
 ---@field entries table<string, gg.ui.diff.EditEntry> by file path
+---@field opened table<string, { path: string, buf: integer, text: string }> by file path: the file as it was when edit mode opened it
 local function on_file(key, desc, run)
   return {
     key = key,
@@ -103,6 +104,7 @@ function M.new(dv)
     dv = dv,
     on = false,
     entries = {},
+    opened = {}, -- kept across reloads: what was edited is still to be committed
     attached = {}, -- buf -> { maps = { lhs = saved map|false } }
     ns = vim.api.nvim_create_namespace("gg.ui.diff.live"),
     augroup = vim.api.nvim_create_augroup("gg.ui.diff.live." .. id, { clear = true }),
@@ -229,16 +231,41 @@ function Editor:teardown()
   end
 end
 
---- The buffers of the files opened in edit mode, by file path.
----@return table<string, integer>
-function Editor:buffers()
+-- the text of an opened file: its buffer's, else (closed since) the one on
+-- disk; nil when it is gone
+local function text_of(o)
+  if vim.api.nvim_buf_is_loaded(o.buf) then
+    return table.concat(vim.api.nvim_buf_get_lines(o.buf, 0, -1, false), "\n"), o.buf
+  end
+  local ok, lines = pcall(vim.fn.readfile, o.path)
+  return ok and table.concat(lines, "\n") or nil, nil
+end
+
+--- The files changed since edit mode opened them, by file path, with their
+--- buffer (false: closed since). One that was only looked at is not there,
+--- whatever else was changed in it before; one edited before a reload is.
+---@return table<string, integer|false>
+function Editor:edited()
   local out = {}
-  for path, e in pairs(self.entries) do
-    if e.buf and vim.api.nvim_buf_is_valid(e.buf) then
-      out[path] = e.buf
+  for path, o in pairs(self.opened) do
+    local text, buf = text_of(o)
+    if text and text ~= o.text then
+      out[path] = buf or false
     end
   end
   return out
+end
+
+--- The files at `paths` were committed: they count as edited again once
+--- they change from now on.
+---@param paths string[]
+function Editor:committed(paths)
+  for _, path in ipairs(paths) do
+    local o = self.opened[path]
+    if o then
+      o.text = text_of(o) or o.text
+    end
+  end
 end
 
 -- ---------------------------------------------------------------- loading
@@ -262,6 +289,10 @@ function Editor:_load(file)
     else
       e.status, e.path = "ready", res.path
       e.buf = merge.open_buffer(res.path)
+      local o = self.opened[file.path] or { path = res.path }
+      o.buf = e.buf
+      o.text = o.text or text_of(o) or ""
+      self.opened[file.path] = o
     end
     if not sync then
       dv:render()

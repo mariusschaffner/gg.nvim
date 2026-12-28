@@ -106,7 +106,7 @@ local function rest_note(id, body)
   return { id = id, body = body, author = X.rest_user(1, "Ann Example"), created_at = X.NOW, updated_at = X.NOW, system = false }
 end
 
-T["the box at the end; i posts a new comment and follows it"] = function()
+T["the box at the end; cc posts a new comment and follows it"] = function()
   local g, fake, win = open({
     {
       request = { method = "POST", path = BASE .. "/discussions", body_contains = { body = "Hello there" } },
@@ -117,7 +117,7 @@ T["the box at the end; i posts a new comment and follows it"] = function()
   local dock = g.members.dock
   local dl = lines(dock.buf)[1]
   eq(vim.startswith(dl, "  AE  › write a new comment…"), true)
-  eq(vim.endswith(dl, "[i] Comment"), true)
+  eq(vim.endswith(dl, "[cc] Comment"), true)
   eq(vim.fn.strdisplaywidth(dl), vim.api.nvim_win_get_width(dock.win) - 1) -- one column of margin
   local tl = lines(vim.api.nvim_win_get_buf(win))
   eq(tl[#tl]:find("write a new comment", 1, true), nil)
@@ -135,7 +135,7 @@ T["the box at the end; i posts a new comment and follows it"] = function()
   eq(g.members.dock, nil)
   keys("<Tab>")
   eq(g.members.dock ~= nil, true)
-  keys("i")
+  keys("cc")
   local cw = composer_set("Hello there")
   eq(g.members.dock, nil) -- the composer takes its place
   local content_foot = vim.api.nvim_win_get_config(win).footer
@@ -159,7 +159,7 @@ T["the box at the end; i posts a new comment and follows it"] = function()
   end
   eq(post.json, { body = "Hello there" })
   -- an empty comment is refused
-  keys("i")
+  keys("cc")
   composer_set("   ")
   keys("<C-s>")
   eq(last_note(), "gg.ui: the comment is empty")
@@ -167,7 +167,7 @@ T["the box at the end; i posts a new comment and follows it"] = function()
   eq(vim.api.nvim_get_current_win(), win)
 end
 
-T["gc replies under the thread (author seeded); <C-r> posts and resolves"] = function()
+T["cr replies under the thread (author seeded); <C-r> posts and resolves"] = function()
   local g, fake, win = open({
     {
       request = { method = "POST", path = BASE .. "/discussions/t1/notes", body_contains = { body = "@user-2 thanks" } },
@@ -194,14 +194,14 @@ T["gc replies under the thread (author seeded); <C-r> posts and resolves"] = fun
   local hint = table.concat(vim.tbl_map(function(c)
     return c[1]
   end, m[4].virt_text))
-  eq(hint, " [gc] reply · [gX] resolve ")
+  eq(hint, " [cr] reply · [cx] resolve ")
   -- on the body too, the same place
   vim.api.nvim_win_set_cursor(win, { r + 1, 0 })
   vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
   marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
   eq({ #marks, marks[1][2], marks[1][3] }, { 1, m[2], m[3] })
   vim.api.nvim_win_set_cursor(win, { r, 0 })
-  keys("gc")
+  keys("cr")
   local cw = composer_set("@user-2 thanks")
   eq(lines(vim.api.nvim_win_get_buf(cw)), { "@user-2 thanks" })
   local cfg = vim.api.nvim_win_get_config(cw)
@@ -219,7 +219,7 @@ T["gc replies under the thread (author seeded); <C-r> posts and resolves"] = fun
   eq(vim.tbl_contains(ops, "DiscussionToggleResolve"), true)
 end
 
-T["gE edits and gD deletes only your own comments; gX resolves"] = function()
+T["ce edits and cd deletes only your own comments; cx resolves"] = function()
   local g, fake, win = open({
     {
       request = { method = "PUT", path = BASE .. "/discussions/t1/notes/2", body_contains = { body = "Which key first?" } },
@@ -230,11 +230,11 @@ T["gE edits and gD deletes only your own comments; gX resolves"] = function()
   })
   -- Bob's comment is not yours
   vim.api.nvim_win_set_cursor(win, { row_of(win, "BS Bob Sample"), 0 })
-  keys("gE")
+  keys("ce")
   eq(last_note(), "gg.ui: Only your own comments can be changed")
   -- your comment: edit, seeded with its body
   vim.api.nvim_win_set_cursor(win, { row_of(win, "AE Ann Example") + 1, 0 })
-  keys("gE")
+  keys("ce")
   local cw = composer_set("Which key first?")
   keys("<C-s>")
   H.wait_for(function()
@@ -247,13 +247,13 @@ T["gE edits and gD deletes only your own comments; gX resolves"] = function()
     cb("y")
   end
   vim.api.nvim_win_set_cursor(win, { row_of(win, "AE Ann Example"), 0 })
-  keys("gD")
+  keys("cd")
   H.wait_for(function()
     return last_note() == "gg.ui: Comment deleted"
   end)
   -- resolve the thread
   vim.api.nvim_win_set_cursor(win, { row_of(win, "BS Bob Sample"), 0 })
-  keys("gX")
+  keys("cx")
   H.wait_for(function()
     return last_note() == "gg.ui: Thread resolved"
   end)
@@ -262,6 +262,67 @@ T["gE edits and gD deletes only your own comments; gX resolves"] = function()
     table.insert(methods, q.operation or q.method)
   end
   eq(vim.tbl_contains(methods, "PUT") and vim.tbl_contains(methods, "DELETE") and vim.tbl_contains(methods, "DiscussionToggleResolve"), true)
+end
+
+T["the menu has what the comment under the cursor allows, beside what an issue creates"] = function()
+  local menu = require("tests.support.menu")
+  local _, _, win = open()
+  vim.api.nvim_win_set_cursor(win, { row_of(win, "BS Bob Sample"), 0 })
+  keys("c")
+  eq(menu.offered(), { "c Comment", "r Reply", "x Resolve", "b Create a branch", "m Create a merge request" })
+  keys("<Esc>")
+  vim.api.nvim_win_set_cursor(win, { row_of(win, "AE Ann Example"), 0 })
+  keys("c")
+  local offered = menu.offered()
+  eq({ vim.tbl_contains(offered, "e Edit your comment"), vim.tbl_contains(offered, "d Delete your comment") }, { true, true })
+  keys("<Esc>")
+end
+
+T["what was written is kept: other keys lead back to it, <Esc> asks"] = function()
+  local g, _, win = open()
+  keys("cc")
+  local cw = composer_set("Not sent yet")
+  vim.api.nvim_set_current_win(win)
+  local waited = false
+  vim.schedule(function()
+    waited = true
+  end)
+  H.wait_for(function()
+    return waited
+  end)
+  eq(vim.api.nvim_win_is_valid(cw), true)
+  -- the tab, the screen and another comment would take it away
+  for _, k in ipairs({ "<Tab>", "q", "R", "cc" }) do
+    vim.api.nvim_set_current_win(win)
+    keys(k)
+    eq({ k, vim.api.nvim_get_current_win() }, { k, cw })
+    eq(last_note(), "gg.ui: Your comment is not sent yet · [<C-s>] sends it, [<Esc>] discards it")
+  end
+  local answer, asked = "n", nil
+  vim.ui.input = function(o, cb)
+    asked = o.prompt
+    cb(answer)
+  end
+  keys("<Esc>")
+  eq(asked, "Discard what you wrote? [y/N]: ")
+  eq(vim.api.nvim_win_is_valid(cw), true)
+  answer = "y"
+  keys("<Esc>")
+  eq(vim.api.nvim_win_is_valid(cw), false)
+  -- nothing written: leaving it closes it
+  keys("cc")
+  cw = composer_set("")
+  vim.api.nvim_set_current_win(win)
+  H.wait_for(function()
+    return not vim.api.nvim_win_is_valid(cw)
+  end)
+  -- the screen closed under it: the text is in the register
+  keys("cc")
+  composer_set("Nearly lost")
+  g:close()
+  H.wait_for(function()
+    return vim.fn.getreg('"') == "Nearly lost"
+  end)
 end
 
 T["a closed issue takes no comments"] = function()
@@ -281,7 +342,7 @@ T["a closed issue takes no comments"] = function()
     return (lines(vim.api.nvim_win_get_buf(win))[2] or ""):find("YESTERDAY", 1, true) ~= nil
   end)
   eq(g.members.dock, nil) -- no comment box on a closed issue
-  keys("i")
+  keys("cc")
   eq(last_note(), "gg.ui: Commenting is closed")
 end
 

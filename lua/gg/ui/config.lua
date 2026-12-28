@@ -61,11 +61,13 @@ M.WINDOW = "tab"
 ---@field toggle_delete_branch gg.ui.Keymap Merge request: toggle deleting the source branch on merge (default "ex")
 ---@field create_branch gg.ui.Keymap Issue: create a branch for it (default "cb")
 ---@field create_mr gg.ui.Keymap Issue: create a merge request for it (default "cm")
----@field comment gg.ui.Keymap Activity: write a comment (default "i")
----@field reply gg.ui.Keymap Activity: reply to the thread under the cursor (default "gc")
----@field edit_comment gg.ui.Keymap Activity: edit your comment under the cursor (default "gE")
----@field delete_comment gg.ui.Keymap Activity: delete your comment under the cursor (default "gD")
----@field toggle_resolved gg.ui.Keymap Activity: resolve / unresolve the thread under the cursor (default "gX")
+---@field comment gg.ui.Keymap Activity: write a comment; review: comment on the line, or the selected lines (default "cc")
+---@field comment_file gg.ui.Keymap Review: comment on the whole file (default "cf")
+---@field pick_thread gg.ui.Keymap Review: go to a thread, picked from those of every file (default "cl")
+---@field reply gg.ui.Keymap Activity and review: reply to the thread under the cursor (default "cr")
+---@field edit_comment gg.ui.Keymap Activity and review: edit your comment under the cursor (default "ce")
+---@field delete_comment gg.ui.Keymap Activity and review: delete your comment under the cursor (default "cd")
+---@field toggle_resolved gg.ui.Keymap Activity and review: resolve / unresolve the thread under the cursor (default "cx")
 ---@field submit gg.ui.Keymap While editing: save / post (default "<C-s>")
 ---@field submit_resolve gg.ui.Keymap Reply composer: post and resolve the thread (default "<C-r>")
 ---@field cancel_edit gg.ui.Keymap While editing (normal mode): cancel (default "<Esc>")
@@ -94,13 +96,13 @@ M.WINDOW = "tab"
 ---@field prev_file gg.ui.Keymap Review: previous file (default "[f")
 ---@field next_hunk gg.ui.Keymap Review: next hunk (default "]h")
 ---@field prev_hunk gg.ui.Keymap Review: previous hunk (default "[h")
----@field next_thread gg.ui.Keymap Review: next thread or pending comment (default "]c")
----@field prev_thread gg.ui.Keymap Review: previous thread or pending comment (default "[c")
----@field review_focus gg.ui.Keymap Review: switch between the files and the diff (opens the files pane of a diff of one file); side by side, between the two boxes (default "<Tab>")
+---@field next_thread gg.ui.Keymap Review: next thread or pending comment, on into the next file (default "]c")
+---@field prev_thread gg.ui.Keymap Review: previous thread or pending comment, back into the file before (default "[c")
+---@field review_focus gg.ui.Keymap Review: the next box: the diff, the threads, the files (opens the files pane of a diff of one file); side by side, between the two boxes; while a comment is written, between it and the diff (default "<Tab>")
 ---@field pick_file gg.ui.Keymap Review: pick a file from a list (default "f")
 ---@field toggle_viewed gg.ui.Keymap Review: mark the file viewed / not viewed (default "gx")
----@field toggle_split gg.ui.Keymap Review: side by side ⇄ unified; side by side hides the files and threads panes (default "gV")
----@field submit_review gg.ui.Keymap Review: submit the pending comments (default "gs")
+---@field toggle_split gg.ui.Keymap Review: side by side ⇄ unified; side by side hides the files and the threads (default "gV")
+---@field submit_review gg.ui.Keymap Review: submit the pending comments (default "cs")
 ---@field toggle_edit gg.ui.Keymap Review: edit the file in the diff (its own buffer, `:w` saves) ⇄ the review's diff again (default "gL")
 ---@field commit_push gg.ui.Keymap Review: commit the files edited in the diff and push (default "gC")
 ---@field post_now gg.ui.Keymap Review composer: post the comment at once instead of adding it to the review (default "<C-p>")
@@ -300,11 +302,13 @@ local function defaults()
       toggle_delete_branch = "ex",
       create_branch = "cb",
       create_mr = "cm",
-      comment = "i",
-      reply = "gc",
-      edit_comment = "gE",
-      delete_comment = "gD",
-      toggle_resolved = "gX",
+      comment = "cc",
+      comment_file = "cf",
+      pick_thread = "cl",
+      reply = "cr",
+      edit_comment = "ce",
+      delete_comment = "cd",
+      toggle_resolved = "cx",
       submit = "<C-s>",
       submit_resolve = "<C-r>",
       cancel_edit = "<Esc>",
@@ -339,7 +343,7 @@ local function defaults()
       pick_file = "f",
       toggle_viewed = "gx",
       toggle_split = "gV",
-      submit_review = "gs",
+      submit_review = "cs",
       toggle_edit = "gL",
       commit_push = "gC",
       post_now = "<C-p>",

@@ -27,6 +27,7 @@ local M = {}
 ---@field visual_desc? string the keymap's description in visual mode (default `desc`)
 ---@field tab? string only in this tab of a detail view
 ---@field quiet? boolean not in the footer, whatever its `hint` (which the menu shows)
+---@field hide? boolean where it does not apply its menu leaves it out, instead of showing it dimmed (its key still says why)
 
 ---@class gg.ui.ActionSet a list with the view its actions work on
 ---@field list gg.ui.Action[]
@@ -37,6 +38,7 @@ local M = {}
 ---@field key string as shown: "w", "h/l"
 ---@field desc string
 ---@field enabled boolean it does something where the cursor is
+---@field hidden? boolean not drawn: it does not apply (its key still works)
 ---@field keys { [1]: string, [2]: fun() }[] what to press in the menu, and what it runs
 
 ---@class gg.ui.MenuSection
@@ -65,12 +67,20 @@ local function allowed(a, view, where)
   return not a.when or (a.when(view, where) and true or false)
 end
 
+-- keys that Vim starts its own commands with: never a menu's ("gc" set by
+-- the user is that key, and `gg` still works)
+local VIM_PREFIX = { g = true, z = true, ["["] = true, ["]"] = true }
+
 -- the menu key and the key in the menu of `lhs`, when `a` is in one
 local function grouped(a, lhs)
   if not a.menu then
     return nil, nil
   end
-  return keymap.split(lhs)
+  local prefix, key = keymap.split(lhs)
+  if prefix and VIM_PREFIX[prefix] then
+    return nil, nil
+  end
+  return prefix, key
 end
 
 local function hint_of(a, view, where)
@@ -271,7 +281,7 @@ end
 ---@return gg.ui.MenuEntry[]
 function M.menu(sets, keys, prefix, opts)
   opts = opts or {}
-  local title, out = nil, {}
+  local titles, out = {}, {}
   local visual = opts.first ~= nil
   each(sets, opts.tab, function(a, view, where)
     if not (visual and a.visual or not visual and a.run) then
@@ -280,13 +290,18 @@ function M.menu(sets, keys, prefix, opts)
     for _, b in ipairs(bound(a, keys)) do
       local p, key = grouped(a, b[2])
       if p == prefix then
-        title = title or a.menu
         local label = hint_of(a, view, where)
         local run = runner(a, view, b[1], visual)
+        local enabled = visual or (allowed(a, view, where) and (a.hint == nil or label ~= nil))
+        local hidden = a.hide and not enabled or nil
+        if not hidden and not vim.tbl_contains(titles, a.menu) then
+          table.insert(titles, a.menu)
+        end
         table.insert(out, {
           key = key,
           desc = label or a.desc,
-          enabled = visual or (allowed(a, view, where) and (a.hint == nil or label ~= nil)),
+          enabled = enabled,
+          hidden = hidden,
           keys = { { key, function()
             run(opts.first, opts.last)
           end } },
@@ -294,7 +309,7 @@ function M.menu(sets, keys, prefix, opts)
       end
     end
   end)
-  return title or prefix, out
+  return #titles > 0 and table.concat(titles, " · ") or prefix, out
 end
 
 --- Is `prefix` the key of a menu?

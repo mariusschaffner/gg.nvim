@@ -10,6 +10,7 @@ local M = {}
 ---@field pending boolean|nil the whole thread is a draft
 ---@field file_level boolean|nil a comment on the file, not on a line
 ---@field anchor { old_line: integer|nil, new_line: integer|nil }|nil the line it is on
+---@field from { old_line: integer|nil, new_line: integer|nil }|nil the first line, when it is on several (`anchor` is the last)
 ---@field discussion gg.Discussion|nil
 
 ---@class gg.ui.ReviewThreadOpts
@@ -45,6 +46,19 @@ local function range_text(p)
     return ("lines %d–%d"):format(math.min(from, to), math.max(from, to))
   end
   return nil
+end
+
+-- the first line of a multi-line position
+local function range_from(p)
+  local s = type(p.line_range) == "table" and p.line_range.start or nil
+  if type(s) ~= "table" then
+    return nil
+  end
+  local from = { old_line = tonumber(s.old_line), new_line = tonumber(s.new_line) }
+  if from.old_line == p.old_line and from.new_line == p.new_line then
+    return nil
+  end
+  return (from.old_line or from.new_line) and from or nil
 end
 
 --- A draft as a note the comment block can draw.
@@ -88,6 +102,7 @@ function M.for_file(file, discussions, drafts, opts)
         outdated = root.outdated == true or nil,
         file_level = is_file_level(p) or nil,
         anchor = { old_line = p.old_line, new_line = p.new_line },
+        from = range_from(p),
         context = range_text(p),
         discussion = d,
       }
@@ -112,6 +127,7 @@ function M.for_file(file, discussions, drafts, opts)
         pending = true,
         file_level = is_file_level(p) or nil,
         anchor = { old_line = p.old_line, new_line = p.new_line },
+        from = range_from(p),
         context = range_text(p),
       })
     end
@@ -124,7 +140,23 @@ end
 
 ---@class gg.ui.ReviewPlaced : gg.ui.diff.Placed
 ---@field top gg.ui.ReviewThread[] above the diff: file comments, and threads whose line is not shown
----@field at table<integer, gg.ui.ReviewThread[]> row index -> the threads under that row
+---@field at table<integer, gg.ui.ReviewThread[]> row index -> the threads on that row
+---@field ends table<gg.ui.ReviewThread, integer> a thread on several lines (`first`): the row of its last line
+
+--- The place a composer takes for a new comment at `position`: a thread of
+--- its own among the others.
+---@param position gg.NewPosition
+---@return gg.ui.ReviewSlot
+function M.slot(position)
+  return {
+    kind = "slot",
+    id = "slot",
+    file_level = is_file_level(position) or nil,
+    anchor = { old_line = position.old_line, new_line = position.new_line },
+    from = range_from(position),
+    height = 0,
+  }
+end
 
 local function line_text(a)
   local n = a.new_line or a.old_line
@@ -133,12 +165,14 @@ end
 
 --- Put the threads on the rows of a diff. A thread on a line inside a
 --- collapsed gap goes under the gap row, one whose line is not in the diff
---- goes to the top; both then say which line they mean.
+--- goes to the top; both then say which line they mean. A thread on
+--- several lines goes on the last one, with `first` on the first one.
 ---@param rows gg.ui.diff.Row[]
 ---@param threads gg.ui.ReviewThread[]
+---@param opts? { first?: boolean }
 ---@return gg.ui.ReviewPlaced
-function M.place(rows, threads)
-  local placed = { top = {}, at = {} }
+function M.place(rows, threads, opts)
+  local placed = { top = {}, at = {}, ends = {} }
   for _, t in ipairs(threads) do
     local a = t.anchor or {}
     local index, exact
@@ -170,6 +204,19 @@ function M.place(rows, threads)
     if not t.file_level and not exact then
       t.context = t.context or line_text(a)
     end
+    if exact and t.from and opts and opts.first then
+      for i = 1, index - 1 do
+        local r = rows[i]
+        if r.kind == "line" then
+          local new = t.from.new_line and r.type ~= "delete" and r.new_line == t.from.new_line
+          local old = not t.from.new_line and r.type ~= "add" and r.old_line == t.from.old_line
+          if new or old then
+            placed.ends[t], index = index, i
+            break
+          end
+        end
+      end
+    end
     if index then
       placed.at[index] = placed.at[index] or {}
       table.insert(placed.at[index], t)
@@ -184,7 +231,7 @@ end
 ---@field threads integer diff threads (published)
 ---@field unresolved integer
 ---@field pending integer drafts, general ones included
----@field files table<string, { threads: integer, pending: integer }> by new path
+---@field files table<string, { threads: integer, unresolved: integer, pending: integer }> by new path
 
 --- Count the threads and drafts of a review, in total and per file.
 ---@param files gg.ui.diff.File[]
@@ -195,7 +242,7 @@ function M.counts(files, discussions, drafts)
   local c = { threads = 0, unresolved = 0, pending = #(drafts or {}), files = {} }
   local by_new, by_old = {}, {}
   for _, f in ipairs(files) do
-    c.files[f.path] = { threads = 0, pending = 0 }
+    c.files[f.path] = { threads = 0, unresolved = 0, pending = 0 }
     by_new[f.new_path] = f
     by_old[f.old_path] = f
   end
@@ -215,6 +262,7 @@ function M.counts(files, discussions, drafts)
       c.files[f.path].threads = c.files[f.path].threads + 1
       if d.resolvable and not d.resolved then
         c.unresolved = c.unresolved + 1
+        c.files[f.path].unresolved = c.files[f.path].unresolved + 1
       end
     end
   end

@@ -14,7 +14,10 @@
   `u`, `X`); rebase `rr`, `ro`, `rf`, `rw`, `rd`, `ru` (`r`, `o`, `F`, `w`,
   `d`, `gu`); compare `dc`, `dw`, `dm` (`d`, `D`, `m`); log view `va`, `vo`
   (`a`, `o`); merge request, pipeline, browser `mm`, `mp`, `mb` (`gm`,
-  `gp`, `gx`). Detail views: fields `et`, `ea`, `er`, `el`, `em`, `eb`,
+  `gp`, `gx`). Comments, on the Activity tab and in the review: `cc` comment
+  (`i`), `cr` reply (`gc`), `ce` / `cd` edit / delete (`gE`, `gD`), `cx`
+  resolve (`gX`); in the review also `cf` on the whole file, `cl` go to a
+  thread, `cs` submit (`gs`). Detail views: fields `et`, `ea`, `er`, `el`, `em`, `eb`,
   `es`, `ed`, `ex` (`gt`, `ga`, `gr`, `gl`, `gM`, `gB`, `gs`, `gd`, `gb`);
   actions `a` (`A`); from an issue `cb`, `cm` (`gb`, `gP`).
 - `:GG` and `:Gitlab` open in a tab page of their own instead of over the
@@ -236,6 +239,19 @@
 
 ### Changed
 
+- The review shows its threads beside the code instead of between its lines
+  (`:help gg-ui-review-threads`): cards in a box on the right, each level
+  with its line and tied to it, with empty rows in the diff where two would
+  overlap. Their colour says how a thread stands; resolved ones are folded.
+  A narrow window and side by side show a mark on the line and the card of
+  the one under the cursor. The keys work from the line of the code too, the
+  menu `c` and the hints show only what applies there, and `]c` / `[c` go on
+  into the next file. `cl` replaces the list of threads below the files. The
+  files pane and the header count the unresolved threads. New highlight
+  groups `GitlabThread*`.
+- Comments in the review are written in the threads' box, level with the
+  code they are about, and in edit mode (`gL`) threads can be answered and
+  resolved while the file stays open.
 - Diffs are easier to read (the review, `:GG diff`, the diffs in the
   status). The marks inside a changed line are whole words instead of
   single characters. A removed line is compared with the added line most
@@ -301,6 +317,14 @@
 
 ### Fixed
 
+- A comment being written is no longer thrown away by leaving its window or
+  by `<Esc>`: the window can be left and entered again, `<Esc>` asks, and
+  keys that would close it lead back to it first.
+- `gC` in the review commits the files changed in edit mode, all of them and
+  only those: it took along changes in files that were only looked at, and
+  forgot files edited before a reload. It asks when something else is staged.
+- A key of two steps that starts with `g`, `z`, `[` or `]` set for an action
+  of a menu no longer takes that key away from Vim.
 - `:Gitlab group/project` opened from the repository of another project no
   longer takes that repository's branch for a new merge request or pipeline,
   nor pushes from it: it uses the project's own clone, or says that there is

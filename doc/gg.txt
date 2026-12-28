@@ -1358,8 +1358,8 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         edit_reviewers = "er", edit_labels = "el", edit_milestone = "em",
         edit_target_branch = "eb", edit_start_date = "es", edit_due_date = "ed",
         toggle_delete_branch = "ex", create_branch = "cb", create_mr = "cm",
-        comment = "i", reply = "gc", edit_comment = "gE", delete_comment = "gD",
-        toggle_resolved = "gX", submit = "<C-s>", submit_resolve = "<C-r>",
+        comment = "cc", reply = "cr", edit_comment = "ce", delete_comment = "cd",
+        toggle_resolved = "cx", submit = "<C-s>", submit_resolve = "<C-r>",
         cancel_edit = "<Esc>", actions = "a",
         retry_job = "r", play_job = "p", cancel_job = "X",
         retry_pipeline = "gR", cancel_pipeline = "gX",
@@ -1376,7 +1376,8 @@ gg.ui.setup({opts})                                            *gg.ui.setup()*
         next_hunk = "]h", prev_hunk = "[h",
         next_thread = "]c", prev_thread = "[c",
         review_focus = "<Tab>", pick_file = "f", toggle_viewed = "gx", toggle_split = "gV",
-        submit_review = "gs", post_now = "<C-p>",
+        comment_file = "cf", pick_thread = "cl",
+        submit_review = "cs", post_now = "<C-p>",
         toggle_edit = "gL", commit_push = "gC",
         -- the artifacts view (|gg-ui-artifacts|); `za` is toggle_fold
         toggle_node = { "<CR>", "l" }, close_parent = "h",
@@ -1551,9 +1552,10 @@ Menus and help                                                   *gg-ui-menus*
     closes the menu. Typed quickly (`rw`) the menu does not get in the way.
       `r` rebase   `b` branches   `c` commit, continue   `Z` stash
       `d` compare  `v` view       `m` merge request, pipeline
-      `e` edit a field   `a` actions   `c` create, from an issue
+      `e` edit a field   `a` actions   `c` comment; create, from an issue
     An option set to one key has no menu step: `git_reword = "w"`; one set
-    to two other keys moves the action to that key's menu.
+    to two other keys moves the action to that key's menu (unless the first
+    is `g`, `z`, `[` or `]`: those are Vim's, such a key has no menu).
 
     `?` (`g?` where `?` is taken, option `help`) lists every key of the
     screen by group; `<Esc>` or `q` closes it. The hints at the bottom of a
@@ -1838,11 +1840,12 @@ Detail views                                                    *gg-ui-detail*
 
     Review                                                      *gg-ui-review*
     The diff of a merge request, one file at a time. On the left (hidden
-    below 100 columns; `f` lists the files) two boxes: the changed files as
-    a tree (directories first, `<CR>` or `za` closes and opens one) and,
-    below it, the threads: every thread and pending comment by file and
-    line (`●` unresolved, `✓` resolved, `◷` pending), `<CR>` goes to it.
-    On the right the diff of the selected file. Every line of the diff is a line of the
+    below 100 columns; `f` lists the files) the changed files as a tree
+    (directories first, `<CR>` or `za` closes and opens one), each with its
+    pending comments (`◌2`) and unresolved threads (`●3`; `✓` when all are
+    resolved). In the middle the diff of the selected file, on its right the
+    threads of that file (|gg-ui-review-threads|).
+    Every line of the diff is a line of the
     buffer with its old and new line number, removed lines included.
     Where a removed line was replaced by an added one, the words that
     differ are marked on both lines. Which line replaced which is told by
@@ -1857,35 +1860,75 @@ Detail views                                                    *gg-ui-detail*
     computed from both sides. Code is coloured with treesitter when a
     parser for the file type is installed, as the whole file it is part of:
     for that the content of the file shown is read as for `za`.
-    Threads sit under the line they are on, drawn as on the Activity tab;
-    comments on the file sit above the diff, and a thread whose line is not
-    shown says which line it means. Outdated threads are marked.
-    Moving: `gf` / `[f` files, `]h` / `[h` hunks, `]c` / `[c` threads,
-    `<Tab>` from the diff to the files, to the threads and back (`<CR>` on
-    a file opens it).
-    When the diff has one file, the files and threads panes are hidden and
-    the diff has the whole width; `<Tab>` opens them. So it is for a file
-    opened from the Changes tab: only its diff and threads are shown. `gs`
-    still submits the whole pending review; choosing a pending comment on
+    Moving: `gf` / `[f` files, `]h` / `[h` hunks, `]c` / `[c` threads, on
+    into the next file that has some; `cl` picks a thread of any file.
+    `<Tab>` goes from the diff to the threads, to the files and back (`<CR>`
+    on a file opens it, on a thread goes to its line).
+    When the diff has one file, the files pane is hidden and the diff has its
+    room; `<Tab>` opens it. So it is for a file opened from the Changes tab:
+    only its diff and threads are shown. `cs` still submits the whole pending
+    review; choosing a pending comment on
     another file in its list shows every file again.
     `gx` marks a file viewed and goes to the next one that is not; the marks
     are kept per merge request and head commit under `stdpath("state")`.
     `gV` shows the diff side by side: the old file in the left box, the new
     one in a box on its right, each line beside the one it replaced (an
-    empty row where one side has nothing), scrolling together. The files and threads panes are
-    hidden for the room (`gV` again brings them back). A thread sits in the
-    box of its line; the key hints are in the box with the focus. `<Tab>`
-    switches between the boxes, on the same line. Comments and the other
-    keys work in either box.
-    Comments: `i` on a line, or on the lines of a visual selection; `i` in
-    the files pane comments on the whole file. The composer adds the
-    comment to your pending review (`[<C-s>] Add to review`) or posts it at
-    once (`[<C-p>] Post now`). `gc` replies to a thread the same way
-    (`<C-r>` adds the reply and resolves the thread when the review is
-    sent), `gE` / `gD` edit / delete your comment, pending or published,
-    `gX` resolves or reopens a thread at once. Pending comments show
-    `◷ pending`; their number is in the borders and next to each file.
-    `gs` submits the review: choose Comment, Approve or Request changes,
+    empty row where one side has nothing), scrolling together. The files and
+    the threads are hidden for the room (`gV` again brings them back); see
+    below for the threads then. The key hints are in the box with the focus.
+    `<Tab>` switches between the boxes, on the same line. Comments and the
+    other keys work in either box.
+
+    Threads and comments                                *gg-ui-review-threads*
+    The threads of the file are cards in a box right of the diff, each level
+    with its line and tied to it by a dotted line (a bracket along the lines
+    of a comment on several):
+>
+      40 + local res, err = retry(run)  ╌╌╌╌╌│▎ Anna Berg  14:02        line 40
+      41   if not res then                   │▎   Does this retry on a 404?
+                                             │▎ Max Frey  14:10
+                                             │▎   Only when it is transient.
+      42 +   log.warn("failed", err)  ╌╌╌╌╌╌╌│▎ ✓ Ben Ott               line 42
+                                             │▎   This prints the to…  1 reply
+<
+    Where two would overlap the diff gets empty rows, before a change rather
+    than inside it. The colour says how a thread stands: unresolved, resolved
+    or pending (`GitlabThreadUnresolved`, `GitlabThreadResolved`,
+    `GitlabThreadPending`; the card's `GitlabThreadCard`, the one the cursor
+    is on `GitlabThreadActive`). A resolved thread is folded to two rows:
+    `za` opens and folds a thread, on a comment that was cut it shows the rest.
+    Comments on the file, and threads whose line is not in the diff, are above
+    the first line. A file without threads has no box.
+
+    The box needs 130 columns. Up to 164 it takes the place of the files pane:
+    `<Tab>` twice, or `f`, shows the files. In a narrower window, and side by
+    side, the lines have a mark (`● 3`) instead and the card of the line under
+    the cursor is laid over the code (`<Tab>` goes into it).
+
+    Everything about comments is in the menu `c`. The keys work on the line of
+    a thread as on its card, and the menu and the hints only show what applies
+    there:
+      `cc`   comment on the line, or on the lines of a visual selection
+           (always a new comment)
+      `cf`   comment on the whole file (also in the files pane)
+      `cr`   reply
+      `cx`   resolve or reopen the thread, at once
+      `ce`   edit your comment, pending or published: the one under the cursor,
+           from the code your last one of the thread
+      `cd`   delete it (asks first)
+      `cl`   go to a thread, picked from those of every file
+      `cs`   submit the review
+
+    The composer opens in the threads' box, level with the code it is about,
+    and what is below makes room as it grows. `<C-s>` adds the comment to your
+    pending review, `<C-p>` posts it at once, `<C-r>` adds a reply and resolves
+    the thread when the review is sent. `<Tab>` (normal mode) goes to the diff
+    and back, the text stays; what would take it away (another file, `q`)
+    leads back to it first. `<Esc>` in normal mode cancels, and asks when
+    something was written.
+
+    Pending comments say so; their number is in the borders and next to each
+    file. `cs` submits the review: choose Comment, Approve or Request changes,
     write an optional summary, `<C-s>`. It is refused when the merge
     request got new commits since the diff was loaded (`R` reloads). The
     same list shows the pending comments (pick one to go to it) and can
@@ -1896,8 +1939,10 @@ Detail views                                                    *gg-ui-detail*
     the file's own buffer from the working tree, edited like any other
     (insert, undo, the LSP, your mappings; `:w` saves). The diff is drawn
     around it: the old and the new line number and the sign in front of
-    each line, added lines tinted, removed lines and the threads between
-    the lines, where they are in the drawn diff. Lines you change are
+    each line, added lines tinted, removed lines between the lines. The
+    threads stay in their box, one below the other, with a mark on their
+    lines: `<Tab>` goes there to answer or resolve one while the file stays
+    open (without room for the box they are drawn between the lines). Lines you change are
     pending: a `~` sign and their own tint (`GitlabDiffPending`,
     `GitlabDiffPendingLine`), the text they replaced above them, the count
     in the bottom border; the new line numbers are the buffer's. It needs
@@ -1906,13 +1951,14 @@ Detail views                                                    *gg-ui-detail*
     on, every file shown is edited (a deleted file, a diff not loaded and a
     file in conflict are drawn as usual, the border says why). The only
     keys added to the buffer, until `gL` turns the mode off: `gL`, `]c` /
-    `[c` threads, `]h` / `[h` changes, `<Tab>` the files and `gC`; your own
-    mappings of them come back. Comments are written in the drawn diff.
-    `gC` saves the files edited here, stages them and opens the commit
-    popup (|gg-ui-git|); the commit is pushed (like `P` in the status),
+    `[c` threads, `]h` / `[h` changes, `<Tab>` the next box and `gC`; your own
+    mappings of them come back. New comments are written in the drawn diff.
+    `gC` saves the files changed here, stages them (not those only looked at;
+    it asks when something else is staged already) and opens the commit popup
+    (|gg-ui-git|); the commit is pushed (like `P` in the status),
     and the review reloads once GitLab shows the new head. GitLab may mark
     threads on lines you changed as outdated. Pending review comments are
-    best submitted first: `gs` is refused after new commits.
+    best submitted first: `cs` is refused after new commits.
 
     Pipeline                                           *gg-ui-detail-pipeline*
     The header holds the stage / job graph; the content the log of the
@@ -1955,9 +2001,9 @@ Editing                                                           *gg-ui-edit*
     in the header's bottom border (`[es] Start • [ed] Due`).
 
     Comments (Activity): a box pinned to the bottom of the tab (`MS › write
-    a new comment…  [i] Comment`) opens with `i` into the composer; `gc` replies to the thread under
+    a new comment…  [cc] Comment`) opens with `cc` into the composer; `cr` replies to the thread under
     the cursor (below it; `@author` seeded), `<C-r>` posts and resolves;
-    `gE` edits and `gD` deletes (after `[y/N]`) your own comment; `gX`
+    `ce` edits and `cd` deletes (after `[y/N]`) your own comment; `cx`
     resolves / unresolves the thread. `@` completes usernames. The comment
     row under the cursor shows the keys that apply.
 
@@ -2502,7 +2548,9 @@ Highlights                                                  *gg-ui-highlights*
       vim.api.nvim_set_hl(0, "GitlabDiffAddLine", { link = "DiffAdd" })
 <    Review: `GitlabDiffLineNr` (LineNr) `GitlabDiffHunk`
     `GitlabDiffGap` `GitlabDiffViewed` `GitlabDiffCurrent`
-    `GitlabBadgePending` `GitlabBadgeOutdated`.
+    `GitlabBadgePending` `GitlabBadgeOutdated`
+    `GitlabThreadUnresolved` `GitlabThreadResolved` `GitlabThreadPending`
+    `GitlabThreadPlain` `GitlabThreadCard` `GitlabThreadActive`.
     Resolving conflicts (|gg-ui-git-resolve|): `GitlabMergeOurs`
     (DiffChange) `GitlabMergeTheirs` (DiffAdd) `GitlabMergeBase` (DiffText)
     `GitlabMergeOursSign` `GitlabMergeTheirsSign` (the gutter of the

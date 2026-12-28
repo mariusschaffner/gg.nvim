@@ -11,6 +11,20 @@ local text_edit = require("gg.ui.components.text_edit")
 
 local M = {}
 
+--- Is something being edited? Then it says so; a comment being written gets
+--- the focus back.
+---@param h gg.ui.DetailHost
+---@return boolean
+function M.busy(h)
+  if not h.editing then
+    return false
+  end
+  if not h:held() then
+    edit.refuse("Finish the current edit first")
+  end
+  return true
+end
+
 ---@class gg.ui.TextEditing
 ---@field what string "description"
 ---@field load? fun(cb: fun(text: string|nil, err: gg.Error|nil)) fetch the current text first (else `text`)
@@ -25,8 +39,8 @@ local M = {}
 ---@param h gg.ui.DetailHost
 ---@param opts gg.ui.TextEditing
 function M.text(h, opts)
-  if h.editing then
-    return edit.refuse("Finish the current edit first")
+  if M.busy(h) then
+    return
   end
   local function start(text)
     if h.closed or h.editing then
@@ -91,8 +105,8 @@ end
 ---@param h gg.ui.DetailHost
 ---@param opts gg.ui.FieldEditing
 function M.field(h, opts)
-  if h.editing then
-    return edit.refuse("Finish the current edit first")
+  if M.busy(h) then
+    return
   end
   local pos = h:region_pos(opts.pane, opts.region)
   if not pos then
@@ -165,8 +179,8 @@ M.CHOICE_MIN_WIDTH = 20 -- a narrower field still gets a picker this wide
 ---@param h gg.ui.DetailHost
 ---@param opts gg.ui.ChoiceEditing
 function M.choice(h, opts)
-  if h.editing then
-    return edit.refuse("Finish the current edit first")
+  if M.busy(h) then
+    return
   end
   local pos = h:region_pos(opts.pane, opts.region)
   if not pos then
@@ -270,7 +284,7 @@ end
 ---@field title string
 ---@field placeholder? string
 ---@field text? string seed
----@field place? { bottom: true }|{ bufpos: integer }
+---@field place? gg.ui.ComposerPlace
 ---@field win? integer the window `place` is in (default: the content window)
 ---@field col? integer
 ---@field width? integer
@@ -282,6 +296,9 @@ end
 ---@field post fun(text: string, resolve: boolean, alt: boolean): gg.Task
 ---@field apply fun(result: any, alt: boolean)
 ---@field render fun()
+---@field on_height? fun(rows: integer)
+---@field leave? { key: gg.ui.Keymap, run: fun() }
+---@field brief? boolean
 
 --- Write a comment in a composer laid over the host's content window; the
 --- request runs through `edit.run`.
@@ -289,11 +306,11 @@ end
 ---@param o gg.ui.Composing
 ---@return gg.ui.Composer|nil
 function M.compose(h, o)
-  if h.editing then
-    return edit.refuse("Finish the current edit first")
+  if M.busy(h) then
+    return
   end
   h:begin_edit({ kind = "composer" })
-  return composer.open({
+  local c = composer.open({
     win = o.win or h.content_float.win,
     place = o.place,
     col = o.col,
@@ -307,6 +324,9 @@ function M.compose(h, o)
     alt = o.alt,
     allow_empty = o.allow_empty,
     mentions = o.mentions,
+    on_height = o.on_height,
+    leave = o.leave,
+    brief = o.brief,
     group = h.group,
     on_submit = function(text, resolve, done, alt)
       edit.run({
@@ -330,6 +350,10 @@ function M.compose(h, o)
       o.render()
     end,
   })
+  if h.editing then
+    h.editing.composer = c
+  end
+  return c
 end
 
 ---@class gg.ui.CursorHintOpts

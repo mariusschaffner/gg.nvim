@@ -1,29 +1,32 @@
 --- The review of a merge request: the diff viewer (`gg.ui.diff`) on the
---- merge request's diff, with its threads under the lines they are on and a
---- threads pane below the files.
+--- merge request's diff, with its threads as cards beside the lines they are
+--- on.
 ---
---- Besides the viewer's keys: `i` comment on the line (or the visual
---- selection), `gc` reply, `gE` / `gD` edit / delete, `gX` resolve, `gs`
---- submit the review. Comments are added to the pending review (draft
---- notes); `post_now` in the composer posts one at once. In the files pane
---- `i` comments on the whole file.
+--- Besides the viewer's keys, the menu `c`: `cc` comment on the line (or the
+--- visual selection), `cf` on the whole file, `cr` reply, `ce` / `cd` edit /
+--- delete, `cx` resolve, `cl` the threads of every file, `cs` submit the
+--- review. They work from the line a thread is on as from its card; what does
+--- not apply is not in the menu. Comments are added to the pending review
+--- (draft notes); `post_now` in the composer posts one at once.
+---
+--- The composer opens in the box of cards, level with the code it is about:
+--- a card of its own is kept free for it (`gg.ui.ReviewSlot`), which grows
+--- with the text. Without the box it is laid over the code.
 ---
 --- `gL` edits the file in the diff (the viewer's edit mode) when the
 --- project's local repository is on the merge request's source branch; `gC`
 --- saves the files edited there, commits them (the commit popup) and pushes, then reloads once GitLab has the new head.
-local activity_render = require("gg.ui.detail.activity.render")
 local annotations = require("gg.ui.detail.review.annotations")
+local composer = require("gg.ui.components.composer")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
 local diff = require("gg.ui.diff")
-local doc = require("gg.ui.lib.doc")
 local edit = require("gg.ui.runtime.edit")
 local editing = require("gg.ui.runtime.editing")
 local edits = require("gg.ui.detail.edits")
 local git = require("gg.git")
 local gg = require("gg.gitlab")
 local header = require("gg.ui.detail.header")
-local hint = require("gg.ui.lib.hint")
 local mr_render = require("gg.ui.detail.merge_request.render")
 local keymap = require("gg.ui.lib.keymap")
 local position = require("gg.ui.detail.review.position")
@@ -31,7 +34,9 @@ local project = require("gg.ui.project")
 local source = require("gg.ui.detail.review.source")
 local submit = require("gg.ui.detail.review.submit")
 local thread_list = require("gg.ui.detail.review.thread_list")
+local text = require("gg.ui.lib.text")
 local threads = require("gg.ui.detail.review.threads")
+local diff_view = require("gg.ui.diff.view")
 
 local M = {}
 
@@ -71,6 +76,7 @@ function M.open(ctx, item)
     only = item.only and item.path or nil,
     specs = {},
     tstate = { folded = {}, expanded_notes = {} },
+    opened = {}, -- thread id -> its card is open or folded (nil: open unless resolved)
     counts = threads.counts({}, nil, nil),
   }, Review)
   self.dv = diff.open(ctx, self:_spec(item.path))
@@ -81,7 +87,6 @@ end
 -- what the diff viewer needs from a review
 ---@private
 function Review:_spec(path)
-  local k = self.ctx.cfg.keymaps
   return {
     name = "review",
     path = path,
@@ -110,22 +115,39 @@ function Review:_spec(path)
       return true
     end,
     annotations = {
-      place = function(_, file, rows)
+      place = function(dv, file, rows)
         self.file_threads = self:_threads(file)
-        return threads.place(rows, self.file_threads)
+        local list = self.file_threads
+        if self.slot and not self.slot.thread then
+          list = vim.list_extend({ self.slot }, list)
+        end
+        return threads.place(rows, list, { first = not dv.ed:buffer() or dv:cards_shown() })
       end,
       draw = function(d, t, width)
-        annotations
-          .drawer({
-            state = self.tstate,
-            me = self.me and self.me.username or nil,
-            utc_offset = date.utc_offset(),
-            user_colors = self.ctx.cfg.user_colors,
-            fold = fk(k.toggle_fold),
-          })
-          .draw(d, t, width)
+        annotations.drawer(self:_draw_opts()).draw(d, t, width)
       end,
+      card = function(d, t, width, laid)
+        annotations.card(d, t, width, vim.tbl_extend("force", self:_draw_opts(), { laid = laid }))
+      end,
+      card_title = function(t)
+        return { { " " .. annotations.where(t) .. " ", "GitlabDetailTabActive" } }, annotations.mark(t)
+      end,
+      mark = annotations.mark,
+      hl = annotations.hl,
+      label = annotations.label,
       side = annotations.side,
+      chrome = function()
+        return self:_threads_title()
+      end,
+      hints = function(dv)
+        return self:_card_hints(dv)
+      end,
+      fold = function(_, t, card)
+        self:_fold_thread(t, card)
+      end,
+      next_file = function(dv, dir)
+        return self:_next_file(dv, dir)
+      end,
     },
     before_render = function(dv)
       self.dv = dv
@@ -134,43 +156,30 @@ function Review:_spec(path)
         self.file_threads = {}
       end
     end,
+    after_render = function()
+      self:_move_composer()
+    end,
     header = function()
       self:_header()
     end,
-    hints = function(dv, _, own)
-      return { dv:hint("comment", "Comment"), own.viewed, own.next_file, dv:hint("submit_review", "Submit"), own.split, own.edit }
+    hints = function(dv, file, own)
+      return self:_hints(dv, file, own)
     end,
     footer_right = function()
       local pending = self.counts.pending
-      return pending > 0 and { { (" %d pending "):format(pending), "GitlabBadgePending" } } or nil
+      return pending > 0 and { { (" %d pending "):format(pending), "GitlabThreadPending" } } or nil
     end,
     badges = function()
       return annotations.badges(self.counts.files)
     end,
     files_hints = function(dv, own)
-      return { own.open, dv:hint("comment", "Comment") }
+      return { own.open, dv:hint("comment_file", "Comment"), self.counts.pending > 0 and dv:hint("submit_review", "Submit") or nil }
     end,
-    actions = {
-      {
-        key = "comment",
-        desc = "Comment",
-        run = function()
-          self:comment()
-        end,
-        visual = function(_, first, last)
-          self:comment(first, last)
-        end,
-      },
-      { key = "reply", desc = "Reply", run = function() self:reply() end },
-      { key = "edit_comment", desc = "Edit the comment", run = function() self:edit_comment() end },
-      { key = "delete_comment", desc = "Delete the comment", run = function() self:delete_comment() end },
-      { key = "toggle_resolved", desc = "Resolve / unresolve", run = function() self:toggle_resolved() end },
-      { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
-      { key = "commit_push", desc = "Commit & push", hint = "Commit & push", live = true, run = function() self:commit_push() end },
-    },
+    actions = self:_actions(),
     files_actions = {
       {
-        key = "comment",
+        key = "comment_file",
+        menu = "Comment",
         desc = "Comment on the file",
         run = function(dv)
           if dv:side_open(false) then
@@ -178,24 +187,94 @@ function Review:_spec(path)
           end
         end,
       },
-      { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
+      { key = "pick_thread", menu = "Comment", desc = "Go to a thread", run = function() self:pick_thread() end },
+      { key = "submit_review", menu = "Comment", desc = "Submit the review", run = function() self:submit() end },
     },
-    pane = {
-      name = "threads",
-      render = function(dv, width)
-        return self:_threads_pane(dv, width)
+  }
+end
+
+-- the keys of a review; `hint` is the label in the menu, nil where the action
+-- does not apply (then the menu leaves it out, and its key says why)
+---@private
+---@return gg.ui.diff.Action[]
+function Review:_actions()
+  local function act(key, desc, hint, run)
+    return { key = key, menu = "Comment", hide = true, desc = desc, hint = hint, run = run }
+  end
+  local function on_thread(fn)
+    return function()
+      local t, note = self:_at()
+      return t and fn(t, note) or nil
+    end
+  end
+  local comment = act("comment", "Comment on the line", function(dv)
+    local info = dv:current()
+    return info and info.kind == "line" and "Comment on the line" or nil
+  end, function()
+    self:comment()
+  end)
+  comment.visual_desc = "Comment on the lines"
+  comment.visual = function(_, first, last)
+    self:comment(first, last)
+  end
+  return {
+    comment,
+    act("comment_file", "Comment on the file", nil, function()
+      self:comment_file()
+    end),
+    act("reply", "Reply", on_thread(function(t)
+      return not t.pending and "Reply" or nil
+    end), function()
+      self:reply()
+    end),
+    act("toggle_resolved", "Resolve / unresolve", on_thread(function(t)
+      return t.resolvable and (t.resolved and "Reopen" or "Resolve") or nil
+    end), function()
+      self:toggle_resolved()
+    end),
+    act("edit_comment", "Edit the comment", on_thread(function(t, note)
+      return self:_own_note(t, note) and "Edit your comment" or nil
+    end), function()
+      self:edit_comment()
+    end),
+    act("delete_comment", "Delete the comment", on_thread(function(t, note)
+      return self:_own_note(t, note) and "Delete your comment" or nil
+    end), function()
+      self:delete_comment()
+    end),
+    act("pick_thread", "Go to a thread", function()
+      return self.counts.threads + self.counts.pending > 0 and "Go to a thread" or nil
+    end, function()
+      self:pick_thread()
+    end),
+    act("submit_review", "Submit the review", nil, function()
+      self:submit()
+    end),
+    {
+      key = "commit_push",
+      desc = "Commit & push",
+      hint = function(dv)
+        return next(dv.ed:edited()) and "Commit & push" or nil
       end,
-      actions = {
-        { key = "submit_review", desc = "Submit the review", run = function() self:submit() end },
-        { key = "open_item", desc = "Go to the thread", run = function() self:_threads_open() end },
-      },
+      live = true,
+      run = function()
+        self:commit_push()
+      end,
     },
-    on_fold = function(_, info)
-      return self:_fold_thread(info)
-    end,
-    cursor_hint = function(_, info, lnum, rows)
-      return self:_hint(info, lnum, rows)
-    end,
+  }
+end
+
+---@private
+---@return gg.ui.ReviewDrawOpts
+function Review:_draw_opts()
+  return {
+    state = self.tstate,
+    open = self.opened,
+    slot = self.slot,
+    me = self.me and self.me.username or nil,
+    utc_offset = date.utc_offset(),
+    user_colors = self.ctx.cfg.user_colors,
+    fold = fk(self.ctx.cfg.keymaps.toggle_fold),
   }
 end
 
@@ -256,8 +335,8 @@ function Review:_load_into(dv)
   self:_load_threads(nil, dv)
 end
 
--- the discussions and the drafts; afterwards the cursor goes to the row
--- `follow(info)` accepts
+-- the discussions and the drafts; afterwards the cursor goes to the thread
+-- or the comment with the id `follow`
 ---@private
 function Review:_load_threads(follow, dv)
   dv = dv or self.dv
@@ -269,7 +348,7 @@ function Review:_load_threads(follow, dv)
     end
     dv:render()
     if follow then
-      dv:go(follow)
+      self:_go_to(follow)
     end
   end
   dv:run("discussions", gg.notes.discussions_all(self:_args({ noteable = "merge_request" }), { limit = self.ctx.cfg.limit }), function(res, err)
@@ -352,126 +431,195 @@ function Review:_header()
     local c = self.counts
     table.insert(meta, { ("%d/%d viewed"):format(dv:viewed_count(), #dv.list) })
     table.insert(meta, { (" · %d thread%s"):format(c.threads, c.threads == 1 and "" or "s") })
+    if c.unresolved > 0 then
+      table.insert(meta, { (" · %d unresolved"):format(c.unresolved), "GitlabThreadUnresolved" })
+    end
     if c.pending > 0 then
-      table.insert(meta, { (" · %d pending"):format(c.pending), "GitlabBadgePending" })
+      table.insert(meta, { (" · %d pending"):format(c.pending), "GitlabThreadPending" })
     end
   end
   local crumb = header.crumb("merge requests") .. "!" .. tostring(mr.iid) .. " › "
   h:set_header(body, header.border_title(width, crumb, "review", meta))
 end
 
--- the threads pane: every thread by file
+-- the title of the box of cards: how many threads the file has, how many of
+-- them are open
 ---@private
-function Review:_threads_pane(dv, width)
-  local groups, count = {}, 0
-  if dv.status == "ready" then
-    groups, count = thread_list.groups(dv.list, self.discussions, self.drafts, { me = self.me })
-  end
-  local d = thread_list.render({ width = width, status = dv.status, groups = groups })
-  local padded = doc.new()
-  padded:blank()
-  padded:append(d)
-  local open = keymap.list(dv.h.keys.open_item)
-  return padded,
-    { { (" Threads %s "):format(dv.status == "ready" and count or ""), "GitlabDetailTabActive" } },
-    open[#open] and hint.chunks({ { key = open[#open], desc = "Open" } }) or ""
-end
-
--- `<CR>` in the threads pane: show the file, the cursor on the thread
----@private
-function Review:_threads_open()
-  local dv = self.dv
-  local f = dv.h.group.members.threads
-  if not (f and vim.api.nvim_win_is_valid(f.win)) then
-    return
-  end
-  local d = dv.h.docs[f.buf]
-  local info = d and d.rows[vim.api.nvim_win_get_cursor(f.win)[1]]
-  if not info then
-    return
-  end
-  dv:show(info.index)
-  dv.h.group:focus("content")
-  if info.kind == "thread" then
-    dv:go(function(i)
-      return i.kind == "comment" and i.thread == info.thread
-    end)
-  end
-end
-
--- `za` on a thread: fold its replies, or show a long comment in full
----@private
-function Review:_fold_thread(info)
-  if not info.thread then
-    return false
-  end
-  local dv, st = self.dv, self.tstate
-  if info.kind == "comment" and info.long then
-    st.expanded_notes[info.note] = not st.expanded_notes[info.note] or nil
-  else
-    st.folded[info.thread] = not st.folded[info.thread] or nil
-  end
-  local note, thread = info.note, info.thread
-  dv:render()
-  if not dv:go(function(i)
-    return i.note == note and i.thread == thread
-  end) then
-    dv:go(function(i)
-      return i.thread == thread
-    end)
-  end
-  return true
-end
-
--- ---------------------------------------------------------------- comments
-
--- the thread and the note behind a row
----@private
-function Review:_find(info)
+function Review:_threads_title()
+  local n, open = #(self.file_threads or {}), 0
   for _, t in ipairs(self.file_threads or {}) do
-    if t.id == info.thread then
-      if t.root.id == info.note then
-        return t, t.root
+    if annotations.state(t) == "unresolved" then
+      open = open + 1
+    end
+  end
+  return { { n > 0 and (" Threads %d "):format(n) or " Comment ", "GitlabDetailTabActive" } },
+    open > 0 and { { (" %d unresolved "):format(open), "GitlabThreadUnresolved" } } or nil
+end
+
+-- the hints for the thread the cursor is on: what can be done with it
+---@private
+---@return (gg.ui.Hint|nil)[]
+function Review:_thread_hints(dv)
+  local t, note = self:_at()
+  if not t then
+    return {}
+  end
+  return {
+    not t.pending and dv:hint("reply", "Reply") or nil,
+    t.resolvable and dv:hint("toggle_resolved", t.resolved and "Reopen" or "Resolve") or nil,
+    self:_own_note(t, note) and dv:hint("edit_comment", "Edit") or nil,
+  }
+end
+
+-- the footer of the diff: the thread's keys on a line that has one, else
+-- how to comment; then the file's
+---@private
+function Review:_hints(dv, file, own)
+  local out = dv.listed(self:_thread_hints(dv))
+  local info = dv:current()
+  local rest = {
+    info and info.kind == "line" and dv:hint("comment", "Comment") or nil,
+    dv.split and own.split or nil,
+    own.viewed,
+    #dv.list > 1 and own.next_file or nil,
+    self.counts.pending > 0 and dv:hint("submit_review", "Submit") or nil,
+    #out == 0 and file.status ~= "D" and own.edit or nil,
+  }
+  return vim.list_extend(out, dv.listed(rest))
+end
+
+-- the footer of the box of cards; while a comment is written there, how to
+-- end that
+---@private
+function Review:_card_hints(dv)
+  if self.slot then
+    local k = dv.h.keys
+    local c = dv.h.editing and dv.h.editing.composer
+    return vim.tbl_filter(function(h)
+      return h.key ~= nil
+    end, {
+      c and c.opts.resolve and { key = fk(k.submit_resolve), desc = "Add & resolve" } or {},
+      { key = fk(k.review_focus), desc = "Diff" },
+      { key = fk(k.cancel_edit), desc = "Cancel" },
+    })
+  end
+  local out = dv.listed(self:_thread_hints(dv))
+  if #out > 0 then
+    local open = keymap.list(dv.h.keys.open_item)
+    table.insert(out, { key = open[#open], desc = "Code" })
+  end
+  return out
+end
+
+-- the next file with a thread or a pending comment
+---@private
+function Review:_next_file(dv, dir)
+  local n = #dv.list
+  for step = 1, n - 1 do
+    local f = dv.list[(dv.idx - 1 + dir * step) % n + 1]
+    local c = self.counts.files[f.path]
+    if c and c.threads + c.pending > 0 then
+      return f.index
+    end
+  end
+  return nil
+end
+
+-- `za` on a thread: a long comment under the cursor in full (or cut again),
+-- else its card open or folded
+---@private
+function Review:_fold_thread(t, card)
+  if t.kind == "slot" then
+    return
+  end
+  if card and card.long and not card.head then
+    self.tstate.expanded_notes[card.note] = not self.tstate.expanded_notes[card.note] or nil
+  else
+    self.opened[t.id] = annotations.folded(t, self.opened)
+  end
+  self.dv:render()
+  self.dv:select(t.id, card and card.note)
+end
+
+-- the cursor to the thread, or the one with the comment, of this id
+---@private
+function Review:_go_to(id)
+  for _, t in ipairs(self.file_threads or {}) do
+    if t.id == id then
+      return self.dv:select(t.id)
+    end
+    for _, n in ipairs(vim.list_extend({ t.root }, t.replies)) do
+      if n.id == id then
+        return self.dv:select(t.id, id)
       end
-      for _, n in ipairs(t.replies) do
-        if n.id == info.note then
-          return t, n
-        end
-      end
-      return t, nil
     end
   end
 end
 
----@private
-function Review:_mine(note)
-  return note.pending or (self.me and note.author and note.author.username == self.me.username)
+--- `cl`: choose a thread of any file, and go to it.
+function Review:pick_thread()
+  local dv = self.dv
+  if dv.h:held() then
+    return
+  end
+  local entries = thread_list.entries(thread_list.groups(dv.list, self.discussions, self.drafts, { me = self.me }))
+  if #entries == 0 then
+    return edit.refuse("There are no threads")
+  end
+  confirm.select(entries, {
+    prompt = "Threads",
+    format_item = function(e)
+      return e.text
+    end,
+  }, function(e)
+    if e and not dv.h.closed then
+      dv:show(e.index)
+      dv.h.group:focus("content")
+      dv:select(e.thread)
+    end
+  end)
 end
 
--- "[gc] reply · [gE] edit · [gD] delete · [gX] resolve · [za] expand" in
--- the bottom border of the comment under the cursor
+-- ---------------------------------------------------------------- comments
+
+-- the thread the cursor is on (its line, or its card), and the comment when
+-- it is on one
 ---@private
-function Review:_hint(info, lnum, rows)
-  if info.kind ~= "comment" then
+---@return gg.ui.ReviewThread|nil
+---@return gg.Note|nil
+function Review:_at()
+  local t, card = self.dv:active()
+  if not t or t.kind == "slot" then
     return nil
   end
-  local t, note = self:_find(info)
-  if not t then
-    return nil
+  if card and card.note and not card.folded then
+    for _, n in ipairs(vim.list_extend({ t.root }, t.replies)) do
+      if n.id == card.note then
+        return t, n
+      end
+    end
   end
-  local k = self.dv.h.keys
-  local parts = {}
-  if not t.pending then
-    table.insert(parts, { fk(k.reply), "reply" })
+  return t, nil
+end
+
+---@private
+function Review:_mine(note)
+  return note.pending or (self.me and note.author and note.author.username == self.me.username) or false
+end
+
+-- your comment in thread `t`: the one the cursor is on, or from the line of
+-- the code your last one; nil when there is none
+---@private
+function Review:_own_note(t, note)
+  if note then
+    return self:_mine(note) and note or nil
   end
-  if note and self:_mine(note) then
-    table.insert(parts, { fk(k.edit_comment), "edit" })
-    table.insert(parts, { fk(k.delete_comment), "delete" })
+  for i = #t.replies, 1, -1 do
+    if self:_mine(t.replies[i]) then
+      return t.replies[i]
+    end
   end
-  if t.resolvable then
-    table.insert(parts, { fk(k.toggle_resolved), t.resolved and "unresolve" or "resolve" })
-  end
-  return activity_render.comment_hint(info, lnum, rows, parts, fk(k.toggle_fold))
+  return self:_mine(t.root) and t.root or nil
 end
 
 -- a position with the diff refs the diff was loaded with
@@ -491,33 +639,132 @@ function Review:_changed(follow)
   self.ctx.stack:changed("merge_request")
 end
 
+-- where a composer goes without the box of cards: over the code like the
+-- card of a thread, below the cursor's line or (`under`) below that card
+---@private
+function Review:_over_code(under)
+  local dv = self.dv
+  local p = dv:pane()
+  local g = dv.h.group
+  local down = 0
+  if g.members.card and under then
+    down = vim.api.nvim_win_get_height(g.members.card.win) + 2
+  elseif g.members.card then
+    g:remove("card")
+  end
+  local width = math.min(diff_view.CARDS_WIDTH, dv:width(p.win) - 2)
+  return p.win, { bufpos = vim.api.nvim_win_get_cursor(p.win)[1] - 1, down = down }, { col = dv:width(p.win) - width, width = width }
+end
+
+-- the rows kept for the composer in the box of cards
+---@private
+---@return integer|nil first line
+---@return integer|nil last line
+function Review:_slot_rows()
+  local box = self.dv.h.group.members.cards
+  local d = box and self.dv.h.docs[box.buf]
+  local first, last
+  for lnum = 1, d and #d.lines or 0 do
+    if d.rows[lnum] and d.rows[lnum].kind == "slot" then
+      first, last = first or lnum, lnum
+    end
+  end
+  return first, last
+end
+
+-- the boxes were drawn again: the composer stays where its rows are
+---@private
+function Review:_move_composer()
+  local dv = self.dv
+  local c = self.slot and dv.h.editing and dv.h.editing.composer
+  if not c or c.closed then
+    return
+  end
+  local first = self:_slot_rows()
+  if first then
+    local win = dv.h.group.members.cards.win
+    c:move(win, { bufpos = first - 1, over = true }, { col = 0, width = dv:width(win) })
+  elseif not dv:cards_shown() then
+    c:move(self:_over_code(true))
+  end
+end
+
+-- write a comment, `o.slot` where the code or the thread is it goes with
+-- (nil: over the bottom of the diff)
 ---@private
 function Review:_compose(o)
-  return editing.compose(self.dv.h, vim.tbl_extend("force", {
-    col = 2,
-    width = math.floor(self.dv:width(o.win) * 0.9) - 2,
+  local dv = self.dv
+  local h = dv.h
+  if editing.busy(h) then
+    return
+  end
+  local from = vim.api.nvim_get_current_win()
+  local slot = o.slot
+  if slot then
+    slot.kind, slot.id = "slot", "slot"
+    slot.height = composer.MIN_HEIGHT + 2
+    self.slot = slot
+    dv.in_files = false
+    dv:render()
+    local first, last = self:_slot_rows()
+    if first then
+      local win = h.group.members.cards.win
+      o.win, o.place, o.col, o.width = win, { bufpos = first - 1, over = true }, 0, dv:width(win)
+      o.brief = true
+      dv:reveal(first, last --[[@as integer]])
+    else
+      local at
+      o.win, o.place, at = self:_over_code(slot.thread ~= nil and slot.note == nil)
+      o.col, o.width = at.col, at.width
+    end
+  end
+  local c = editing.compose(h, vim.tbl_extend("force", {
     mentions = function()
       return edits.mentions(self.mr, self.discussions)
     end,
+    on_height = function(rows)
+      if self.slot and self.slot.height ~= rows then
+        self.slot.height = rows
+        dv:render()
+        local first, last = self:_slot_rows()
+        if first then
+          dv:reveal(first, last --[[@as integer]])
+        end
+      end
+    end,
+    leave = {
+      key = h.keys.review_focus,
+      run = function()
+        h.group:focus(dv:pane().name)
+      end,
+    },
     render = function()
-      self.dv:render()
+      self.slot = nil
+      dv:render()
+      if vim.api.nvim_win_is_valid(from) then
+        vim.api.nvim_set_current_win(from)
+      else
+        h.group:focus("content")
+      end
+      dv:_active_changed()
     end,
   }, o))
+  dv:_cards_chrome()
+  return c
 end
 
--- a new comment at `pos`, added to the review or posted at once; `place`
--- is in box `win`
+-- a new comment at `pos`, added to the review or posted at once
 ---@private
-function Review:_new_comment(pos, label, place, win)
+function Review:_new_comment(pos)
   pos = self:_with_refs(pos)
+  local slot = threads.slot(pos)
   return self:_compose({
-    win = win,
+    slot = slot,
     what = "comment",
     busy = "Adding the comment to the review…",
     success = "Comment added to the review",
-    title = "Comment · " .. label,
-    placeholder = "write a comment · markdown, @ to mention",
-    place = place,
+    title = "Comment · " .. annotations.where(slot),
+    placeholder = "markdown, @ to mention",
     labels = { submit = "Add to review" },
     alt = { key = self.dv.h.keys.post_now, desc = "Post now", busy = "Posting the comment…", success = "Comment posted" },
     post = function(text, _, alt)
@@ -527,16 +774,14 @@ function Review:_new_comment(pos, label, place, win)
       return gg.reviews.create_draft(self:_args({ note = text, position = pos }))
     end,
     apply = function(res, alt)
-      local id = alt and res and res.notes and res.notes[1] and res.notes[1].id or (res and res.id and ("draft:" .. tostring(res.id)))
-      self:_changed(function(i)
-        return i.note == id
-      end)
+      self:_changed(alt and res and res.notes and res.notes[1] and res.notes[1].id or (res and res.id and ("draft:" .. tostring(res.id))))
     end,
   })
 end
 
---- `i`: comment on the line under the cursor, or on lines `first` to
---- `last` (buffer lines) of a visual selection. On a thread it replies.
+--- `cc`: comment on the line under the cursor, or on lines `first` to `last`
+--- (buffer lines) of a visual selection. Always a new comment, also where
+--- there is a thread already.
 ---@param first? integer
 ---@param last? integer
 function Review:comment(first, last)
@@ -545,84 +790,75 @@ function Review:comment(first, last)
   if not file then
     return
   end
-  local info, lnum, pane = dv:current()
-  local d = dv.h.docs[pane.buf]
-  if not first then
-    if info and info.thread then
-      return self:reply()
-    end
-    first, last = lnum, lnum
+  if dv.ed:buffer() then
+    local key = fk(dv.h.keys.toggle_edit)
+    return edit.refuse("New comments are written in the diff" .. (key and (" · [" .. key .. "] goes back to it") or ""))
   end
-  local pos, why = position.lines(file, d and d.rows[first], d and d.rows[last])
+  local _, lnum, pane = dv:current()
+  local rows = (dv.h.docs[pane.buf] or {}).rows or {}
+  first, last = first or lnum, last or lnum
+  -- the empty rows beside a card are no lines of the file
+  while first < last and rows[first] and rows[first].kind == "filler" do
+    first = first + 1
+  end
+  while last > first and rows[last] and rows[last].kind == "filler" do
+    last = last - 1
+  end
+  local pos, why = position.lines(file, rows[first], rows[last])
   if not pos then
-    local key = fk(dv.h.keys.comment)
-    return edit.refuse(why .. (key and (" ([" .. key .. "] in the files pane comments on the whole file)") or ""))
+    local key = fk(dv.h.keys.comment_file)
+    return edit.refuse(why .. (key and (" ([" .. key .. "] comments on the whole file)") or ""))
   end
-  return self:_new_comment(pos, position.label(file, pos), { bufpos = last - 1 }, pane.win)
+  return self:_new_comment(pos)
 end
 
---- Comment on the whole file shown.
+--- `cf`: comment on the whole file shown.
 function Review:comment_file()
   local file = self.dv:file()
   if not file then
     return
   end
-  local pos = position.file(file)
-  -- side by side, comments on the file are in the new side's box
-  local panes = self.dv:panes()
-  return self:_new_comment(pos, position.label(file, pos), { bufpos = 0 }, panes[#panes].win)
+  return self:_new_comment(position.file(file))
 end
 
--- the last row of thread `id` (0-based) and the box it is in
+-- the thread the cursor is on; without one it says so
 ---@private
-function Review:_thread_end(id)
-  for _, p in ipairs(self.dv:panes()) do
-    local d = self.dv.h.docs[p.buf]
-    local last
-    for lnum = 1, d and #d.lines or 0 do
-      local info = d.rows[lnum]
-      if info and info.thread == id and info.kind ~= "gap" then
-        last = lnum
-      end
-    end
-    if last then
-      return last - 1, p
-    end
+---@return gg.ui.ReviewThread|nil
+---@return gg.Note|nil
+function Review:_need_thread()
+  local t, note = self:_at()
+  if not t then
+    edit.refuse("There is no thread on this line")
   end
-  return nil, nil
+  return t, note
 end
 
---- `gc`: reply to the thread under the cursor; the reply joins the review,
+--- `cr`: reply to the thread the cursor is on; the reply joins the review,
 --- `post_now` sends it at once.
 function Review:reply()
-  local info = self.dv:current()
-  if not (info and info.thread) then
-    return
-  end
-  local t, note = self:_find(info)
+  local t, note = self:_need_thread()
   if not t then
     return
   end
   if t.pending then
     return edit.refuse("A pending comment has no replies yet: edit it instead")
   end
+  -- from the line of the code: whoever wrote last
+  note = note or t.replies[#t.replies] or t.root
   local seed = ""
-  local who = note and not note.pending and note.author and note.author.username
+  local who = not note.pending and note.author and note.author.username
   if who and not (self.me and who == self.me.username) then
     seed = "@" .. who .. " "
   end
-  local after, pane = self:_thread_end(t.id)
+  self.opened[t.id] = true
   return self:_compose({
-    win = pane and pane.win or nil,
+    slot = { thread = t.id },
     what = "reply",
     busy = "Adding the reply to the review…",
     success = "Reply added to the review",
     title = "↩ Reply to thread",
-    placeholder = "write a reply · markdown, @ to mention",
+    placeholder = "markdown, @ to mention",
     text = seed,
-    place = after and { bufpos = after } or nil,
-    col = 6,
-    width = math.floor(self.dv:width(pane and pane.win) * 0.9) - 6,
     resolve = t.resolvable and not t.resolved,
     labels = { submit = "Add to review", resolve = "Add & resolve" },
     alt = { key = self.dv.h.keys.post_now, desc = "Post now", busy = "Sending the reply…", success = "Reply added" },
@@ -633,60 +869,40 @@ function Review:reply()
       return gg.reviews.create_draft(self:_args({ note = text, in_reply_to_discussion_id = t.id, resolve_discussion = resolve or nil }))
     end,
     apply = function(res, alt)
-      local id = res and res.id and (alt and res.id or ("draft:" .. tostring(res.id)))
-      self:_changed(function(i)
-        return i.note == id
-      end)
+      self:_changed(res and res.id and (alt and res.id or ("draft:" .. tostring(res.id))) or t.id)
     end,
   })
 end
 
--- the comment under the cursor when it is yours
+-- your comment the cursor is on, or your last one in the thread on its line
 ---@private
 function Review:_own()
-  local info = self.dv:current()
-  if not (info and info.kind == "comment") then
+  local t, note = self:_need_thread()
+  if not t then
     return nil
   end
-  local t, note = self:_find(info)
-  if not note then
+  local own = self:_own_note(t, note)
+  if not own then
+    edit.refuse(note and "Only your own comments can be changed" or "None of these comments is yours")
     return nil
   end
-  if not self:_mine(note) then
-    edit.refuse("Only your own comments can be changed")
-    return nil
-  end
-  return note, t
+  return own, t
 end
 
---- `gE`: edit your comment (published or pending) under the cursor.
+--- `ce`: edit your comment (published or pending).
 function Review:edit_comment()
   local note, t = self:_own()
   if not note then
     return
   end
-  local head, win
-  for _, p in ipairs(self.dv:panes()) do
-    local d = self.dv.h.docs[p.buf]
-    for lnum = 1, d and #d.lines or 0 do
-      local info = d.rows[lnum]
-      if info and info.note == note.id and info.thread == t.id then
-        head, win = lnum - 1, p.win
-        break
-      end
-    end
-    if head then
-      break
-    end
-  end
   return self:_compose({
-    win = win,
+    slot = { thread = t.id, note = note.id },
     what = "comment",
     busy = "Editing the comment…",
     success = "Comment updated",
     title = note.pending and "✎ Edit pending comment" or "✎ Edit comment",
     text = note.body or "",
-    place = head and { bufpos = head } or nil,
+    labels = { submit = "Save" },
     post = function(text)
       if note.pending then
         return gg.reviews.edit_draft(self:_args({ draft_id = note.draft_id, note = text }))
@@ -694,20 +910,22 @@ function Review:edit_comment()
       return gg.notes.edit(self:_args({ noteable = "merge_request", note_id = note.id, discussion_id = t.id, body = text }))
     end,
     apply = function()
-      self:_changed(function(i)
-        return i.note == note.id
-      end)
+      self:_changed(note.id)
     end,
   })
 end
 
---- `gD`: delete your comment (published or pending) under the cursor.
+--- `cd`: delete your comment (published or pending).
 function Review:delete_comment()
+  if editing.busy(self.dv.h) then
+    return
+  end
   local note, t = self:_own()
   if not note then
     return
   end
-  confirm.ask(note.pending and "Delete pending comment?" or "Delete comment?", function()
+  local first = text.truncate(text.clean((note.body or ""):match("^%s*([^\n]*)") or ""), 40)
+  confirm.ask(("Delete %s \"%s\"?"):format(note.pending and "pending comment" or "comment", first), function()
     edit.run({
       what = "comment",
       busy = "Deleting the comment…",
@@ -726,13 +944,9 @@ function Review:delete_comment()
   end)
 end
 
---- `gX`: resolve or unresolve the thread under the cursor (at once).
+--- `cx`: resolve or reopen the thread the cursor is on (at once).
 function Review:toggle_resolved()
-  local info = self.dv:current()
-  if not (info and info.thread) then
-    return
-  end
-  local t = self:_find(info)
+  local t = self:_need_thread()
   if not t then
     return
   end
@@ -749,9 +963,8 @@ function Review:toggle_resolved()
     end,
     alive = self.dv.h.alive,
     apply = function()
-      self:_changed(function(i)
-        return i.thread == t.id
-      end)
+      self.opened[t.id] = nil -- folds with it, opens again
+      self:_changed(t.id)
     end,
   })
 end
@@ -904,12 +1117,12 @@ end
 
 -- ---------------------------------------------------------------- submit
 
---- `gs`: submit the review: choose what it is (comment, approve, request
+--- `cs`: submit the review: choose what it is (comment, approve, request
 --- changes), write an optional summary, send. Also lists or discards the
 --- pending comments.
 function Review:submit()
-  if self.dv.h.editing then
-    return edit.refuse("Finish the current edit first")
+  if editing.busy(self.dv.h) then
+    return
   end
   local pending = #(self.drafts or {})
   confirm.select(submit.actions(pending), {
@@ -971,9 +1184,7 @@ function Review:_show_pending()
     end
     if shown then
       self.dv.h.group:focus("content")
-      self.dv:go(function(i)
-        return i.note == e.note
-      end)
+      self:_go_to(e.note)
     end
   end)
 end

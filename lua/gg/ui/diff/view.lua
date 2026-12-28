@@ -3,8 +3,15 @@
 --- everything it shows comes from a `gg.ui.diff.Spec` (see `gg.ui.diff`),
 --- which also adds its own keys, panes and annotations (a review's threads).
 ---
+--- Annotations are cards in a box right of the diff, each level with its line
+--- and tied to it by a line; the diff gets empty rows where two would
+--- overlap (`gg.ui.diff.render`). Both boxes scroll together, and keys on an
+--- annotation work from its line as from its card (`View:active`). Without
+--- room for the box, and side by side, the lines carry a mark instead and the
+--- card of the line under the cursor is laid over the code.
+---
 --- Keys in the diff: `gf` / `[f` files, `]h` / `[h` hunks, `]c` / `[c`
---- annotations, `za` / `zA` expand unchanged lines (the file's content is
+--- annotations (on into the next file), `za` / `zA` expand unchanged lines (the file's content is
 --- loaded once), `gx` viewed, `gV` side by side (the side panes hidden;
 --- `<Tab>` switches between the two boxes). In the files pane `<CR>` opens a
 --- file and `za` opens or closes a directory.
@@ -41,6 +48,9 @@ local M = {}
 
 M.TAB = "main"
 M.CONTEXT_LINES = 3
+--- The box of cards, and the least the diff keeps beside it (borders included).
+M.CARDS_WIDTH = 50
+M.CODE_MIN = 80
 --- The longest reason the border shows when a file is not edited in edit mode.
 M.NOTE_MAX = 40
 
@@ -59,16 +69,28 @@ M.PANE_WIN_OPTS = {
 ---@field merge? boolean also a key of the merge layout's result buffer
 ---@field live? boolean also a key of the file's buffer in edit mode
 
+---@class gg.ui.diff.Shown : gg.ui.diff.Link an annotation and where it is drawn
+---@field box "content"|"right" the box of the diff its line is in
+
 ---@class gg.ui.diff.Pane a box of the source's own below the files pane
 ---@field name string the group member
 ---@field render fun(dv: gg.ui.DiffView, width: integer): gg.ui.Doc, table|string|nil, table|string|nil the doc, title and footer
 ---@field actions? gg.ui.diff.Action[] its keys
 ---@field keep? fun(dv: gg.ui.DiffView): boolean it stays when the files pane is hidden because the diff has one file (default: it goes too)
 
----@class gg.ui.diff.Annotations
+---@class gg.ui.diff.Annotations what a source puts on the lines (a review's threads); every item has an `id`
 ---@field place fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, rows: gg.ui.diff.Row[]): gg.ui.diff.Placed
----@field draw fun(d: gg.ui.Doc, item: any, width: integer)
+---@field draw fun(d: gg.ui.Doc, item: any, width: integer) between the lines (edit mode without room for the box)
+---@field card fun(d: gg.ui.Doc, item: any, width: integer, laid?: boolean) in the box beside the diff, or (`laid`) in one of its own over the code; its rows carry `thread` (the id) and `note`
+---@field mark fun(item: any): gg.ui.Chunk[] on its line, when there is no box
+---@field hl fun(item: any): string the colour of its line to the card
+---@field label fun(item: any): string the row of one above the diff
+---@field chrome fun(dv: gg.ui.DiffView): table, table|nil the box's title, and its right one
+---@field hints fun(dv: gg.ui.DiffView): gg.ui.Hint[] the box's keys that apply now
+---@field card_title fun(item: any): table, table|nil the title of the card laid over the code
 ---@field side? fun(item: any): "left"|"right"
+---@field fold? fun(dv: gg.ui.DiffView, item: any, info: table|nil) `za` on it; `info`: the row of the card, when the cursor is in it
+---@field next_file? fun(dv: gg.ui.DiffView, dir: integer): integer|nil the next file that has some
 
 ---@class gg.ui.diff.Spec
 ---@field name string screen name (filetype `gg_ui_detail_<name>`)
@@ -85,11 +107,10 @@ M.PANE_WIN_OPTS = {
 ---@field actions? gg.ui.diff.Action[] keys in the diff boxes (after the viewer's: they win)
 ---@field files_actions? gg.ui.diff.Action[] keys in the files pane
 ---@field pane? gg.ui.diff.Pane
----@field on_fold? fun(dv: gg.ui.DiffView, info: table): boolean `za` on a row that is not the diff's: true when handled
 ---@field merge? fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, done: fun(m: gg.ui.diff.Merge|nil, err: table|nil)) the versions of a conflicted file (status "U"): it is shown in the merge layout
 ---@field edit? fun(dv: gg.ui.DiffView, file: gg.ui.diff.File, done: fun(target: gg.ui.diff.EditTarget|nil, err: table|nil)): boolean|nil, string|nil the file on disk to edit in the diff box (`gL`); `false, why` refuses
----@field cursor_hint? fun(dv: gg.ui.DiffView, info: table, lnum: integer, rows: table): any the hint drawn on the row under the cursor
 ---@field before_render? fun(dv: gg.ui.DiffView)
+---@field after_render? fun(dv: gg.ui.DiffView)
 ---@field teardown? fun(dv: gg.ui.DiffView)
 ---@field viewed? boolean false: no viewed marks (default true)
 ---@field empty? string what an empty diff says
@@ -111,6 +132,11 @@ M.PANE_WIN_OPTS = {
 ---@field loaded boolean|nil the source's files arrived once
 ---@field show_files boolean|nil the files pane was asked for though there is one file
 ---@field files_hidden boolean|nil no files pane: the diff has one file (or none)
+---@field cards_on boolean|nil the box of cards is beside the diff
+---@field edit_note string|nil edit mode is on, but not for this file: why
+---@field in_files boolean|nil the files pane was asked for where it takes the cards' room
+---@field links gg.ui.diff.Shown[] the annotations of the file shown, in order
+---@field picked any the id of the annotation chosen among several on one line
 local View = {}
 View.__index = View
 M.View = View
@@ -155,7 +181,10 @@ function M.open(ctx, spec)
     expanded = {}, -- path -> gap index -> true
     content = {}, -- path -> { status, lines }
     whole = {}, -- path -> { status, lines }: loaded for the syntax colours
+    links = {},
     syn_ns = vim.api.nvim_create_namespace("gg.ui.diff.syntax"),
+    link_ns = vim.api.nvim_create_namespace("gg.ui.diff.links"),
+    active_ns = vim.api.nvim_create_namespace("gg.ui.diff.active"),
   }, View)
   self.mg = merge.new(self)
   self.ed = editor.new(self)
@@ -183,6 +212,8 @@ function M.open(ctx, spec)
       -- side by side: the old file in the content box, the new one beside it
       if self.split and r.content then
         r.content, r.right = M.halves(r.content)
+      elseif self.cards_on and r.content then
+        r.content, r.cards = M.beside(r.content)
       end
       return r
     end,
@@ -197,6 +228,11 @@ function M.open(ctx, spec)
       self:load()
     end,
   })
+  -- (its buffer is there from the start: the keys are mapped in it)
+  if spec.annotations then
+    self.h:buf("cards")
+    self.h:buf("card")
+  end
   self.screen = self.h.screen
   self.screen.teardown = function()
     self.mg:teardown()
@@ -219,6 +255,17 @@ function M.halves(rect)
   local lw = math.max(1, math.floor((rect.width - border) / 2))
   return { row = rect.row, col = rect.col, width = lw, height = rect.height },
     { row = rect.row, col = rect.col + lw + border, width = math.max(1, rect.width - lw - border), height = rect.height }
+end
+
+--- A box's rect with the box of cards cut off on its right.
+---@param rect gg.ui.Rect
+---@return gg.ui.Rect diff
+---@return gg.ui.Rect cards
+function M.beside(rect)
+  local border = 2
+  local width = math.max(1, rect.width - M.CARDS_WIDTH)
+  return { row = rect.row, col = rect.col, width = width, height = rect.height },
+    { row = rect.row, col = rect.col + width + border, width = M.CARDS_WIDTH - border, height = rect.height }
 end
 
 --- The file shown.
@@ -280,15 +327,10 @@ M.ACTIONS = {
   act("prev_thread", "Previous thread", function(dv)
     dv:jump("thread", -1)
   end),
-  act("review_focus", "Files / other side", either(function(mg)
+  act("review_focus", "Next box", either(function(mg)
     mg:cycle()
   end, function(dv)
-    if dv.split then
-      -- side by side: the other box, on the same line
-      dv:switch_side()
-    else
-      dv:focus_files()
-    end
+    dv:next_box()
   end)),
   act("pick_file", "Pick a file", function(dv)
     dv:pick_file()
@@ -296,6 +338,9 @@ M.ACTIONS = {
   act("open_item", "Expand", either(function(mg)
     mg:take_box_side()
   end, function(dv)
+    if dv:in_cards() then
+      return dv:to_line()
+    end
     dv:toggle_fold()
   end)),
   act("toggle_fold", "Expand / fold", function(dv)
@@ -415,13 +460,16 @@ function View:_maps()
   if self.spec.merge then
     h:actions(merge.box_actions(on_merge), self, { footer = false })
   end
-  -- the source's keys come last: they win over the viewer's (`i` comments
-  -- in a review where `<CR>` and `i` would expand)
+  -- the source's keys come last: they win over the viewer's
   h:actions(self.spec.actions or {}, self, { footer = false })
-  self._hints = {}
   self:_box_setup(M.TAB, function()
     return h.content_float.win
   end, "content")
+  if self.spec.annotations then
+    self:_box_setup("cards", function()
+      return h.group.members.cards and h.group.members.cards.win
+    end, "cards")
+  end
   -- side by side: the boxes scroll together; the focused one has the hints
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = h.augroup,
@@ -430,9 +478,10 @@ function View:_maps()
       if self.mode == "merge" and win == self.mg:result_win() then
         return self.mg:follow_result()
       end
-      for _, p in ipairs(self:panes()) do
+      for _, p in ipairs(self:boxes()) do
         if p.win == win then
           self:_follow(p)
+          self:_lay_card()
         end
       end
     end,
@@ -447,15 +496,24 @@ function View:_maps()
         self.mg:_current()
         return self.mg:chrome()
       end
-      if not self.split then
+      local cur = vim.api.nvim_get_current_win()
+      if self.in_files and not self._to_files and cur == h.content_float.win then
+        -- back from the files: their room is the cards' again
+        self.in_files = false
+        h.scope:invalidate()
+      end
+      if not (self.split or self:cards_shown()) then
         return
       end
-      local cur = vim.api.nvim_get_current_win()
-      for _, p in ipairs(self:panes()) do
+      for _, p in ipairs(self:boxes()) do
         if p.win == cur then
           self.last_pane = p.name
-          self:_chrome(self.status == "ready" and self:file() or nil)
-          self:_draw_hints()
+          if self.ed:buffer() then
+            self:_cards_chrome()
+          else
+            self:_chrome(self.status == "ready" and self:file() or nil, self.edit_note)
+          end
+          self:_active_changed()
         end
       end
     end,
@@ -552,6 +610,7 @@ function View:set_files(specs, opts)
   self.status, self.err = "ready", nil
   self.loaded = true
   self.list = files_pane.sorted(model.files(specs))
+  self.picked = nil
   self.truncated = opts and opts.truncated == true
   self.content, self.expanded = {}, {}
   self.whole, self.coloured = {}, nil
@@ -692,8 +751,54 @@ function View:_sync_files()
   self.files_hidden = self.loaded == true and #self.list < 2 and not self.show_files
   local pane = self.spec.pane
   local keep = pane ~= nil and pane.keep ~= nil and pane.keep(self)
-  self.h:want_sidebar_shown(not wide and (keep or not self.files_hidden))
+  -- the cards come first where there is no room for both
+  local squeezed = self.cards_on and not self:_room(true)
+  self.h:want_sidebar_shown(not wide and not squeezed and (keep or not self.files_hidden))
   self.h:sync_sidebar()
+end
+
+-- is there room for the box of cards (and `files`: for the files pane too)?
+---@private
+---@param files boolean
+---@return boolean
+function View:_room(files)
+  local side = files and not self.files_hidden and layout.SIDEBAR_WIDTH or 0
+  return self.h:area().columns - side - M.CARDS_WIDTH >= M.CODE_MIN
+end
+
+-- whether the box of cards is there: the file has something to show in it,
+-- and there is room for it
+---@private
+---@param placed gg.ui.diff.Placed|nil
+function View:_sync_cards(placed)
+  local some = placed ~= nil and (#placed.top > 0 or next(placed.at) ~= nil)
+  self.cards_on = some and not self.split and self.mode ~= "merge" and self:_room(self.in_files == true)
+end
+
+-- the box of cards exists while it is on
+---@private
+function View:_sync_cards_box()
+  local g = self.h.group
+  if self.cards_on and not g.members.cards then
+    g:add({
+      name = "cards",
+      focusable = true,
+      buf = self.h:buf("cards"),
+      title = " ",
+      win_opts = M.PANE_WIN_OPTS,
+      winhighlight = "CursorLine:GitlabCursorLine",
+    })
+    g:relayout()
+  elseif not self.cards_on and g.members.cards then
+    if vim.api.nvim_get_current_win() == g.members.cards.win then
+      g:focus("content")
+    end
+    g:remove("cards")
+    if self.last_pane == "cards" then
+      self.last_pane = nil
+    end
+    g:relayout()
+  end
 end
 
 --- The focus to the files pane. Hidden because the diff has one file: to
@@ -703,7 +808,14 @@ function View:focus_files()
   local pane = self.spec.pane
   if self.files_hidden and not (pane and g.members[pane.name]) then
     self.show_files = true
+    self.in_files = true
     self:render()
+    self:sync_side()
+  elseif not self.h:has_sidebar() and self.cards_on then
+    -- (the box of cards closes: the focus is in the diff for a moment)
+    self.in_files, self._to_files = true, true
+    self:render()
+    self._to_files = nil
     self:sync_side()
   end
   g:focus(self.h:has_sidebar() and "sidebar" or pane and pane.name or "")
@@ -733,7 +845,7 @@ function View:_side()
   hints = M.listed(hints)
   float.set_text(f.win, {
     title = { { (" %s %s "):format(self.spec.files_title or "Files", self.status == "ready" and #self.list or ""), "GitlabDetailTabActive" } },
-    footer = #hints > 0 and hint.chunks(hints) or "",
+    footer = #hints > 0 and hint.chunks(hint.fit(hints, h:sidebar_width() or 0)) or "",
   })
 end
 
@@ -806,20 +918,6 @@ function View:_box_setup(key, win, name)
       end
     end
   end
-  if self.spec.cursor_hint then
-    table.insert(
-      self._hints,
-      editing.cursor_hint(h, key, function(info, lnum, rows)
-        return self.spec.cursor_hint(self, info, lnum, rows)
-      end, {
-        win = win,
-        -- side by side only the box with the focus
-        show = function(w)
-          return not self.split or vim.api.nvim_get_current_win() == w
-        end,
-      })
-    )
-  end
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = h.augroup,
     buffer = buf,
@@ -827,16 +925,10 @@ function View:_box_setup(key, win, name)
       local w = win()
       if w and vim.api.nvim_win_is_valid(w) then
         self:_follow({ name = name, win = w, buf = buf })
+        self:_active_changed()
       end
     end,
   })
-end
-
----@private
-function View:_draw_hints()
-  for _, draw in ipairs(self._hints or {}) do
-    draw()
-  end
 end
 
 -- the new side's box exists while side by side
@@ -881,8 +973,12 @@ function View:_chrome(file, note)
     h:set_hints(M.TAB, {})
     return
   end
+  self:_cards_chrome()
   local own = self:_own_hints(file)
   local hints = self.spec.hints and self.spec.hints(self, file, own) or { own.viewed, own.next_file, own.split }
+  if self:in_cards() then
+    hints = {} -- the box with the focus has them
+  end
   hints = h:with_help(M.listed(hints))
   local footer_right = self.spec.footer_right and self.spec.footer_right(self, file) or nil
   local place = { " · %s · %d/%d ", file.status, file.index, #self.list }
@@ -899,7 +995,7 @@ function View:_chrome(file, note)
     h.group:set_labels("right", {
       title = { { " " .. file.new_path .. " ", "GitlabDetailTabActive" } },
       title_right = right,
-      footer = on_right and #hints > 0 and hint.chunks(hints) or "",
+      footer = on_right and #hints > 0 and hint.chunks(hint.fit(hints, self:width(box.win))) or "",
       footer_right = footer_right or "",
     })
     return
@@ -920,6 +1016,24 @@ function View:_chrome(file, note)
   end
   h:set_right(right, footer_right)
   h:set_hints(M.TAB, hints)
+end
+
+-- the border of the box of cards; its keys while it has the focus, or a
+-- composer in it
+---@private
+function View:_cards_chrome()
+  local g = self.h.group
+  local box = g.members.cards
+  if not box then
+    return
+  end
+  local ann = self.spec.annotations --[[@as gg.ui.diff.Annotations]]
+  local title, right = ann.chrome(self)
+  local hints = {}
+  if self:in_cards() or self.h.editing then
+    hints = hint.fit(ann.hints(self), vim.api.nvim_win_get_width(box.win))
+  end
+  g:set_labels("cards", { title = title, title_right = right or "", footer = #hints > 0 and hint.chunks(hints) or "" })
 end
 
 --- The rows of `file` as drawn (gaps expanded where asked).
@@ -943,6 +1057,9 @@ function View:render()
   if self.mg:wants(file0) then
     local entering = self.mode ~= "merge"
     self.mode = "merge"
+    self:_sync_cards(nil)
+    self:_sync_cards_box()
+    h.group:remove("card")
     self:_sync_files()
     if entering then
       h.group:relayout()
@@ -955,7 +1072,6 @@ function View:render()
     self:_pane_box()
     self.drawn = nil
     self.mg:draw()
-    self:_draw_hints()
     return
   end
   if self.mode == "merge" then
@@ -964,35 +1080,48 @@ function View:render()
     self:_sync_files()
     h.group:relayout()
   end
+  local file = self.status == "ready" and self:file() or nil
+  local ann = self.spec.annotations
+  local rows = file and self:rows(file) or nil
+  local placed = file and ann and ann.place(self, file, rows --[[@as table]]) or nil
+  self:_sync_cards(placed)
   self:_sync_files()
   self:_sync_split_pane()
+  self:_sync_cards_box()
   if self.spec.header then
     self.spec.header(self)
   end
   self:_side()
   self:_pane_box()
-  local file = self.status == "ready" and self:file() or nil
   local box = self.split and h.group.members.right or nil
-  local d, right
-  local ann = self.spec.annotations
+  local cards_box = h.group.members.cards
+  local d, right, cards
+  self.links = {}
   if file then
     local c = self.content[file.path]
-    local rows = self:rows(file)
     local input = {
       width = h:content_width(),
       width_right = box and self:width(box.win) or nil,
       status = "ready",
       file = file,
       rows = rows,
-      placed = ann and ann.place(self, file, rows) or nil,
-      annotations = ann and { draw = ann.draw, side = ann.side } or nil,
+      placed = placed,
+      label = ann and ann.label or nil,
+      cards = cards_box and ann and { draw = ann.card, width = self:width(cards_box.win) } or nil,
       keys = { fold = fk(h.keys.toggle_fold) },
       fetching = c ~= nil and c.status == "loading",
       truncated = self.truncated,
       empty = self.spec.empty,
     }
     if box then
+      input.placed = placed and { top = placed.top, at = {} } or nil
       d, right = render.render_split(input)
+      self.links = self:_split_links(d, right, placed)
+    elseif ann then
+      d, cards, self.links = render.render_beside(input)
+      for _, l in ipairs(self.links) do
+        l.box = "content"
+      end
     else
       d = render.render(input)
     end
@@ -1007,14 +1136,20 @@ function View:render()
     d = padded
   end
   local buf = h:buf(M.TAB)
+  local back = self:_keep_place(file)
   h:write(buf, d)
   -- side by side each box is one file: the old one, the new one
   if box then
     h:write(box.buf, right)
   end
+  if cards_box then
+    h:write(cards_box.buf, cards or doc.new())
+  end
+  back()
   self.drawn = { buf = buf, doc = d, right_buf = box and box.buf, right = box and right, file = file }
   self:_colours()
-  if box then
+  self:_draw_links()
+  if box or cards_box then
     self:_follow(self:pane())
   end
   -- edit mode: the file's own buffer in the box, when it can be
@@ -1023,11 +1158,207 @@ function View:render()
     shown, why = self.ed:draw(file)
   end
   if shown and file then
+    self:list_cards()
     self.ed:chrome(file)
+    self:_cards_chrome()
   else
     self:_chrome(file, why)
   end
-  self:_draw_hints()
+  self.edit_note = not shown and why or nil
+  self._active_key = nil
+  self:_active_changed()
+  if self.spec.after_render then
+    self.spec.after_render(self)
+  end
+end
+
+-- the file shown is about to be drawn again, maybe with other empty rows:
+-- the function returned puts the cursor back on its line of the diff (or on
+-- its comment), as far down the window as it was
+---@private
+---@param file gg.ui.diff.File|nil
+---@return fun()
+function View:_keep_place(file)
+  local h, was = self.h, self.drawn and self.drawn.file
+  local nothing = function() end
+  if not (file and was and was.path == file.path) or self.ed:buffer() then
+    return nothing
+  end
+  local cards = h.group.members.cards
+  local card
+  if cards and cards.win == vim.api.nvim_get_current_win() and h.docs[cards.buf] then
+    card = h.docs[cards.buf].rows[vim.api.nvim_win_get_cursor(cards.win)[1]]
+  end
+  local _, lnum, p = self:current()
+  local old = lnum and h.docs[p.buf]
+  -- (an empty row goes with the line above it)
+  local info
+  for n = lnum or 0, 1, -1 do
+    info = old and old.rows[n]
+    if info and info.index then
+      break
+    end
+  end
+  if not (info and info.index) then
+    return nothing
+  end
+  local down = lnum - vim.fn.line("w0", p.win)
+  local same = info.kind == "line" and M.same_line(info) or function(i)
+    return i.kind == info.kind and i.index == info.index
+  end
+  return function()
+    local d = h.docs[p.buf]
+    if not (d and vim.api.nvim_win_is_valid(p.win)) then
+      return
+    end
+    local now = d.rows[lnum]
+    if not (now and same(now)) then
+      for n = 1, #d.lines do
+        if d.rows[n] and same(d.rows[n]) then
+          vim.api.nvim_win_call(p.win, function()
+            vim.fn.winrestview({ lnum = n, topline = math.max(1, n - down) })
+          end)
+          break
+        end
+      end
+    end
+    if card and card.thread then
+      local at = vim.api.nvim_win_get_cursor(cards.win)[1]
+      local here = h.docs[cards.buf].rows[at]
+      if not (here and here.thread == card.thread and here.note == card.note) then
+        self:select(card.thread, card.note)
+      end
+    end
+  end
+end
+
+-- side by side: where each annotation is, in the boxes just drawn
+---@private
+function View:_split_links(left, right, placed)
+  local ann, out = self.spec.annotations, {}
+  if not (ann and placed) then
+    return out
+  end
+  for lnum = 1, math.max(#left.lines, #right.lines) do
+    for _, side in ipairs({ "left", "right" }) do
+      local info = (side == "left" and left or right).rows[lnum]
+      local list = {}
+      if info and info.kind == "top" then
+        list = { info.item }
+      elseif info and info.index then
+        list = vim.tbl_filter(function(item)
+          return (ann.side and ann.side(item) or "right") == side
+        end, placed.at[info.index] or {})
+      end
+      for _, item in ipairs(list) do
+        table.insert(out, { item = item, lnum = lnum, box = side == "left" and "content" or "right" })
+      end
+    end
+  end
+  return out
+end
+
+--- Edit mode: the cards one below the other (the file's buffer has rows of
+--- its own, so they cannot be level with their lines).
+function View:list_cards()
+  local box, ann = self.h.group.members.cards, self.spec.annotations
+  if not ann then
+    return
+  end
+  local d = doc.new()
+  self.links = {}
+  for _, a in ipairs(self.ed:annotations()) do
+    if #d.lines > 0 then
+      d:blank()
+    end
+    table.insert(self.links, { item = a.item, lnum = a.lnum, row = box and #d.lines + 1 or nil, box = "content" })
+    if box then
+      ann.card(d, a.item, self:width(box.win))
+    end
+  end
+  if box then
+    self.h:write(box.buf, d)
+  end
+end
+
+-- a line from the code to its card, a bracket along the lines of one that is
+-- on several; without the box a mark at the end of the line
+---@private
+function View:_draw_links()
+  local ann = self.spec.annotations
+  if not ann then
+    return
+  end
+  local bufs = { content = self.h:buf(M.TAB), right = self.h.group.members.right and self.h.group.members.right.buf }
+  for _, buf in pairs(bufs) do
+    vim.api.nvim_buf_clear_namespace(buf, self.link_ns, 0, -1)
+  end
+  if self:cards_shown() then
+    return self:_draw_lines(bufs.content)
+  end
+  local marks = {}
+  for _, l in ipairs(self.links) do
+    local buf = bufs[l.box]
+    if buf then
+      marks[buf] = marks[buf] or {}
+      local at = marks[buf][l.lnum] or {}
+      marks[buf][l.lnum] = at
+      table.insert(at, { " " })
+      vim.list_extend(at, ann.mark(l.item))
+    end
+  end
+  for buf, by in pairs(marks) do
+    for lnum, chunks in pairs(by) do
+      table.insert(chunks, { " " })
+      pcall(vim.api.nvim_buf_set_extmark, buf, self.link_ns, lnum - 1, 0, { virt_text = chunks, virt_text_pos = "right_align", hl_mode = "combine" })
+    end
+  end
+end
+
+---@private
+function View:_draw_lines(buf)
+  local ann = self.spec.annotations --[[@as gg.ui.diff.Annotations]]
+  local width = self:width(self.h.content_float.win)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local cells, taken = {}, {}
+  local function used(lnum)
+    cells[lnum] = cells[lnum] or vim.fn.strdisplaywidth(lines[lnum] or "")
+    return cells[lnum]
+  end
+  -- after the text: Neovim leaves one cell, then `s` from cell `col` on
+  local function put(lnum, col, s, hl)
+    local pad = col - used(lnum) - 1
+    if pad >= 0 then
+      pcall(vim.api.nvim_buf_set_extmark, buf, self.link_ns, lnum - 1, 0, {
+        virt_text = { { (" "):rep(pad) .. s, hl } },
+        virt_text_pos = "eol",
+        hl_mode = "combine",
+      })
+    end
+  end
+  for _, l in ipairs(self.links) do
+    taken[l.lnum] = true
+  end
+  local tail = 9
+  local col = width - tail - 1
+  for _, l in ipairs(self.links) do
+    local hl = ann.hl(l.item)
+    if l.row == l.lnum then
+      local bracket = l.to ~= nil and l.to > l.lnum
+      for n = l.lnum, l.to or l.lnum do
+        bracket = bracket and used(n) < col and (n == l.lnum or not taken[n])
+      end
+      if bracket then
+        put(l.lnum, col, "┬" .. ("╌"):rep(tail), hl)
+        for n = l.lnum + 1, l.to do
+          taken[n] = true
+          put(n, col, n == l.to and "╯" or "│", hl)
+        end
+      else
+        put(l.lnum, used(l.lnum) + 2, ("╌"):rep(width - used(l.lnum) - 2), hl)
+      end
+    end
+  end
 end
 
 -- the file after the change, for its syntax colours alone (`_need_content`
@@ -1188,6 +1519,30 @@ function View:panes()
   return out
 end
 
+--- The boxes that scroll together: the diff's (`panes`) and the one of cards.
+---@return { name: string, win: integer, buf: integer }[]
+function View:boxes()
+  local out = self:panes()
+  local c = self.h.group.members.cards
+  if c and vim.api.nvim_win_is_valid(c.win) then
+    table.insert(out, { name = "cards", win = c.win, buf = c.buf })
+  end
+  return out
+end
+
+--- Is the box of cards there?
+---@return boolean
+function View:cards_shown()
+  return self.h.group.members.cards ~= nil
+end
+
+--- Is the cursor in the box of cards, or in a card laid over the code?
+---@return boolean
+function View:in_cards()
+  local cur, m = vim.api.nvim_get_current_win(), self.h.group.members
+  return (m.cards ~= nil and m.cards.win == cur) or (m.card ~= nil and m.card.win == cur)
+end
+
 --- The name of the rendered diff box ("content", "right", "base") that
 --- window `win` is, else nil.
 ---@param win integer
@@ -1219,12 +1574,267 @@ function View:pane()
   return panes[1]
 end
 
+---@private
+---@param item any
+---@return gg.ui.diff.Shown|nil
+function View:_link(id)
+  for _, l in ipairs(self.links) do
+    if l.item.id == id then
+      return l
+    end
+  end
+  return nil
+end
+
+--- The annotation the keys are for: that of the card the cursor is in, else
+--- the one on the line of the diff the cursor is on (among several the one
+--- `]c` went to, else the first).
+---@return any|nil item
+---@return table|nil info the row of the card under the cursor (its `note`)
+function View:active()
+  if self.mode == "merge" or not self.spec.annotations then
+    return nil
+  end
+  if self:in_cards() then
+    local win = vim.api.nvim_get_current_win()
+    local d = self.h.docs[vim.api.nvim_win_get_buf(win)]
+    local info = d and d.rows[vim.api.nvim_win_get_cursor(win)[1]]
+    local l = info and info.thread and self:_link(info.thread)
+    return l and l.item or nil, l and info or nil
+  end
+  local lnum
+  if self.ed:buffer() then
+    lnum = vim.api.nvim_win_get_cursor(self.h.content_float.win)[1]
+  else
+    local _, at = self:current()
+    lnum = at
+  end
+  local first
+  for _, l in ipairs(self.links) do
+    if l.lnum == lnum then
+      if l.item.id == self.picked then
+        return l.item
+      end
+      first = first or l.item
+    end
+  end
+  return first
+end
+
+-- what the cursor is on may have changed: the card of the active annotation
+-- stands out, and the hints are those that apply to it
+---@private
+function View:_active_changed()
+  local h, ann = self.h, self.spec.annotations
+  if h.closed or self.status ~= "ready" then
+    return
+  end
+  local item, note = self:active()
+  local box = h.group.members.cards
+  if box then
+    vim.api.nvim_buf_clear_namespace(box.buf, self.active_ns, 0, -1)
+    local l = item and self:_link(item.id)
+    if l and l.row and l.row <= vim.api.nvim_buf_line_count(box.buf) then
+      vim.api.nvim_buf_set_extmark(box.buf, self.active_ns, l.row - 1, 0, { end_row = l.row, hl_group = "GitlabThreadActive", hl_eol = true, priority = 20, strict = false })
+      if self.ed:buffer() and not self:in_cards() then
+        pcall(vim.api.nvim_win_set_cursor, box.win, { l.row, 0 })
+      end
+    end
+  end
+  self:_lay_card()
+  if not ann or self.mode == "merge" then
+    return
+  end
+  local info = self:current()
+  local key = table.concat({ tostring(item and item.id), tostring(note and note.note), info and info.kind or "", info and info.type or "", tostring(self:in_cards()) }, "|")
+  if key ~= self._active_key then
+    self._active_key = key
+    if self.ed:buffer() then
+      self:_cards_chrome()
+    else
+      self:_chrome(self:file(), self.edit_note)
+    end
+  end
+end
+
+-- without the box: the card of the active annotation over the code, below
+-- its line (above it near the bottom)
+---@private
+function View:_lay_card()
+  local h, ann = self.h, self.spec.annotations
+  if not ann or h.closed or h.editing or h.group:is_hidden() then
+    return
+  end
+  local g = h.group
+  if g.members.card and g.members.card.win == vim.api.nvim_get_current_win() then
+    return -- the cursor is in it
+  end
+  local item = not self.cards_on and self.mode ~= "merge" and self.status == "ready" and not self.ed:buffer() and self:active() or nil
+  local side = g.members.sidebar
+  if side and side.win == vim.api.nvim_get_current_win() then
+    item = nil -- choosing a file: the code is what is looked at
+  end
+  local rect = item and self:_card_rect()
+  if not (item and rect) then
+    return g:remove("card")
+  end
+  local d = doc.new()
+  ann.card(d, item, rect.width, true)
+  local below, above = rect.below - 2, rect.above - 2
+  local height = math.max(1, math.min(#d.lines, math.max(below, above)))
+  if height <= below or below >= above then
+    rect.row = rect.row + 1
+  else
+    rect.row = rect.row - height - 2
+  end
+  rect.height = height
+  local box = { row = rect.row, col = rect.col, width = rect.width, height = height }
+  local buf = h:buf("card")
+  if not g.members.card then
+    g:add({ name = "card", focusable = true, buf = buf, rect = box, zindex = 60, title = " ", win_opts = M.PANE_WIN_OPTS, winhighlight = "CursorLine:GitlabCursorLine" })
+  else
+    float.update(g.members.card.win, box)
+  end
+  h:write(buf, d)
+  pcall(vim.api.nvim_win_set_cursor, g.members.card.win, { 1, 0 })
+  g:set_border("card", ann.hl(item))
+  local title, right = ann.card_title(item)
+  g:set_labels("card", { title = title, title_right = right or "", footer = "" })
+end
+
+-- where a card over the code goes: the row of the cursor's line, how many
+-- rows there are below and above it; nil while that line is not shown
+---@private
+---@return { row: integer, col: integer, width: integer, height: integer, below: integer, above: integer }|nil
+function View:_card_rect()
+  local p = self:pane()
+  local r = self.h.group._layout()[p.name]
+  if not (r and vim.api.nvim_win_is_valid(p.win)) then
+    return nil
+  end
+  local at = vim.api.nvim_win_call(p.win, vim.fn.winline) - 1
+  local outer = math.min(M.CARDS_WIDTH, r.width - 2)
+  return {
+    row = r.row + 1 + at,
+    col = r.col + 1 + r.width - outer,
+    width = math.max(1, outer - 2),
+    height = 1,
+    below = r.height - at - 1,
+    above = at,
+  }
+end
+
+--- Go to annotation `id`: its line, or while the cursor is in the box of
+--- cards its card (there on comment `note`).
+---@param id any
+---@param note? any
+---@return boolean
+function View:select(id, note)
+  local l = self:_link(id)
+  if not l then
+    return false
+  end
+  self.picked = id
+  local g = self.h.group
+  local cards = g.members.cards
+  if g.members.card and self:in_cards() then
+    g:focus(l.box)
+  end
+  if cards and vim.api.nvim_get_current_win() == cards.win then
+    local d = self.h.docs[cards.buf]
+    local lnum = l.row
+    for n = l.row, #d.lines do
+      local info = d.rows[n]
+      if note and info and info.note == note and info.thread == id then
+        lnum = n
+        break
+      end
+    end
+    pcall(vim.api.nvim_win_set_cursor, cards.win, { lnum, 0 })
+    self:_follow({ name = "cards", win = cards.win, buf = cards.buf })
+  elseif self.ed:buffer() then
+    pcall(vim.api.nvim_win_set_cursor, self.h.content_float.win, { l.lnum, 0 })
+  else
+    for _, p in ipairs(self:panes()) do
+      if p.name == l.box then
+        self:put(p, l.lnum)
+      end
+    end
+  end
+  self:_active_changed()
+  return true
+end
+
+--- Scroll so that rows `first` to `last` of the box of cards are shown (the
+--- first one when there is no room for all).
+---@param first integer
+---@param last integer
+function View:reveal(first, last)
+  local box = self.h.group.members.cards
+  if not box or not vim.api.nvim_win_is_valid(box.win) then
+    return
+  end
+  local height = vim.api.nvim_win_get_height(box.win)
+  vim.api.nvim_win_call(box.win, function()
+    local v = vim.fn.winsaveview()
+    local top = v.topline
+    if last >= top + height then
+      top = last - height + 1
+    end
+    top = math.min(top, first)
+    if top ~= v.topline then
+      vim.fn.winrestview({ topline = top, lnum = math.max(top, math.min(v.lnum, top + height - 1)) })
+    end
+  end)
+  self:_follow({ name = "cards", win = box.win, buf = box.buf })
+end
+
+--- `<CR>` on a card: to its line in the diff.
+function View:to_line()
+  local item = self:active()
+  local l = item and self:_link(item.id)
+  if not l then
+    return
+  end
+  self.h.group:focus(l.box)
+  self:select(item.id)
+  self:_lay_card()
+end
+
+--- `<Tab>`: a composer that is open, the cards, the files, the diff; side by
+--- side the other side.
+function View:next_box()
+  local h = self.h
+  local g = h.group
+  local c = h.editing and h.editing.composer
+  if c and not c.closed then
+    return c:focus()
+  elseif self.split and not self:in_cards() then
+    return self:switch_side()
+  elseif not self:in_cards() then
+    if g.members.cards then
+      local item = self:active()
+      g:focus("cards")
+      if item then
+        self:select(item.id)
+      end
+      return
+    elseif g.members.card then
+      return g:focus("card")
+    end
+  elseif self.split or self.files_hidden then
+    g:focus("content")
+    return self:_active_changed()
+  end
+  self:focus_files()
+end
+
 --- The row under the cursor of the diff box in use, its line number and box.
 ---@return table|nil info
 ---@return integer|nil lnum
 ---@return gg.ui.diff.Box box
 function View:current()
-  local p = self:pane()
+  local p = self:pane() -- (in the box of cards: the diff's line beside)
   if not vim.api.nvim_win_is_valid(p.win) or (p.name == "content" and self.ed:buffer()) then
     return nil, nil, p
   end
@@ -1239,10 +1849,10 @@ function View:_follow(p)
   if self.mode == "merge" then
     return self.mg:follow_side(p.win)
   end
-  if self._following or not self.split then
+  if self._following or not (self.split or self:cards_shown()) or self.ed:buffer() then
     return
   end
-  for _, o in ipairs(self:panes()) do
+  for _, o in ipairs(self:boxes()) do
     if o.win ~= p.win and vim.api.nvim_win_is_valid(p.win) then
       self._following = true
       local lnum = vim.api.nvim_win_get_cursor(p.win)[1]
@@ -1271,7 +1881,7 @@ function View:put(p, lnum, col)
   pcall(vim.api.nvim_win_set_cursor, p.win, { math.max(1, math.min(count, lnum)), col or 0 })
   local cur = vim.api.nvim_get_current_win()
   if cur ~= p.win then
-    for _, o in ipairs(self:panes()) do
+    for _, o in ipairs(self:boxes()) do
       if o.win == cur then
         self.h.group:focus(p.name)
         break
@@ -1280,6 +1890,7 @@ function View:put(p, lnum, col)
   end
   self.last_pane = p.name
   self:_follow(p)
+  self:_active_changed()
 end
 
 --- A predicate for the row of the same diff line as `info`.
@@ -1311,6 +1922,9 @@ end
 --- line of the diff.
 function View:toggle_split()
   local h = self.h
+  if h:held() then
+    return
+  end
   if self.ed.on then
     self.ed:leave()
   end
@@ -1322,11 +1936,8 @@ function View:toggle_split()
   self:render()
   if info and info.kind == "line" then
     self:go(M.same_line(info))
-  elseif info and (info.note or info.index) then
+  elseif info and info.index then
     self:go(function(i)
-      if info.note then
-        return i.note == info.note
-      end
       return i.kind == info.kind and i.index == info.index
     end)
   end
@@ -1400,10 +2011,11 @@ end
 ---@param index integer
 ---@param opts? { keep_side?: boolean } leave the files pane's cursor alone
 function View:show(index, opts)
-  if not self.list[index] then
+  if not self.list[index] or (index ~= self.idx and self.h:held()) then
     return
   end
   self.idx = index
+  self.picked = nil
   self:render()
   self:first_change()
   if not (opts and opts.keep_side) then
@@ -1451,11 +2063,49 @@ function View:pick_file()
   end)
 end
 
---- Jump to the next / previous hunk (a run of changed lines) or
---- annotation ("thread": rows that carry `thread`).
+-- `]c` / `[c`: the next annotation of the file, then those of the next file
+-- that has some
+---@private
+function View:_jump_annotation(dir)
+  local ann = self.spec.annotations
+  if not ann or self.mode == "merge" then
+    return
+  end
+  local item = self:active()
+  local at, before = nil, 0
+  local _, lnum = self:current()
+  for i, l in ipairs(self.links) do
+    if item and l.item.id == item.id then
+      at = i
+    elseif l.lnum < (lnum or 1) then
+      before = i
+    end
+  end
+  local to = at and at + dir or (dir > 0 and before + 1 or before)
+  if not self.links[to] then
+    local file = ann.next_file and ann.next_file(self, dir)
+    if file and file ~= self.idx then
+      self:show(file)
+      if self.idx ~= file then
+        return -- (a comment is being written)
+      end
+    end
+    to = dir > 0 and 1 or #self.links
+  end
+  local l = self.links[to]
+  if l then
+    self:select(l.item.id)
+  end
+end
+
+--- Jump to the next / previous hunk (a run of changed lines) or annotation
+--- ("thread").
 ---@param what "hunk"|"thread"
 ---@param dir integer 1 or -1
 function View:jump(what, dir)
+  if what == "thread" then
+    return self:_jump_annotation(dir)
+  end
   local h = self.h
   local _, cur, first = self:current()
   if not cur then
@@ -1473,17 +2123,13 @@ function View:jump(what, dir)
     if not info then
       return false
     end
-    if what == "hunk" then
-      -- annotations (and the other side's filler) between the lines of a
-      -- change do not split it
-      local at = lnum - 1
-      while prev and (prev.thread or prev.kind == "filler") do
-        at = at - 1
-        prev = d.rows[at]
-      end
-      return info.kind == "line" and info.type ~= "context" and not (prev and prev.kind == "line" and prev.type ~= "context")
+    -- empty rows between the lines of a change do not split it
+    local at = lnum - 1
+    while prev and prev.kind == "filler" do
+      at = at - 1
+      prev = d.rows[at]
     end
-    return info.kind == "comment" and not (prev and prev.thread == info.thread)
+    return info.kind == "line" and info.type ~= "context" and not (prev and prev.kind == "line" and prev.type ~= "context")
   end
   local d0 = h.docs[first.buf]
   local n = d0 and #d0.lines or 0
@@ -1498,12 +2144,17 @@ function View:jump(what, dir)
   end
 end
 
---- `za` / `<CR>`: expand the gap under the cursor (or fold it again from
---- one of its lines), load a diff that was not sent; on any other row the
---- source decides (`on_fold`).
+--- `za` / `<CR>`: open or fold the annotation the cursor is on, expand the
+--- gap under it (or fold it again from one of its lines), load a diff that
+--- was not sent.
 function View:toggle_fold()
   local info = self:current()
   local file = self:file()
+  local ann = self.spec.annotations
+  local item, card = self:active()
+  if item and ann and ann.fold and (self:in_cards() or not (info and info.kind == "fold")) then
+    return ann.fold(self, item, card)
+  end
   if not (info and file) then
     return
   end
@@ -1528,10 +2179,6 @@ function View:toggle_fold()
     e[gap] = true
     self:_need_content(file)
     self:render()
-    return
-  end
-  if self.spec.on_fold then
-    self.spec.on_fold(self, info)
   end
 end
 
@@ -1557,7 +2204,7 @@ end
 --- `gx`: mark the file viewed (and go to the next one not viewed) or not.
 function View:toggle_viewed()
   local file = self:file()
-  if not file then
+  if not file or self.h:held() then
     return
   end
   local on = not self.viewed[file.path]

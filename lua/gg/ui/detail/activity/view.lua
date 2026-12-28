@@ -1,9 +1,8 @@
 --- The Activity tab of the issue and merge request detail views: loads the
 --- discussions, draws the timeline and handles its keys (expand a run or a
 --- folded thread, fold threads, expand a long comment) and the comment
---- keys: `i` comment (the box at the end), `gc` reply, `gE` edit and `gD`
---- delete your own comment, `gX` resolve / unresolve the thread.
-local actions = require("gg.ui.runtime.actions")
+--- keys: `cc` comment (the box at the end), `cr` reply, `ce` edit and `cd`
+--- delete your own comment, `cx` resolve / unresolve the thread.
 local avatar = require("gg.ui.lib.avatar")
 local confirm = require("gg.ui.components.confirm")
 local date = require("gg.ui.lib.date")
@@ -44,6 +43,22 @@ local function mine(v, info)
   return note and v.me and note.author and note.author.username == v.me
 end
 
+-- `fn(view, info)` where the cursor is on a comment that can be answered
+local function on_comment(fn)
+  return function(v, info)
+    info = info or v.host:current()
+    return info and info.kind == "comment" and v:_open() and fn(v, info) or nil
+  end
+end
+
+-- what the hints of a comment call the keys of its menu
+local HINTS = {
+  { "reply", "reply" },
+  { "edit_comment", "edit" },
+  { "delete_comment", "delete" },
+  { "toggle_resolved" },
+}
+
 --- The tab's actions; the hints are those of the comment under the cursor.
 ---@param tab string
 ---@return gg.ui.Action[]
@@ -52,6 +67,8 @@ function M.actions(tab)
     return {
       key = key,
       tab = tab,
+      menu = "Comment", -- (those with a key of two steps)
+      hide = true,
       desc = desc,
       hint = hint,
       run = function(v)
@@ -63,19 +80,22 @@ function M.actions(tab)
     act("open_item", "Expand", "expand"),
     act("toggle_fold", "Fold", "toggle_fold"),
     act("toggle_all_folds", "Fold all", "toggle_all"),
-    -- after open_item: `i` comments here, `<CR>` expands
-    act("comment", "Comment", "comment"),
-    act("reply", "Reply", "reply", "reply"),
-    act("edit_comment", "Edit the comment", "edit_comment", function(v, info)
-      return mine(v, info) and "edit" or nil
+    act("comment", "Comment", "comment", function(v)
+      return v:_open() and "Comment" or nil
     end),
-    act("delete_comment", "Delete the comment", "delete_comment", function(v, info)
-      return mine(v, info) and "delete" or nil
-    end),
-    act("toggle_resolved", "Resolve / unresolve", "toggle_resolved", function(v, info)
+    act("reply", "Reply", "reply", on_comment(function()
+      return "Reply"
+    end)),
+    act("edit_comment", "Edit the comment", "edit_comment", on_comment(function(v, info)
+      return mine(v, info) and "Edit your comment" or nil
+    end)),
+    act("delete_comment", "Delete the comment", "delete_comment", on_comment(function(v, info)
+      return mine(v, info) and "Delete your comment" or nil
+    end)),
+    act("toggle_resolved", "Resolve / unresolve", "toggle_resolved", on_comment(function(v, info)
       local _, d = v:_find(info)
-      return d and d.resolvable and (d.resolved and "unresolve" or "resolve") or nil
-    end),
+      return d and d.resolvable and (d.resolved and "Reopen" or "Resolve") or nil
+    end)),
   }
 end
 
@@ -119,7 +139,7 @@ function Tab:_find(info)
   end
 end
 
--- "[gc] reply · [gE] edit · [gD] delete · [gX] resolve" in the bottom
+-- "[cr] reply · [ce] edit · [cd] delete · [cx] resolve" in the bottom
 -- border of the comment under the cursor
 ---@private
 ---@param info table
@@ -134,9 +154,12 @@ function Tab:_hint(info, lnum, rows)
     return nil
   end
   local parts = {}
-  if self:_open() then
-    for _, h in ipairs(actions.hints(self._actions, self, self.host.keys, info)) do
-      table.insert(parts, { h.key, h.desc })
+  for _, h in ipairs(HINTS) do
+    for _, a in ipairs(self._actions) do
+      local label = a.key == h[1] and a.hint(self, info)
+      if label then
+        table.insert(parts, { keymap.first(self.host.keys[a.key]), h[2] or label:lower() })
+      end
     end
   end
   return render.comment_hint(info, lnum, rows, parts, keymap.first(self.host.keys.toggle_fold))
@@ -195,7 +218,7 @@ function Tab:_compose(o)
   })
 end
 
---- `i`: write a new comment (the composer docked at the bottom of the tab).
+--- `cc`: write a new comment (the composer docked at the bottom of the tab).
 function Tab:comment()
   return self:_compose({
     what = "comment",
@@ -226,7 +249,7 @@ function Tab:_thread_end(id)
   return last and (last - 1) or nil
 end
 
---- `gc`: reply to the thread under the cursor (under it, `@author` seeded
+--- `cr`: reply to the thread under the cursor (under it, `@author` seeded
 --- when the comment is someone else's).
 function Tab:reply()
   local info = self.host:current()
@@ -295,7 +318,7 @@ function Tab:_own()
   return note, d, info
 end
 
---- `gE`: edit your comment under the cursor, in place of its body.
+--- `ce`: edit your comment under the cursor, in place of its body.
 function Tab:edit_comment()
   local note, d = self:_own()
   if not note then
@@ -329,7 +352,7 @@ function Tab:edit_comment()
   })
 end
 
---- `gD`: delete your comment under the cursor (asks first).
+--- `cd`: delete your comment under the cursor (asks first).
 function Tab:delete_comment()
   local note, d = self:_own()
   if not note then
@@ -351,7 +374,7 @@ function Tab:delete_comment()
   end)
 end
 
---- `gX`: resolve or unresolve the thread under the cursor.
+--- `cx`: resolve or unresolve the thread under the cursor.
 function Tab:toggle_resolved()
   local info = self.host:current()
   if not (info and info.thread) then

@@ -219,9 +219,11 @@ Detail views open over the picker and over each other; `q` goes back, `Q` closes
   issues it closes, activity, changes, commits and its pipelines (live). `gp` opens the newest pipeline. Files in
   conflict with the target branch have a badge in the changes (found in your local clone, git 2.38+); `i` on one asks
   whether to merge the target or rebase onto it, opens the conflicts, and offers to push once they are resolved.
-- **Review** (`gd` in a merge request): the diff one file at a time with its threads under their lines. `i` comments
-  on a line, a visual selection or (in the files pane) the whole file; comments are pending until `gs` submits the
-  review (comment, approve or request changes). `za` / `zA` expand unchanged lines, `gx` marks a file viewed.
+- **Review** (`gd` in a merge request): the diff one file at a time, its threads as cards beside the lines they are
+  on (in a narrow window: a mark, and the card of the line under the cursor). `c` is the menu for comments, on a line
+  as on its card: `cc` comments on a line or a visual selection, `cf` on the whole file, `cr` replies, `cx` resolves;
+  comments are pending until `cs` submits the review (comment, approve or request changes). `za` / `zA` expand
+  unchanged lines, `gx` marks a file viewed.
 - **Pipeline**: the stage/job graph and the selected job's log, tailed live while it runs (`F` follows).
 
 They also edit what they show (`:help gg-ui-edit`): `i` edits a description in place, `et` / `ea` / `er` / `el` /

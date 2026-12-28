@@ -1,22 +1,16 @@
---- The threads pane of the review: every thread and pending comment, by
---- file. Pure.
+--- The threads of a review by file, and as a list to choose from. Pure.
 ---
----   http.lua
----     41 ● should this back off on 429 only?
----     57 ◷ rename this
----   retry.lua
----   file ✓ why a new module?
+---   ● lua/http.lua:41  should this back off on 429 only?
+---   ◌ lua/http.lua:57  rename this
+---   ✓ lua/retry.lua  why a new module?
 ---
---- `●` an unresolved thread, `✓` a resolved one, `◷` a pending comment (or
---- a thread with a pending reply), `•` a comment that cannot be resolved.
-local doc = require("gg.ui.lib.doc")
-local line = require("gg.ui.lib.line")
+--- `●` an unresolved thread, `✓` a resolved one, `◌` a pending comment, `•` a
+--- comment that cannot be resolved.
+local annotations = require("gg.ui.detail.review.annotations")
 local text = require("gg.ui.lib.text")
 local threads = require("gg.ui.detail.review.threads")
 
 local M = {}
-
-M.LINE_WIDTH = 4
 
 ---@class gg.ui.ThreadGroup
 ---@field file gg.ui.diff.File
@@ -53,54 +47,29 @@ function M.groups(files, discussions, drafts, opts)
   return out, count
 end
 
-local function state(t)
-  local pending = t.pending
-  for _, n in ipairs(t.replies) do
-    pending = pending or n.pending
-  end
-  if pending then
-    return "◷", "GitlabBadgePending"
-  elseif not t.resolvable then
-    return "•", "GitlabDetailMuted"
-  elseif t.resolved then
-    return "✓", "GitlabBadgeResolved"
-  end
-  return "●", "GitlabBadgeUnresolved"
-end
+---@class gg.ui.ThreadEntry
+---@field text string
+---@field index integer the file's
+---@field thread string its id
 
---- Render the pane. Thread rows carry `{ kind = "thread", index, thread }`
---- (`index` of the file), file rows `{ kind = "file", index }`.
----@param input { width: integer, status: "loading"|"ready"|"error", groups?: gg.ui.ThreadGroup[] }
----@return gg.ui.Doc
-function M.render(input)
-  local d = doc.new()
-  if input.status ~= "ready" then
-    d:text(input.status == "loading" and " Loading…" or "", "GitlabDetailMuted")
-    return d
-  end
-  local groups = input.groups or {}
-  if #groups == 0 then
-    d:text(" No threads.", "GitlabDetailMuted")
-    return d
-  end
-  local width = math.max(16, input.width)
+--- One entry per thread, those still open first.
+---@param groups gg.ui.ThreadGroup[]
+---@return gg.ui.ThreadEntry[]
+function M.entries(groups)
+  local open, resolved = {}, {}
   for _, g in ipairs(groups) do
-    local name = g.file.path:match("[^/]+$") or g.file.path
-    d:line(line.new():add(" "):add(text.truncate(name, width - 2), "GitlabDetailValue"), { kind = "file", index = g.file.index })
     for _, t in ipairs(g.threads) do
-      local l = line.new():add(" ")
-      local n = not t.file_level and (t.anchor.new_line or t.anchor.old_line) or nil
-      local at = n and tostring(n) or "file"
-      l:add(string.rep(" ", math.max(0, M.LINE_WIDTH - #at)) .. at, "GitlabDiffLineNr"):add(" ")
-      local icon, hl = state(t)
-      l:add(icon, hl):add(" ")
+      local state = annotations.state(t)
+      local n = not t.file_level and t.anchor and (t.anchor.new_line or t.anchor.old_line)
       local first = text.clean(((t.root.body or ""):match("^%s*([^\n]*)")) or "")
-      local muted = t.resolved or t.outdated
-      l:add(text.truncate(first, math.max(4, width - l.cells - 1)), muted and "GitlabDetailMuted" or "GitlabDetailValue")
-      d:line(l, { kind = "thread", index = g.file.index, thread = t.id })
+      table.insert(state == "resolved" and resolved or open, {
+        text = ("%s %s%s  %s"):format(annotations.ICON[state], g.file.path, n and (":" .. n) or "", first),
+        index = g.file.index,
+        thread = t.id,
+      })
     end
   end
-  return d
+  return vim.list_extend(open, resolved)
 end
 
 return M

@@ -4,7 +4,7 @@
 ---     ▾ core/
 ---       ✓ task.lua          +2 −2
 ---     ▾ transport/
----       ▸ http.lua  ◷2 💬1 +10 −3
+---       ▸ http.lua   ◌2 ●1 +10 −3
 ---         retry.lua       +42 A
 ---   ▸ tests/
 ---     README.md              −1 D
@@ -12,7 +12,7 @@
 --- Directories come before files, both by name; a directory with nothing
 --- but one directory in it is joined with it ("lua/gg/"). `▾` / `▸` an open
 --- / closed directory, `✓` a viewed file, `▸` before a file the one shown,
---- the source's badges (a review: `◷n` pending comments, `💬n` threads), the
+--- the source's badges (a review: `◌n` pending comments, `●n` unresolved threads), the
 --- line counts, and the status of files that are not modified (A, D, R, …).
 local doc = require("gg.ui.lib.doc")
 local line = require("gg.ui.lib.line")

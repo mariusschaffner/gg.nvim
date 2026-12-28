@@ -101,7 +101,7 @@ lua/gg/
                       resolve = which partner, pure; view = the screen),
                       review/ (the merge request diff on gg.ui.diff: source,
                       annotations, threads, position, thread_list, submit; view =
-                      the GitLab adapter: comments, drafts, threads pane);
+                      the GitLab adapter: comments, drafts, the threads' cards);
                       editing: fields.lua (glue), edits.lua (pure payloads);
                       components text_edit, field_edit, composer, confirm
     dashboard/        the projects cloned below a folder, a tile each (`:Gitlab`
@@ -249,12 +249,21 @@ nothing outside gg.ui requires gg.ui
   box instead (`ui/diff/editor.lua`, `gL`): the diff is drawn around it
   as extmarks (`ui/diff/live.lua`); lines changed in the buffer are
   pending until committed. The review's `gC` commits and pushes them.
+  A source's `spec.annotations` (the review's threads) are cards in a box
+  beside the diff, level with their lines: `render.render_beside` puts
+  empty rows (kind "filler") in the diff where two would overlap. Without
+  room for the box, and side by side, the lines have a mark and the card
+  of the line under the cursor is laid over the code. Keys on an annotation
+  go through `View:active()`, so they work from its line and its card.
 - The review (`gg.ui.detail.review`, `gd` in the merge request view) is the
   GitLab source of the diff viewer. The diff text and line numbers always
   come from GitLab (`gg.gitlab.mr_changes.diffs_all` + `gg.diff.parse`), so
   comment positions match; unchanged lines come from `gg.gitlab.files.raw`
   at the head SHA. Comments are draft notes (`gg.gitlab.reviews.*`) until
-  the review is submitted.
+  the review is submitted. A composer gets its place from a *slot*
+  (`threads.slot`): rows kept free among the cards, which grow with it.
+  One that has text is never closed behind the user's back: what would do
+  so asks `host:held()` first.
 - The git screens (`gg.ui.git`) are a stack of their own with the status
   at the bottom (`:GG`). Changes run through `ui/git/act.lua` (`act.run`:
   the task, a notice only when there is something to say, git's message on
@@ -305,7 +314,7 @@ nothing outside gg.ui requires gg.ui
   from it; never map a key in a view by hand. An option of two keys (`"rw"`)
   is reached through the menu its first key opens, one of a single key is
   mapped directly. New actions join a group (`r` rebase, `b` branches, `c`
-  commit / create, `Z` stash, `d` compare, `v` view, `m` merge request, `e`
+  commit / create / comment, `Z` stash, `d` compare, `v` view, `m` merge request, `e`
   edit) rather than take a new single key.
 - **Store** (`ui/runtime/store.lua`). One per stack (`stack.store`), never
   global: the newest version of every issue, merge request, milestone and

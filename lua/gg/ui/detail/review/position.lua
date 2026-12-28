@@ -47,22 +47,4 @@ function M.file(file)
   return gg.diff.file_position(paths(file))
 end
 
---- "http.lua:41", "http.lua:41–44" or "http.lua · file": what a comment is on.
----@param file gg.ui.diff.File
----@param position gg.NewPosition
----@return string
-function M.label(file, position)
-  local name = file.path:match("[^/]+$") or file.path
-  if position.position_type == "file" then
-    return name .. " · file"
-  end
-  local to = position.new_line or position.old_line
-  local s = position.line_range and position.line_range.start
-  local from = s and (s.new_line or s.old_line)
-  if from and from ~= to then
-    return ("%s:%d–%d"):format(name, math.min(from, to), math.max(from, to))
-  end
-  return ("%s:%d"):format(name, to)
-end
-
 return M

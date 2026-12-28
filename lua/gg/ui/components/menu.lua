@@ -57,9 +57,13 @@ end
 ---@param opts gg.ui.MenuOpts
 function M.open(opts)
   M.close()
-  local count = 0
+  local count, drawn = 0, {}
   for _, s in ipairs(opts.sections) do
-    count = count + #s.entries
+    local shown = vim.tbl_filter(function(entry)
+      return not entry.hidden
+    end, s.entries)
+    count = count + #shown
+    table.insert(drawn, { title = s.title, entries = shown })
   end
   if count == 0 then
     vim.notify("gg.ui: no actions available", vim.log.levels.INFO)
@@ -69,9 +73,9 @@ function M.open(opts)
   local area = opts.area or { row = 0, col = 0, columns = e.columns, lines = e.lines }
   local d, used
   if opts.centered then
-    d, used = menu_lib.render_help(opts.sections, area.columns - 4, area.lines - 2)
+    d, used = menu_lib.render_help(drawn, area.columns - 4, area.lines - 2)
   else
-    d, used = menu_lib.render(opts.sections, area.columns - 4)
+    d, used = menu_lib.render(drawn, area.columns - 4)
   end
   local width = math.min(math.max(used, M.MIN_WIDTH, vim.fn.strdisplaywidth(opts.title) + 4), area.columns - 2)
   local height = math.max(1, math.min(#d.lines, area.lines - 2))

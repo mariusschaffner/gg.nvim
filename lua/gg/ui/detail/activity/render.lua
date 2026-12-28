@@ -6,7 +6,7 @@
 ---   ╭ MS Marius Schaffner  you  ◷ unresolved thread ───── 14:02 ─╮
 ---   │ The comment body, wrapped to the box width                  │
 ---   │ 👍 2                                                         │
----   ╰─ [gc] reply · [gE] edit ─────────────────────────────────────╯
+---   ╰─ [cr] reply · [ce] edit ─────────────────────────────────────╯
 ---         └─ ╭ AB Anna Berg ──────────────────────────────── 14:30 ─╮
 ---            │ A reply                                              │
 ---            ╰──────────────────────────────────────────────────────╯
@@ -273,7 +273,7 @@ local function comment_block(ctx, note)
 end
 
 --- The key hints of the comment box on line `lnum` of `rows`, laid over
---- its bottom border ("╰─ [gc] reply · [gE] edit ───╯"): the chunks and
+--- its bottom border ("╰─ [cr] reply · [ce] edit ───╯"): the chunks and
 --- where they go (1-based line, byte column). Nil when `lnum` is not on a
 --- box.
 ---@param rows table<integer, table> `gg.ui.Doc.rows` of the buffer

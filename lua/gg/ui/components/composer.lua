@@ -5,19 +5,31 @@
 ---
 --- `submit` (`<C-s>`) posts, `submit_resolve` (`<C-r>`) posts and resolves
 --- (replies to a resolvable thread), `cancel_edit` (`<Esc>` in normal mode)
---- or leaving the window cancels.
+--- cancels: what was written is only thrown away after asking. The window
+--- can be left to look at something else; without anything written that
+--- closes it. When its screen goes away under it, the text is put in the
+--- unnamed register.
 local complete = require("gg.ui.lib.complete")
 local keymap = require("gg.ui.lib.keymap")
 local hint = require("gg.ui.lib.hint")
 
+local confirm = require("gg.ui.components.confirm")
+
 local M = {}
 
 M.MIN_HEIGHT = 3
+M.UNSAVED = 10 -- the cells of the "● unsaved " mark
 M.MAX_HEIGHT = 10
+
+---@class gg.ui.ComposerPlace where it is laid over its window
+---@field bottom? boolean docked at the bottom (the default)
+---@field bufpos? integer below this buffer line (0-based)
+---@field over? boolean on that line instead of below it
+---@field down? integer this many rows further down
 
 ---@class gg.ui.ComposerOpts
 ---@field win integer the window the composer is laid over
----@field place { bottom: true }|{ bufpos: integer }|nil docked at the bottom, or below buffer line `bufpos` (0-based)
+---@field place gg.ui.ComposerPlace|nil
 ---@field col? integer columns from the window's left edge (default 0)
 ---@field width integer
 ---@field text? string seed
@@ -32,6 +44,9 @@ M.MAX_HEIGHT = 10
 ---@field mentions? fun(): gg.ui.Candidate[] usernames to complete after "@"
 ---@field on_submit fun(text: string, resolve: boolean, done: fun(ok: boolean), alt: boolean)
 ---@field on_close fun(posted: boolean)
+---@field on_height? fun(rows: integer) its height with the border, as it grows
+---@field leave? { key: gg.ui.Keymap, run: fun() } a key (normal mode) out of the window
+---@field brief? boolean only the ways to submit in the footer (the box around it has the rest)
 ---@field group? gg.ui.FloatGroup
 
 ---@class gg.ui.Composer
@@ -54,7 +69,7 @@ end
 ---@return gg.ui.Composer
 function M.open(opts)
   local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].bufhidden = "hide" -- (deleted by `_finish`: the text outlives the window)
   vim.bo[buf].swapfile = false
   vim.bo[buf].filetype = "markdown"
   local seed = opts.text or ""
@@ -97,6 +112,9 @@ function M.open(opts)
   map("n", opts.keys.cancel_edit, function()
     self:cancel()
   end)
+  if opts.leave then
+    map("n", opts.leave.key, opts.leave.run)
+  end
   self.augroup = vim.api.nvim_create_augroup(("gg.ui.composer.%d"):format(self.win), { clear = true })
   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
     group = self.augroup,
@@ -113,10 +131,21 @@ function M.open(opts)
     buffer = buf,
     callback = function()
       vim.schedule(function()
-        if not self.closed and not self.saving and vim.api.nvim_get_current_win() ~= self.win then
-          self:cancel()
+        if not self.closed and not self.saving and vim.api.nvim_get_current_win() ~= self.win and not self:unsent() then
+          self:_finish(false)
         end
       end)
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = self.augroup,
+    callback = function(ev)
+      local win = tonumber(ev.match)
+      if win == self.win or win == self.opts.win then
+        vim.schedule(function()
+          self:_check()
+        end)
+      end
     end,
   })
   self:_changed()
@@ -134,7 +163,7 @@ function Composer:_config(height)
   if o.place and o.place.bufpos then
     -- starts on the line below `bufpos`
     cfg.bufpos = { o.place.bufpos, 0 }
-    cfg.row = 1
+    cfg.row = (o.place.over and 0 or 1) + (o.place.down or 0)
   else
     local wh = vim.api.nvim_win_get_height(o.win)
     cfg.row = math.max(0, wh - height - 2)
@@ -153,14 +182,71 @@ function Composer:_footer()
   if o.alt then
     table.insert(hints, { key = first(o.alt.key), desc = o.alt.desc })
   end
+  if o.brief then
+    hints = vim.tbl_filter(function(h)
+      return h.key ~= nil and h.key ~= first(o.keys.submit_resolve)
+    end, hints)
+    return hint.chunks(hints, { sep = "  " })
+  end
   table.insert(hints, { key = first(o.keys.cancel_edit), desc = "Cancel" })
-  local chunks = hint.chunks(vim.tbl_filter(function(h)
+  local shown = vim.tbl_filter(function(h)
     return h.key ~= nil
-  end, hints))
-  if self.dirty then
+  end, hints)
+  local room = math.max(20, o.width - 2)
+  local fit = hint.fit(shown, room)
+  local chunks = hint.chunks(fit)
+  local used = 0
+  for _, c in ipairs(chunks) do
+    used = used + vim.fn.strdisplaywidth(c[1])
+  end
+  if self.dirty and used + M.UNSAVED <= room then
     table.insert(chunks, { "● unsaved ", "GitlabDetailBorderEditing" })
   end
   return chunks
+end
+
+--- Is there text that would be lost? (Not what it was opened with.)
+---@return boolean
+function Composer:unsent()
+  local text = vim.trim(self:text())
+  return text ~= "" and text ~= vim.trim(self.seed)
+end
+
+--- The focus into the composer.
+function Composer:focus()
+  if not self.closed and vim.api.nvim_win_is_valid(self.win) then
+    vim.api.nvim_set_current_win(self.win)
+  end
+end
+
+--- Lay the composer over another place (what is under it was drawn again).
+---@param win integer
+---@param place gg.ui.ComposerPlace
+---@param at? { col?: integer, width?: integer }
+function Composer:move(win, place, at)
+  if self.closed then
+    return
+  end
+  local o = self.opts
+  o.win, o.place = win, place
+  o.col, o.width = at and at.col or o.col, at and at.width or o.width
+  if vim.api.nvim_win_is_valid(self.win) and vim.api.nvim_win_is_valid(win) then
+    pcall(vim.api.nvim_win_set_config, self.win, self:_config(self.rows or M.MIN_HEIGHT))
+  end
+end
+
+-- its window, or the one it is laid over, was closed: with neither it ends,
+-- the text kept in a register
+---@private
+function Composer:_check()
+  if self.closed or (vim.api.nvim_win_is_valid(self.win) and vim.api.nvim_win_is_valid(self.opts.win)) then
+    return
+  end
+  if vim.api.nvim_buf_is_valid(self.buf) and self:unsent() then
+    vim.fn.setreg('"', self:text())
+    vim.notify('gg.ui: the comment was not sent; its text is in the register "', vim.log.levels.WARN)
+  end
+  self:_finish(false)
 end
 
 --- The text.
@@ -178,6 +264,12 @@ function Composer:_changed()
   local text = self:text()
   local n = vim.api.nvim_buf_line_count(self.buf)
   local h = math.max(M.MIN_HEIGHT, math.min(M.MAX_HEIGHT, n))
+  if h ~= self.rows then
+    self.rows = h
+    if self.opts.on_height then
+      self.opts.on_height(h + 2)
+    end
+  end
   local cfg = self:_config(h)
   local dirty = text ~= self.seed
   local footer_changed = dirty ~= self.dirty
@@ -231,6 +323,7 @@ function Composer:_finish(posted)
   if vim.api.nvim_win_is_valid(self.win) then
     pcall(vim.api.nvim_win_close, self.win, true)
   end
+  pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
   self.opts.on_close(posted)
 end
 
@@ -256,11 +349,16 @@ function Composer:submit(resolve, alt)
   end, alt == true)
 end
 
---- Close without posting.
+--- Close without posting; asks first when there is text to lose.
 function Composer:cancel()
-  if not self.saving then
-    self:_finish(false)
+  if self.saving or self.closed then
+    return
+  elseif not self:unsent() then
+    return self:_finish(false)
   end
+  confirm.ask("Discard what you wrote?", function()
+    self:_finish(false)
+  end)
 end
 
 return M

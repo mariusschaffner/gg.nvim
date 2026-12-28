@@ -556,4 +556,30 @@ E["a merge request opened again is there at once, then loads again"] = function(
   s:close()
 end
 
+T["actions: a menu leaves out what does not apply; Vim's own first keys open none"] = function()
+  local acts = require("gg.ui.runtime.actions")
+  local function act(key, hint)
+    return { key = key, menu = "Comment", hide = true, desc = key, hint = hint, run = function() end }
+  end
+  local list = {
+    act("reply", function()
+      return nil
+    end),
+    act("comment", function()
+      return "Comment"
+    end),
+  }
+  local keys_ = { reply = "cr", comment = "cc" }
+  local title, entries = acts.menu({ { list = list, view = {} } }, keys_, "c")
+  eq(title, "Comment")
+  eq(vim.tbl_map(function(e)
+    return { e.key, e.hidden == true, #e.keys }
+  end, entries), { { "r", true, 1 }, { "c", false, 1 } }) -- (its key still says why)
+  -- set to "gc" by the user: that key, and `gg` stays Vim's
+  local lhs = vim.tbl_map(function(m)
+    return m.lhs
+  end, acts.maps(list, {}, { reply = "gc", comment = "cc" }, function() end))
+  eq(lhs, { "gc", "c" })
+end
+
 return T

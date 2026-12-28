@@ -12,7 +12,7 @@
 --- `spec.edit` names the file on disk); one that cannot is drawn as
 --- usual, the footer says why. The viewer's keys are added to the
 --- buffer as few as possible, so editing stays as it is: `gL` back to the
---- diff, `]c` / `[c` threads, `]h` / `[h` changes, `<Tab>` the files, and
+--- diff, `]c` / `[c` threads, `]h` / `[h` changes, `<Tab>` the next box, and
 --- the source's actions marked `live`. The user's own mappings of those
 --- keys come back when the mode ends.
 ---
@@ -87,8 +87,8 @@ M.ACTIONS = {
   on_file("prev_hunk", "Previous change", function(ed)
     ed:jump("change", -1)
   end),
-  on_file("review_focus", "Files", function(ed)
-    ed.dv:focus_files()
+  on_file("review_focus", "Next box", function(ed)
+    ed.dv:next_box()
   end),
 }
 
@@ -156,7 +156,9 @@ end
 
 --- `gL`: edit the file shown in the diff box, or back to the drawn diff.
 function Editor:toggle()
-  if self.on then
+  if self.dv.h:held() then
+    return
+  elseif self.on then
     return self:leave()
   end
   local dv = self.dv
@@ -415,10 +417,15 @@ function Editor:decorate(e, file)
     opts.strict = false
     pcall(vim.api.nvim_buf_set_extmark, buf, self.ns, row, 0, opts)
   end
+  -- the annotations are cards beside the file when there is room for them:
+  -- then a mark on their line; else they are drawn between the lines
+  local beside = dv:cards_shown()
   local function virt(items)
     local out = {}
     for _, it in ipairs(items) do
-      if it.kind == "annotation" then
+      if it.kind == "annotation" and beside then
+        -- (in the box)
+      elseif it.kind == "annotation" then
         local d = doc.new()
         ann.draw(d, it.item, width)
         vim.list_extend(out, live.virt_lines(d, width))
@@ -438,16 +445,20 @@ function Editor:decorate(e, file)
         mark(b - 1, { end_row = b, end_col = 0, hl_group = tint, hl_eol = true, priority = 10 })
       end
     end
-    if lay.above[b] then
-      local v = virt(lay.above[b])
+    local v = lay.above[b] and virt(lay.above[b]) or {}
+    if #v > 0 then
       mark(b - 1, { virt_lines = v, virt_lines_above = true })
       if b == 1 then
         first = #v
       end
     end
   end
-  if #lay.tail > 0 then
-    mark(math.max(0, count - 1), { virt_lines = virt(lay.tail) })
+  local tail = virt(lay.tail)
+  if #tail > 0 then
+    mark(math.max(0, count - 1), { virt_lines = tail })
+  end
+  for _, a in ipairs(beside and lay.annotations or {}) do
+    mark(math.min(a.lnum, count) - 1, { virt_text = ann.mark(a.item), virt_text_pos = "right_align", hl_mode = "combine" })
   end
   -- Neovim shows lines above the first one only when scrolled to them
   local win = dv.h.content_float and dv.h.content_float.win
@@ -468,7 +479,9 @@ function Editor:_changed(e)
     local file = dv:file()
     if file and self:showing() == e then
       self:decorate(e, file)
+      dv:list_cards()
       self:chrome(file)
+      dv:_active_changed()
     end
   end)
 end
@@ -500,6 +513,15 @@ function Editor:_attach(e)
       self:chrome(file)
     end
   end
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = self.augroup,
+    buffer = buf,
+    callback = function()
+      if self:buffer() == buf then
+        dv:_active_changed()
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("BufWritePost", { group = self.augroup, buffer = buf, callback = chrome })
   self.attached[buf].modified_au = modified.watch(self.augroup, buf, chrome)
 end
@@ -530,6 +552,24 @@ function Editor:_detach(buf)
   pcall(vim.api.nvim_clear_autocmds, { group = self.augroup, buffer = buf })
 end
 
+--- The annotations of the file shown, with the buffer lines they are on, in
+--- order.
+---@return { lnum: integer, item: any }[]
+function Editor:annotations()
+  local e = self:showing()
+  local out = vim.list_extend({}, e and e.layout and e.layout.annotations or {})
+  for i, a in ipairs(out) do
+    out[i] = { lnum = a.lnum, item = a.item, order = i }
+  end
+  table.sort(out, function(a, b)
+    if a.lnum ~= b.lnum then
+      return a.lnum < b.lnum
+    end
+    return a.order < b.order
+  end)
+  return out
+end
+
 --- `]c` / `[c`, `]h` / `[h` in the buffer: the next thread or change.
 ---@param what "thread"|"change"
 ---@param dir integer 1 or -1
@@ -558,6 +598,7 @@ function Editor:jump(what, dir)
     return edit.refuse(what == "thread" and "No threads in this file" or "No changes in this file")
   end
   pcall(vim.api.nvim_win_set_cursor, win, { to, 0 })
+  self.dv:_active_changed()
 end
 
 --- The hints of the edit mode, by name.
@@ -583,13 +624,20 @@ function Editor:chrome(file)
     return
   end
   local own = self:own_hints()
-  local hints = dv.listed({ own.leave, own.next_thread, own.next_change })
+  local hints = dv.listed({ own.leave })
   for _, a in ipairs(dv.spec.actions or {}) do
-    if a.live and a.hint then
-      table.insert(hints, dv:hint(a.key --[[@as string]], a.hint --[[@as string]]))
+    local label = a.live and a.hint
+    if type(label) == "function" then
+      label = label(dv)
+    end
+    if label then
+      table.insert(hints, dv:hint(a.key --[[@as string]], label --[[@as string]]))
     end
   end
-  table.insert(hints, own.save)
+  vim.list_extend(hints, dv.listed({ #dv.links > 0 and own.next_thread or nil, own.next_change }))
+  if vim.bo[e.buf].modified then
+    table.insert(hints, own.save)
+  end
   local t = { { " " .. file.path .. " ", "GitlabDetailTabActive" }, { "✎ editing ", "GitlabDiffPending" } }
   if vim.bo[e.buf].modified then
     table.insert(t, { "[+] ", "GitlabDetailMuted" })

@@ -140,6 +140,11 @@ M.LINKS = {
   { "GitlabBadgePending", "DiagnosticWarn" },
   { "GitlabBadgeOutdated", "GitlabDetailDim" },
   { "GitlabReaction", "GitlabDetailDim" },
+  -- a review's threads: how one stands (its card, its line to the code)
+  { "GitlabThreadUnresolved", "GitlabBadgeUnresolved" },
+  { "GitlabThreadResolved", "GitlabBadgeResolved" },
+  { "GitlabThreadPending", "DiagnosticInfo" },
+  { "GitlabThreadPlain", "GitlabDetailDim" },
   -- strips (merge readiness, milestone dates)
   { "GitlabStripDone", "DiagnosticOk" },
   { "GitlabStripPending", "DiagnosticWarn" },
@@ -393,6 +398,9 @@ M.DIFF_TINTS = {
   -- the words that differ inside a replaced line
   { "GitlabDiffAddText", "GitlabDiffAdd", 0.35, "DiffText" },
   { "GitlabDiffDeleteText", "GitlabDiffDelete", 0.35, "DiffText" },
+  -- a thread's card, and the head of the one the cursor is on
+  { "GitlabThreadCard", "Comment", 0.12, "CursorLine" },
+  { "GitlabThreadActive", "Comment", 0.28, "Visual" },
 }
 
 -- what `define_tints` gave each group, to tell its own from a user's

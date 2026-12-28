@@ -23,7 +23,7 @@ end
 function M.offered(enabled)
   local out = {}
   for _, e in ipairs(entries()) do
-    if not enabled or e.enabled then
+    if not e.hidden and (not enabled or e.enabled) then
       table.insert(out, e.key .. " " .. e.desc)
     end
   end

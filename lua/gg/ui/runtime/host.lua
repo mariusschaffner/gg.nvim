@@ -16,6 +16,7 @@
 --- `actions(list, view)` maps the view's keys and draws its hints from one
 --- list (`gg.ui.runtime.actions`).
 local actions = require("gg.ui.runtime.actions")
+local border_label = require("gg.ui.lib.border_label")
 local keymap = require("gg.ui.lib.keymap")
 local float = require("gg.ui.components.float")
 local doc = require("gg.ui.lib.doc")
@@ -84,7 +85,7 @@ local SIDE_WIN_OPTS = {
 ---@field scope gg.ui.Scope
 ---@field closed boolean
 ---@field alive fun(): boolean it has not been closed: for a change that goes on without its screen
----@field editing { kind: "text"|"field"|"composer", id?: string }|nil an edit in progress
+---@field editing { kind: "text"|"field"|"composer", id?: string, composer?: gg.ui.Composer }|nil an edit in progress
 local Host = {}
 Host.__index = Host
 
@@ -323,26 +324,35 @@ local function shared(key, desc, run, when)
   return { key = key, desc = desc, section = "Screen", run = run, when = when }
 end
 
+-- not while a comment is being written: it would be lost
+local function unless_held(run)
+  return function(h)
+    if not h:held() then
+      run(h)
+    end
+  end
+end
+
 local function many_tabs(h)
   return #h.tabs > 1
 end
 
 ---@type gg.ui.Action[]
 M.SHARED = {
-  shared("close", "Back", function(h)
+  shared("close", "Back", unless_held(function(h)
     h.stack:back()
-  end),
-  shared("close_all", "Close gg", function(h)
+  end)),
+  shared("close_all", "Close gg", unless_held(function(h)
     h.stack:quit()
-  end),
-  shared("jump_back", "Back, also to what the window showed before", function(h)
+  end)),
+  shared("jump_back", "Back, also to what the window showed before", unless_held(function(h)
     h.stack:jump_back()
-  end),
-  shared("refresh", "Reload", function(h)
+  end)),
+  shared("refresh", "Reload", unless_held(function(h)
     if h._on_refresh then
       h._on_refresh()
     end
-  end),
+  end)),
   keys_of.help_action(function(h)
     return h:key_context()
   end),
@@ -350,12 +360,12 @@ M.SHARED = {
 
 ---@type gg.ui.Action[]
 M.TAB_KEYS = {
-  shared("detail_next_tab", "Next tab", function(h)
+  shared("detail_next_tab", "Next tab", unless_held(function(h)
     h:cycle_tab(1)
-  end, many_tabs),
-  shared("detail_prev_tab", "Previous tab", function(h)
+  end), many_tabs),
+  shared("detail_prev_tab", "Previous tab", unless_held(function(h)
     h:cycle_tab(-1)
-  end, many_tabs),
+  end), many_tabs),
 }
 
 ---@private
@@ -541,6 +551,20 @@ function Host:begin_edit(e)
   self:_chrome()
 end
 
+--- Is a comment being written that is not sent yet? Then the focus goes to
+--- it, and a word about how to go on: for what would take its place away.
+---@return boolean
+function Host:held()
+  local c = self.editing and self.editing.composer
+  if not c or c.closed then
+    return false
+  end
+  c:focus()
+  local send, cancel = keymap.first(self.keys.submit), keymap.first(self.keys.cancel_edit)
+  vim.notify(("gg.ui: Your comment is not sent yet · [%s] sends it, [%s] discards it"):format(send or "", cancel or ""), vim.log.levels.WARN)
+  return true
+end
+
 --- The edit ended: the border and footer are back.
 function Host:end_edit()
   self.editing = nil
@@ -678,7 +702,10 @@ function Host:_chrome()
   end
   local title = self.named_tabs and tabline.title(self.tabs, self.active) or (self._title or " ")
   local hints = self._footers[self.active]
-  local footer = hints and #hints > 0 and hint.chunks(hint.fit(hints, vim.api.nvim_win_get_width(win))) or nil
+  -- the hints leave room for the label on the right
+  local taken = border_label.width(self._footer_right)
+  local room = vim.api.nvim_win_get_width(win) - (taken > 0 and taken + 2 or 0)
+  local footer = hints and #hints > 0 and hint.chunks(hint.fit(hints, room)) or nil
   local tail = self._tails and self._tails[self.active]
   if tail then
     footer = vim.list_extend(footer or {}, tail)

@@ -23,6 +23,11 @@
 --- other gets an empty filler row; an annotation goes on the side
 --- `annotations.side` names (default: the new one), the other side gets as
 --- many filler rows. Rows have the same metadata as unified ones.
+---
+--- Annotations can also go beside the diff (`render_beside`): two docs of the
+--- same length again, the diff and a box of cards, each card level with the
+--- line it is on. Where two would overlap the diff gets empty rows, before a
+--- run of changed lines rather than inside it.
 local doc = require("gg.ui.lib.doc")
 local intraline = require("gg.ui.diff.intraline")
 local line = require("gg.ui.lib.line")
@@ -40,7 +45,8 @@ local TEXT_HL = { add = "GitlabDiffAddText", delete = "GitlabDiffDeleteText" }
 
 ---@class gg.ui.diff.Placed annotations by where they go
 ---@field top any[] above the diff (on the file, or on lines it does not show)
----@field at table<integer, any[]> row index -> under that row
+---@field at table<integer, any[]> row index -> under that row (or beside it)
+---@field ends? table<any, integer> an annotation on several rows: its last one (`at` has the first)
 
 ---@class gg.ui.diff.Drawer
 ---@field draw fun(d: gg.ui.Doc, item: any, width: integer) draw one annotation
@@ -57,6 +63,8 @@ local TEXT_HL = { add = "GitlabDiffAddText", delete = "GitlabDiffDeleteText" }
 ---@field annotations? gg.ui.diff.Drawer draws `placed`
 ---@field keys? { fold?: string } first key of `toggle_fold`
 ---@field fetching? boolean the file's content is being fetched (an expand is waiting)
+---@field cards? { draw: fun(d: gg.ui.Doc, item: any, width: integer), width: integer } the box beside the diff (`render_beside`)
+---@field label? fun(item: any): string what the row of an annotation above the diff says (`render_beside`, `render_split`)
 ---@field truncated? boolean the source has more files than were loaded
 ---@field empty? string what an empty diff says (default "No changes.")
 
@@ -211,6 +219,106 @@ function M.render(input)
   return d
 end
 
+-- the row that stands for an annotation above the diff
+local function top_row(d, item, label)
+  d:line(line.new():add(" "):add(label and label(item) or "", "GitlabDetailTitle"), { kind = "top", item = item })
+end
+
+---@class gg.ui.diff.Link an annotation and where it is
+---@field item any
+---@field lnum integer the diff's line it is on (the first one)
+---@field to? integer the last line, when it is on several
+---@field row? integer the first line of its card, in the box of cards
+
+--- Render the diff of `input.file` with its annotations beside it: the diff,
+--- the box of cards (`input.cards`; empty without) row for row beside it, and
+--- where each annotation is.
+---@param input gg.ui.diff.RenderInput
+---@return gg.ui.Doc diff
+---@return gg.ui.Doc cards
+---@return gg.ui.diff.Link[] links in order
+function M.render_beside(input)
+  local placed = input.placed or { top = {}, at = {} }
+  local cards = input.cards
+  local left, right, links = doc.new(), doc.new(), {}
+  local free = 1 -- the first row the next card may start on
+  -- empty rows in the diff, until `ahead` rows later that row is reached
+  local function level(ahead)
+    while #left.lines + 1 + (ahead or 0) < free do
+      left:blank({ kind = "filler" })
+    end
+  end
+  local function put(item)
+    local link = { item = item, lnum = #left.lines }
+    table.insert(links, link)
+    if cards then
+      link.row = math.max(link.lnum, free)
+      while #right.lines < link.row - 1 do
+        right:blank()
+      end
+      cards.draw(right, item, cards.width)
+      free = #right.lines + 2
+    end
+  end
+  for _, item in ipairs(placed.top) do
+    level()
+    top_row(left, item, input.label)
+    put(item)
+  end
+  level()
+  local plain = {}
+  for k, v in pairs(input) do
+    plain[k] = v
+  end
+  plain.placed = nil
+  local head, c = prelude(plain, input.width)
+  left:append(head)
+  if c then
+    local lead = 2 * c.w + 3
+    local lnum_of = {}
+    local function changed(r)
+      return r ~= nil and r.kind == "line" and r.type ~= "context"
+    end
+    for i, r in ipairs(c.rows) do
+      if changed(r) and not changed(c.rows[i - 1]) then
+        -- a change stays in one piece: the empty rows go before it
+        local n = i
+        while changed(c.rows[n]) and not placed.at[n] do
+          n = n + 1
+        end
+        if changed(c.rows[n]) then
+          level(n - i)
+        end
+      end
+      if placed.at[i] then
+        level()
+      end
+      if r.kind == "gap" then
+        gap_row(left, input, r, i, lead)
+      elseif r.kind == "hunk" then
+        hunk_row(left, r, i, lead)
+      else
+        code_row(left, r, i, nil, c.w, c.changed)
+      end
+      lnum_of[i] = #left.lines
+      for _, item in ipairs(placed.at[i] or {}) do
+        put(item)
+      end
+    end
+    for _, link in ipairs(links) do
+      local last = placed.ends and placed.ends[link.item]
+      link.to = last and lnum_of[last] or nil
+    end
+  end
+  while #left.lines < #right.lines do
+    left:blank({ kind = "filler" })
+  end
+  while cards and #right.lines < #left.lines do
+    right:blank()
+  end
+  return left, right, links
+end
+
 --- Render the diff of `input.file` side by side: the old file (`width`
 --- wide) and the new one (`width_right`), as two docs of the same length.
 ---@param input gg.ui.diff.RenderInput
@@ -247,7 +355,13 @@ function M.render_split(input)
     end
     even()
   end
-  if #c.placed.top > 0 then
+  if input.label then
+    -- a row for each annotation above the diff, on the new side
+    for _, item in ipairs(c.placed.top) do
+      top_row(right, item, input.label)
+    end
+    even()
+  elseif #c.placed.top > 0 then
     -- annotations on the file and on lines not shown: on the new side
     right:blank()
     for _, t in ipairs(c.placed.top) do
